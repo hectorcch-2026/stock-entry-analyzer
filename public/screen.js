@@ -12,7 +12,7 @@
     loading: false,
     lastQuery: null,      // 上次查詢參數（供「重試」與「放寬條件」使用）
     rows: [],
-    sortBy: 'score',
+    sortBy: 'aiScore',
     sortDir: 'desc',
     meta: null,           // /api/screen/meta 的結果
     picksLoadedAt: null,
@@ -30,15 +30,13 @@
       return isFinite(n) ? n : dflt;
     }
     /*
-     * 版塊輪動前置開啟時，排序交給伺服器的四鍵排序（版塊優先），
-     * 所以 sortBy 傳 'sector'。關閉時沿用使用者在表頭點的欄位。
+     * 版塊輪動前置已移除（見 docs/選股邏輯重構_流動性與動能路線.md）。
      *
-     * 為什麼不讓使用者自己選「版塊優先」這個排序：
-     * 版塊優先只有在有版塊歸屬時才有意義。若讓它獨立成一個排序選項，
-     * 使用者可以在沒開版塊流程時選它 —— 那時它會靜默退回評分排序，
-     * 變成一個「選了但沒作用」的選項。綁在開關上就不可能誤用。
+     * 這個表單不再送 sectorFlow / sectorTopN。版塊資訊仍會出現在結果的
+     * 「所屬版塊」欄（來自 pool-us-500.json 的 GICS 欄位），但它是**後置
+     * 去重標籤**，不是篩選條件——所以沒有任何「我要不要用版塊」的開關，
+     * 因為那不是可選項，而是流程的一部分。
      */
-    var sectorFlow = $('fSectorFlow') ? $('fSectorFlow').checked : false;
     return {
       market: $('fMarket') ? $('fMarket').value : 'all',
       minScore: num('fMinScore', 55),
@@ -47,10 +45,8 @@
       maxAtrPct: num('fMaxAtrPct', 12),
       limit: num('fLimit', 30),
       requirePred: $('fRequirePred') ? $('fRequirePred').checked : false,
-      sortBy: sectorFlow ? 'sector' : state.sortBy,
+      sortBy: state.sortBy,
       sortDir: state.sortDir,
-      sectorFlow: sectorFlow,
-      sectorTopN: $('fSectorTopN') ? Number($('fSectorTopN').value) || 2 : 2,
     };
   }
 
@@ -63,8 +59,6 @@
     if ($('fMaxAtrPct')) $('fMaxAtrPct').value = o.maxAtrPct;
     if ($('fLimit')) $('fLimit').value = o.limit;
     if ($('fRequirePred')) $('fRequirePred').checked = !!o.requirePred;
-    if ($('fSectorFlow')) $('fSectorFlow').checked = o.sectorFlow !== false;
-    if ($('fSectorTopN') && o.sectorTopN) $('fSectorTopN').value = String(o.sectorTopN);
   }
 
   function toQuery(o) {
@@ -74,20 +68,6 @@
       if (v === undefined || v === null || v === '') return;
       if (k === 'requirePred') {
         if (v) q.push('requirePred=1');
-        return;
-      }
-      /*
-       * sectorFlow / sectorTopN 只在開啟時送出。
-       * 送 sectorFlow=0 也可以（伺服器會走一般篩選），但少一個參數
-       * 能讓快取 key 更短、也讓「沒帶參數 = 一般篩選」這條向後相容
-       * 規則永遠成立。
-       */
-      if (k === 'sectorFlow') {
-        if (v) q.push('sectorFlow=1');
-        return;
-      }
-      if (k === 'sectorTopN') {
-        if (o.sectorFlow) q.push('sectorTopN=' + encodeURIComponent(v));
         return;
       }
       q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
@@ -215,47 +195,27 @@
         setLoading(false);
 
         /*
-         * 版塊流程的失敗是「200 但 ok:false」——不是 HTTP 錯誤。
+         * 已移除功能的 410 回應。
          *
-         * 為什麼伺服器要用 200：階段一／階段二算不出來不是「請求錯誤」，
-         * 而是「這一輪市場或資料源不允許」，重試可能就好了。用 4xx/5xx
-         * 會讓快取、CDN、前端錯誤處理全部誤判成程式壞掉。
+         * 這只在「舊版前端」或「使用者書籤還帶著 sectorFlow=1」時才會發生：
+         * 伺服器對那條已停用的路徑回 410 Gone。SA.api 會把它轉成帶 code
+         * 的 Error，所以正常流程走不到這裡——但舊快取的 service worker
+         * 有可能還在送舊的 HTML/JS 組合，所以必須有話可說。
          *
-         * 但前端絕不能因為 200 就當成成功 —— 那會顯示一份空表格，
-         * 使用者會以為「今天沒有符合條件的股票」。必須走錯誤卡，
-         * 並明確說出是哪一階段失敗、可以改用什麼。
+         * 訊息必須告訴使用者「去哪裡」，而不是只說「不能用了」。
+         * 那是停用功能時最容易漏掉的一件事：使用者不會知道替代方案存在。
          */
-        if (res.ok === false && res.sectorFlow) {
-          var sf = res.sectorFlow;
+        if (res && res.sectorFlowDisabled) {
           state.rows = [];
           state.lastStats = {};
           $('screenResult').hidden = true;
-          // 版塊表仍可顯示（失敗時可能已有部分版塊資料），讓使用者看得到依據
-          if (res.sectors && res.sectors.length) {
-            $('screenResult').hidden = false;
-            renderSectorFlow({
-              sectorFlow: {
-                enabled: true, topN: sf.topN, sectors: res.sectors,
-                funnel: res.funnel || {}, bySector: {},
-                favoredSummary: res.favoredSummary || { picked: [] },
-              },
-              sectors: res.sectors,
-              rows: [],
-            });
-          }
           showScreenError(
-            '版塊輪動流程無法完成',
-            sf.message || '版塊或標的池的計算失敗。',
-            sf.hint || '可改用不含版塊前置的一般篩選（取消勾選「版塊輪動前置」）。',
-            [
-              { label: '改用一般篩選', onClick: function () {
-                if ($('fSectorFlow')) $('fSectorFlow').checked = false;
-                runScreen();
-              } },
-              { label: '重試', onClick: function () { runScreen(o); } },
-            ]
+            '版塊輪動前置已停用',
+            (res.error && res.error.message) || '選股不再以版塊作為前置篩選。',
+            (res.error && res.error.hint) || '請重新整理頁面（Ctrl/Cmd + Shift + R）以載入新版介面。',
+            [{ label: '重新整理', onClick: function () { location.reload(); } }]
           );
-          SA.setStatus('版塊流程失敗', 'err');
+          SA.setStatus('介面已更新', 'err');
           return;
         }
 
@@ -290,196 +250,136 @@
   }
 
   /* ===================================================
-     版塊輪動流程 — 表 A（版塊總覽）與表 B（漏斗）
+     選股漏斗 — 資格（Gate）與排序（Score）
      =================================================== */
 
-  var VERDICT_CN = { favored: '優勢', watch: '觀察', avoid: '迴避' };
+  /*
+   * 這一段取代了原本的「表 A：版塊總覽」與「表 B：標的池建立」。
+   *
+   * 為什麼要換掉而不只是隱藏：
+   *   舊的兩張表在描述一條已經不存在的流程（優勢版塊 → 動態池 → 個股）。
+   *   留著它們、只是不顯示，等於留下一個隨時會被誤接回去的死介面。
+   *   而新的漏斗回答的是使用者真正會問的問題：「為什麼只有這幾檔？」
+   *
+   * 新的漏斗每一列都是「淘汰」而不是「分類」：
+   *   舊表 B 的列是「無版塊歸屬／版塊未入選」，那是流程的中間產物。
+   *   新表的列是 Gate 的每一道關卡，直接對應「哪個門檻擋掉了最多股票」。
+   *   這個差異讓使用者可以立刻判斷「要放寬哪一條才有用」。
+   */
 
-  function renderSectorFlow(res) {
-    var wrap = $('sectorFlowWrap');
-    if (!wrap) return;
+  /** Gate 代碼 → 中文標籤。與 lib/screener.js 的 REASON_LABEL 保持一致。 */
+  var GATE_LABEL = {
+    noBars: '缺少 K 線根數',
+    bars: 'K 線根數不足（&lt;250）',
+    gaps: '近期 K 線有缺值',
+    openBar: '當日 K 線未收盤',
+    noPrice: '缺少價格',
+    price: '股價低於 $5',
+    noAdtv: '無法計算成交金額',
+    adtv: '20 日均額低於 $50M',
+    noAdr: '無法計算平均振幅',
+    adr: '平均振幅低於 2.5%',
+    atrPct: 'ATR% 超過 8%',
+    noStage: '缺少均線資料',
+    stage2: '不在第二階段上升趨勢',
+    avgVol: '均量低於 100 萬股',
+    /* 偏好條件（非 Gate，但會出現在漏斗裡，同樣要能讀懂） */
+    market: '市場不符',
+    noScore: '缺少評分',
+    score: '技術評分低於下限',
+    noZone: '無法計算距買區',
+    distAtr: '距買區超過上限',
+    pred: '區間預測不可用',
+  };
 
-    var flow = res.sectorFlow;
-    var sectors = res.sectors || [];
+  function renderFunnel(st) {
+    var wrap = $('screenFunnelWrap');
+    var box = $('screenFunnel');
+    if (!box) return;
 
-    // 沒有版塊流程資料 → 整塊隱藏（一般篩選不該出現空白表格）
-    if (!flow || !flow.enabled || !sectors.length) {
-      wrap.hidden = true;
-      setSectorColumns(false);
+    var f = st.funnel;
+    /*
+     * 沒有漏斗資料就整塊隱藏，而不是顯示一個空框。
+     *
+     * 為什麼「空框」比「不出現」糟：空框看起來像載入失敗或壞掉，
+     * 使用者會開始找問題；不出現則明確表示「這一輪沒有這個資訊」。
+     * 而漏斗資料的存在與否是可判定的（f.universe 有值），不需要猜。
+     */
+    if (!f || !f.universe) {
+      if (wrap) wrap.hidden = true;
       return;
     }
+    if (wrap) wrap.hidden = false;
 
-    wrap.hidden = false;
-    setSectorColumns(!!(res.rows && res.rows.length && res.rows[0].sector));
-
-    /* ---- 表 A：版塊總覽 ---- */
-
-    // 中繼資訊：時間週期、基準、資料截止日
-    var metaBits = [];
-    if (flow.timeframe) metaBits.push(flow.timeframe === 'weekly' ? '週線' : flow.timeframe === 'daily' ? '日線' : '月線');
-    if (flow.benchmarkKey) metaBits.push('基準 ' + flow.benchmarkKey);
-    if (flow.asOf) metaBits.push('資料至 ' + flow.asOf);
-    if (flow.topN) metaBits.push('取前 ' + flow.topN + ' 名');
-    $('sectorFlowMeta').textContent = metaBits.join('｜');
-
-    /*
-     * 需求要求明示「本次依哪些版塊」。這句話必須由資料組出來，
-     * 不能寫死 —— 否則版塊一換（例如改取前 3）文字就開始騙人。
-     */
-    var picked = (flow.favoredSummary && flow.favoredSummary.picked) || [];
-    /*
-     * 「實際取用」的名單必須用物件查表，不能靠 verdict 判斷。
-     * verdict 是「這個版塊的象限是否合格」，可能同時有 6 個合格；
-     * picked 才是「本次真的取用了哪 N 個」。兩者混用會讓畫面上的
-     * 綠色版塊數與漏斗的池內檔數互相矛盾。
-     */
-    var pickedKeys = {};
-    picked.forEach(function (s) { pickedKeys[String(s.key).toUpperCase()] = true; });
-
-    var basis = $('sectorFlowBasis');
-    if (picked.length) {
-      var names = picked.map(function (s) {
-        return '<strong>' + esc(s.key) + '</strong>（' + esc(s.label) + '，'
-          + (s.strengthScore == null ? '—' : s.strengthScore) + ' 分，'
-          + esc(s.quadrantLabel || '') + '）';
-      }).join('、');
-      var txt = '本次依 RRG ' + esc(flow.timeframe === 'weekly' ? '週線' : '輪動')
-        + '，取強弱分數前 ' + flow.topN + ' 名且位於領先／改善象限的版塊：' + names + '。';
-      if (flow.favoredSummary.note) txt += ' ' + esc(flow.favoredSummary.note);
-      basis.innerHTML = txt;
-      basis.hidden = false;
-    } else {
-      basis.hidden = true;
+    var meta = $('screenFunnelMeta');
+    if (meta) {
+      var cost = st.elapsedMs != null ? '耗時 ' + (st.elapsedMs / 1000).toFixed(1) + ' 秒' : '';
+      meta.textContent = [cost, f.passedGate != null ? f.passedGate + ' 檔進入評分' : '']
+        .filter(Boolean).join('｜');
     }
 
-    $('sectorFlowBody').innerHTML = sectors.map(function (s) {
-      /*
-       * 三種狀態要分清楚，不能只靠 verdict：
-       *
-       *   verdict = 'favored' ─ 象限合格（可能是 6 個版塊）
-       *   picked  = 真的被取用 ─ 只有前 N 名（可能是 2 個）
-       *
-       * 若把「象限合格」全部標成優勢綠底，畫面會顯示 6 個綠色版塊，
-       * 但下面的漏斗說只有 2 個版塊的股票進了池 —— 兩個數字互相矛盾，
-       * 使用者會懷疑其中一個算錯了。實際上兩者都對，差別在「合格」
-       * 與「取用」，必須在標籤上就分開。
-       */
-      var isPicked = pickedKeys[String(s.key).toUpperCase()] === true;
-      var isFav = s.verdict === 'favored';
-      var rowCls = isPicked ? 'is-favored' : s.verdict === 'avoid' ? 'is-avoid' : '';
+    var byCode = f.byCode || {};
+    /*
+     * 排序：淘汰數由多到少。
+     *
+     * 為什麼不用固定的 Gate 順序（G1→G9）：
+     *   使用者要回答的是「哪一關擋掉最多」，不是「這個系統有幾關」。
+     *   按次數排序讓第一列就是答案。固定順序會讓罕見的關卡佔據版面，
+     *   而真正卡住流程的那一關要往下找。
+     */
+    var entries = Object.keys(byCode)
+      .map(function (k) { return { code: k, n: byCode[k] || 0 }; })
+      .filter(function (e) { return e.n > 0; })
+      .sort(function (a, b) { return b.n - a.n; });
 
-      var verdictLabel;
-      var verdictCls;
-      if (isPicked) {
-        verdictLabel = '優勢・已取';
-        verdictCls = 'favored';
-      } else if (isFav) {
-        verdictLabel = '優勢・未取';
-        verdictCls = 'watch';
-      } else {
-        verdictLabel = VERDICT_CN[s.verdict] || s.verdict;
-        verdictCls = s.verdict;
-      }
-
-      // cross 的「下一步」：只在有信心時才顯示，否則留白避免誤導
-      var next = s.cross && s.cross.nextCn
-        ? esc(s.cross.nextCn) + (s.cross.confidence === 'high' ? ' <span class="fc-note">(高)</span>' : '')
-        : '—';
-      var members = flow.bySector && flow.bySector[String(s.key).toUpperCase()] != null
-        ? flow.bySector[String(s.key).toUpperCase()]
-        : null;
-      /*
-       * 「池內檔數」：入選版塊顯示實際入池數；未入選顯示 0。
-       * 不顯示破折號 —— 破折號代表「沒算」，而 0 是明確的答案。
-       * 母體成員數放在 title 裡，讓使用者能分辨「版塊本來就小」與
-       * 「版塊很大但這輪沒取用」。
-       */
-      var memberText = isPicked && members != null ? members : '0';
-      var memberTitle = s.memberCountInUniverse != null
-        ? ' title="該版塊在母體中共 ' + s.memberCountInUniverse + ' 檔"'
-        : '';
-      var rowTitle = isFav && !isPicked
-        ? ' title="象限合格，但名次在 topN 之外，為控制成本本次未取用"'
-        : '';
-      return '<tr class="' + rowCls + '"' + rowTitle + '>'
-        + '<td class="num">' + (s.rank == null ? '—' : s.rank) + '</td>'
-        + '<td><span class="sf-sector-cell">'
-        + '<span class="sf-sector-dot" style="background:' + esc(s.color || '#94a3b8') + '"></span>'
-        + '<span class="sf-sector-key">' + esc(s.key) + '</span>'
-        + '<span class="sf-sector-name">' + esc(s.short || s.label || '') + '</span>'
-        + '</span></td>'
-        + '<td class="num">' + (s.strengthScore == null ? '—' : s.strengthScore.toFixed(1)) + '</td>'
-        + '<td class="num">' + (s.ratio == null ? '—' : s.ratio.toFixed(1)) + '</td>'
-        + '<td class="num">' + (s.momentum == null ? '—' : s.momentum.toFixed(1)) + '</td>'
-        + '<td>' + esc(s.quadrantLabel || '—') + '</td>'
-        + '<td>' + next + '</td>'
-        + '<td class="num"' + memberTitle + '>' + memberText + '</td>'
-        + '<td><span class="sf-verdict sfv-' + esc(verdictCls) + '">'
-        + esc(verdictLabel) + '</span></td>'
-        + '</tr>';
-    }).join('');
-
-    /* ---- 表 B：漏斗 ---- */
-
-    var f = flow.funnel || {};
-    var rows = [];
-
-    rows.push({ cls: 'is-total', marker: '', label: '母體（在美上市個股，已排除中概股）', count: f.universe });
+    var html = '';
+    html += funnelRow('is-total', '', '母體（在美上市個股，已排除中概股）', f.universe);
+    entries.forEach(function (e) {
+      var label = GATE_LABEL[e.code] || e.code;
+      html += funnelRow('', '├─', label, e.n);
+    });
+    html += funnelRow('is-result', '└─', '通過資格（進入評分）', f.passedGate);
+    box.innerHTML = html;
 
     /*
-     * 「無版塊歸屬」必須獨立一列，且非 0 要標紅。
-     * 它代表資料管線異常（持股檔截斷／抓取失敗），不是「這些股票不合格」。
-     * 併進「版塊未入選」會讓異常看起來像正常的策略結果。
+     * 存活的健康區間說明。
+     *
+     * 為什麼要說出來而不是只給數字：
+     *   使用者看到「500 檔只有 12 檔通過」無從判斷這是「市場不好」還是
+     *   「程式算錯」。明確標示區間，讓他知道 12 是門檻過嚴的訊號。
+     *   這一段文字由後端的 healthy / note 決定，前端不重算——避免兩邊
+     *   對「健康」的定義漂移。
      */
-    rows.push({
-      cls: f.unknownSector > 0 ? 'is-warn' : '',
-      marker: '├─',
-      label: '無版塊歸屬'
-        + (f.unknownSector > 0 ? '（資料異常，請檢查持股檔）' : '（正常）'),
-      count: f.unknownSector,
-    });
-
-    rows.push({
-      cls: '',
-      marker: '├─',
-      label: '版塊未入選（不在前 ' + (flow.topN || 2) + ' 名優勢版塊）',
-      count: f.notFavored,
-    });
-
-    rows.push({ cls: 'is-result', marker: '└─', label: '進入本次標的池', count: f.dynamicPool });
-
-    $('sectorFunnel').innerHTML = rows.map(function (r) {
-      return '<div class="funnel-row ' + r.cls + '">'
-        + '<span class="funnel-label"><span class="funnel-marker">' + r.marker + '</span>'
-        + esc(r.label) + '</span>'
-        + '<span class="funnel-count">' + (r.count == null ? '—' : fmtInt(r.count)) + ' 檔</span>'
-        + '</div>';
-    }).join('');
-
-    // 覆蓋率說明：正常時一句話，異常時明確要求檢查
-    var cov = $('sectorCoverage');
-    var c = flow.coverage || {};
-    if (c.healthy) {
-      cov.className = 'sf-coverage';
-      cov.textContent = '母體 ' + (c.universe || 0) + ' 檔全部完成版塊歸屬（0 檔未歸屬）。';
-    } else {
-      cov.className = 'sf-coverage is-warn';
-      cov.innerHTML = '⚠️ 母體 ' + (c.universe || 0) + ' 檔中有 <strong>'
-        + (c.unknownSector || 0) + '</strong> 檔查不到版塊歸屬 —— 這代表持股檔異常或上限截斷，'
-        + '請檢查 SECTOR_UNKNOWN 清單，而不是放寬篩選條件。';
+    var note = $('screenFunnelNote');
+    if (note) {
+      var bits = [];
+      if (f.survivalRate != null) {
+        bits.push('存活率 ' + f.survivalRate + '%（' + f.passedGate + ' / ' + f.universe + '）');
+      }
+      if (f.note) bits.push(f.note);
+      else if (f.healthy === true) bits.push('門檻運作正常（存活率落在 10%–90% 之間）');
+      note.textContent = bits.join('｜');
+      note.className = 'sf-coverage' + (f.healthy === false ? ' is-warn' : '');
     }
   }
 
+  function funnelRow(cls, marker, label, count) {
+    return '<div class="funnel-row ' + cls + '">'
+      + '<span class="funnel-label"><span class="funnel-marker">' + marker + '</span>'
+      + label + '</span>'
+      + '<span class="funnel-count">' + (count == null ? '—' : fmtInt(count)) + ' 檔</span>'
+      + '</div>';
+  }
+
   /**
-   * 控制「所屬版塊 / 版塊名次」兩欄的顯示。
+   * 版塊欄的顯示控制。
    *
-   * 為什麼要動態開關而不是一直顯示：
-   * 一般篩選（沒開版塊流程）時這兩欄必然是空的。留著兩欄空白會讓表格
-   * 多出 180px 寬度且看起來像壞掉。用 JS 依資料有無切換，
-   * 讓同一張表在兩種模式下都乾淨。
+   * 版塊現在是**後置去重標籤**，資料來自 pool-us-500.json 的 GICS 欄位，
+   * 不再有「版塊名次」這種東西（名次屬於已停用的 RRG 前置流程）。
+   * 所以兩欄變成一欄：只顯示所屬版塊，不顯示名次。
    */
   function setSectorColumns(on) {
-    var ths = document.querySelectorAll('#screenTableWrap thead .st-sector, #screenTableWrap thead .st-sector-rank');
+    var ths = document.querySelectorAll('#screenTableWrap thead .st-sector');
     Array.prototype.forEach.call(ths, function (th) { th.hidden = !on; });
   }
 
@@ -492,8 +392,8 @@
     $('screenReasons').hidden = true;
     $('screenNote').hidden = true;
 
-    // 版塊流程的兩張表：有資料才顯示，一般篩選時整塊隱藏
-    renderSectorFlow(res);
+    // Gate 漏斗：每一關淘汰幾檔（取代原本的版塊兩張表）
+    renderFunnel(st);
 
     var badge = $('screenStatsBadge');
     badge.textContent = st.returned != null
@@ -565,23 +465,27 @@
     $('screenBody').innerHTML = res.rows.map(function (r) {
       var dirCls = r.distAtr == null ? '' : r.distAtr <= 0 ? 'in-zone' : r.distAtr <= 1 ? 'near' : '';
       /*
-       * 版塊兩欄：只有版塊流程才有值。沒值時輸出空儲存格
-       * （而不是「—」），因為整欄會被 setSectorColumns 隱藏，
-       * 顯示破折號只是多餘的視覺噪音。
+       * 版塊欄：只有一個（所屬版塊），沒有「版塊名次」。
+       *
+       * 名次屬於已停用的 RRG 前置流程——它回答的是「這個版塊在 11 個 ETF
+       * 之間排第幾」，而那個排名現在不影響任何決策。留著一欄名次等於
+       * 給使用者一個「看起來重要、實際無用」的數字。
+       *
+       * 沒值時輸出空儲存格（而不是「—」），因為整欄會被 setSectorColumns
+       * 隱藏，破折號只是多餘的視覺噪音。
        */
-      var sectorCells = '<td class="st-sector">'
+      var sectorCell = '<td class="st-sector">'
         + (r.sector
-          ? '<span class="st-sector-chip"><span class="sf-sector-key">' + esc(r.sector) + '</span>'
-            + (r.sectorLabel ? esc(r.sectorLabel) : '') + '</span>'
+          ? '<span class="st-sector-chip"><span class="sf-sector-key">' + esc(r.sector) + '</span></span>'
           : '')
-        + '</td>'
-        + '<td class="num st-sector-rank">' + (r.sectorRank == null ? '' : '#' + r.sectorRank) + '</td>';
+        + '</td>';
       return '<tr class="sc-row" data-symbol="' + esc(r.symbol) + '" tabindex="0">'
         + '<td class="st-sym">'
         + '<span class="st-code">' + esc(r.symbol) + '</span>'
         + '<span class="st-name">' + esc(r.name || '') + '</span>'
         + '</td>'
-        + sectorCells
+        + sectorCell
+        + '<td class="num"><span class="st-score ' + scoreCls(r.aiScore) + '">' + (r.aiScore == null ? '—' : r.aiScore) + '</span></td>'
         + '<td class="num">' + fmt(r.price) + (r.currency ? ' <span class="st-cur">' + esc(r.currency) + '</span>' : '') + '</td>'
         + '<td class="num ' + clsOf(r.changePct) + '">' + pct(r.changePct) + '</td>'
         + '<td class="num"><span class="st-score ' + scoreCls(r.score) + '">' + (r.score == null ? '—' : r.score) + '</span></td>'
@@ -596,15 +500,21 @@
     bindRowClicks();
 
     /*
-     * 集中度提示 —— 需求要求明示「前 10 名有 N 檔來自某版塊；
-     * 若改按個股評分排序，前 10 名會變動 M 檔」。
+     * 說明列。這裡是「使用者看不到就會誤解」的資訊集中處：
+     *   1. 版塊去重是否真的作用了（conflict / skipped）
+     *   2. 超時截斷
+     *   3. 後端累積的 notes（含已移除排序鍵的退回說明）
      *
-     * 這是版塊優先排序的已知代價，必須主動說出來。使用者要靠這兩個數字
-     * 決定要「順風集中」還是「分散」，藏起來等於替他做了決定。
+     * 舊版第一條是「集中度提示」，那是在解釋「版塊優先排序製造的集中」。
+     * 現在沒有版塊優先排序了，要說的是相反的資訊：「我們刻意避免集中」。
+     * 這兩句話不能互換——一句在解釋問題，一句在說明防護。
      */
     var noteLines = [];
-    if (st.concentration && st.concentration.note) {
-      noteLines.push('📊 ' + st.concentration.note);
+    if (st.sectorDiversify && st.sectorDiversify.conflict) {
+      var sk = (st.sectorDiversify.skipped || []).map(function (s) {
+        return s.symbol + '（同屬 ' + s.sector + '）';
+      });
+      noteLines.push('🔀 版塊去重：已跳過 ' + sk.join('、') + '，避免兩檔押同一個風險');
     }
     if (st.timedOut) {
       noteLines.push('⚠️ ' + (st.notes && st.notes.length ? st.notes[st.notes.length - 1] : '已達單輪時間上限，結果可能不完整。'));
@@ -614,7 +524,10 @@
     if (noteLines.length) {
       var note = $('screenNote');
       note.hidden = false;
-      note.innerHTML = noteLines.map(esc).join('<br>');
+      note.innerHTML = noteLines.map(function (line) {
+        // esc 會把 HTML 標籤吃掉，所以直接對整行做轉義（這些行本來就沒有標籤）
+        return esc(line);
+      }).join('<br>');
     }
 
     updateSortIndicators();
@@ -842,7 +755,7 @@
       limit: d.limit != null ? d.limit : 30,
       requirePred: false,
     });
-    state.sortBy = 'score';
+    state.sortBy = 'aiScore';
     state.sortDir = 'desc';
     updateSortIndicators();
     clearScreenError();
@@ -865,26 +778,13 @@
     }
 
     /*
-     * 版塊開關：關閉時把「優勢版塊數」一起禁用。
+     * 版塊前置的開關已移除，連帶不需要「切換時禁用優勢版塊數」的邏輯。
      *
-     * 為什麼要禁用而不是留著：一個可選但沒有作用的控制項，會讓使用者
-     * 以為它已經生效。禁用後游標一移上去就知道「這要開啟版塊前置才有用」。
+     * 為什麼不是「留著 toggle 但預設不勾」：
+     *   一個可以勾選但勾了會回 410 的開關，是比沒有開關更糟的介面。
+     *   使用者會勾它、得到錯誤、再回來抱怨。移除它才是誠實的作法——
+     *   版塊現在不是「可選的前置條件」，而是流程中固定的一段。
      */
-    var flowToggle = $('fSectorFlow');
-    if (flowToggle) {
-      var syncFlow = function () {
-        var on = flowToggle.checked;
-        if ($('fSectorTopN')) $('fSectorTopN').disabled = !on;
-        if ($('fMarket')) $('fMarket').disabled = on;
-        /*
-         * market 在版塊模式下由伺服器強制為 all（池內全是美股，
-         * 兩者等價，但顯式設定避免歧義）。因此把下拉禁用，
-         * 免得使用者切到 hk 卻發現沒反應。
-         */
-      };
-      flowToggle.addEventListener('change', syncFlow);
-      syncFlow();
-    }
 
     bindSort();
   }

@@ -820,26 +820,12 @@
         </div>
 
         <!--
-          版塊輪動前置（三階段漏斗）
-          預設「開啟」——因為這是本系統的主要方法論：先確認版塊順風，
-          再挑個股。關閉時退回全母體篩選，適合「我已經有特定想法、
-          只想看技術面排名」的情境。
+          版塊輪動前置已移除。
+          版塊資訊（GICS sector）現在是**後置去重標籤**，不是可選的篩選階段：
+          所有股票都先過 Gate 再按五因子評分排序，只在最後一步避免
+          「兩檔押同一個風險」。因此沒有開關——它不是選項，是流程的一部分。
+          詳見 docs/選股邏輯重構_流動性與動能路線.md。
         -->
-        <div class="sf-row sf-flow-row">
-          <label class="sf-check">
-            <input type="checkbox" id="fSectorFlow" checked>
-            <span><strong>版塊輪動前置</strong>：先取優勢版塊，再從中選股（建議開啟）</span>
-          </label>
-          <label class="sf-field sf-inline">
-            <span class="sf-k">優勢版塊數</span>
-            <select id="fSectorTopN" class="sf-input">
-              <option value="1">前 1（最快）</option>
-              <option value="2" selected>前 2（建議，約 90 秒內完成）</option>
-              <option value="3">前 3（較慢，可能逾時）</option>
-              <option value="4">前 4（容易逾時）</option>
-            </select>
-          </label>
-        </div>
 
         <div class="sf-actions">
           <button type="submit" id="screenBtn" class="primary-btn" formnovalidate>
@@ -868,49 +854,23 @@
       <div class="screen-reasons" id="screenReasons" hidden></div>
 
       <!--
-        表 A：版塊輪動總覽（三階段流程的第一段）
-        只在 sectorFlow 有回傳時顯示。11 列全部列出，不只列優勢的——
-        使用者需要看到「哪些版塊被排除了、為什麼」，否則無法判斷
-        「這次只選出 2 個版塊」是市場真的只有 2 個強勢，
-        還是程式漏算了。
+        選股漏斗：每一道資格門檻淘汰了幾檔。
+        取代原本的「表 A：版塊輪動」與「表 B：標的池建立」——那兩張表
+        描述的是已經停用的三階段流程。留下它們只是好看的空白。
+
+        為什麼這個漏斗值得占版面：
+          使用者最常問的問題是「為什麼只有 N 檔」。舊版只能回答「因為版塊」，
+          那是策略選擇；新版能回答「因為 20 日均額不足的有 187 檔、K 線根數
+          不足的有 94 檔」，那是可查證的資料狀態。後者才能引導行動。
       -->
-      <div class="sector-flow-wrap" id="sectorFlowWrap" hidden>
+      <div class="sector-flow-wrap" id="screenFunnelWrap" hidden>
         <div class="sf-block">
           <h3 class="sf-block-title">
-            階段一：版塊輪動
-            <span class="sf-block-sub" id="sectorFlowMeta"></span>
+            資格漏斗
+            <span class="sf-block-sub" id="screenFunnelMeta"></span>
           </h3>
-          <p class="sf-verdict-line" id="sectorFlowBasis"></p>
-          <div class="table-wrap">
-            <table class="screen-table sector-table">
-              <thead>
-                <tr>
-                  <th class="num sf-col-rank">名次</th>
-                  <th class="sf-col-sector">版塊</th>
-                  <th class="num">強弱分數</th>
-                  <th class="num">相對強度</th>
-                  <th class="num">動能</th>
-                  <th class="sf-col-quad">象限</th>
-                  <th class="sf-col-next">下一步</th>
-                  <th class="num sf-col-members">池內檔數</th>
-                  <th class="sf-col-verdict">判定</th>
-                </tr>
-              </thead>
-              <tbody id="sectorFlowBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!--
-          表 B：標的池建立過程（漏斗）
-          四個數字必須能相加對得上，所以直接寫出算式而不是只給結果。
-          無版塊歸屬那一列特別標紅：它應該是 0，非 0 代表資料管線異常，
-          而不是「這些股票不合格」。
-        -->
-        <div class="sf-block">
-          <h3 class="sf-block-title">階段二：標的池建立</h3>
-          <div class="funnel" id="sectorFunnel"></div>
-          <p class="sf-coverage" id="sectorCoverage"></p>
+          <div class="funnel" id="screenFunnel"></div>
+          <p class="sf-coverage" id="screenFunnelNote"></p>
         </div>
       </div>
 
@@ -932,14 +892,16 @@
             <tr>
               <th class="st-sym">代碼 / 名稱</th>
               <!--
-                版塊兩欄只在版塊流程啟用時有值。資料行由 screen.js 依
-                sector 是否存在決定是否輸出，避免在一般篩選時出現兩欄空白。
+                版塊欄只有一欄（所屬版塊），沒有「版塊名次」。
+                名次屬於已停用的 RRG 前置流程——它回答的是「這個版塊在
+                11 個 ETF 之間排第幾」，而那個排名現在不影響任何決策。
+                留著它等於給使用者一個看起來重要、實際無用的數字。
               -->
               <th class="st-sector">所屬版塊</th>
-              <th class="num st-sector-rank">版塊名次</th>
+              <th class="num st-sort" data-sort="aiScore">綜合評分 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="price">現價 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="changePct">漲跌 <span class="sort-ind"></span></th>
-              <th class="num st-sort" data-sort="score">評分 <span class="sort-ind"></span></th>
+              <th class="num st-sort" data-sort="score">技術評分 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="distAtr">距買區 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="atrPct">波動 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="rrRatio">盈虧比 <span class="sort-ind"></span></th>

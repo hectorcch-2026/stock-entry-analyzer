@@ -730,149 +730,47 @@ const server = http.createServer(async (req, res) => {
      */
     if (pathname === '/api/screen') {
       /*
-       * 版塊輪動模式（sectorFlow=1）
-       * ────────────────────────────────────────────────────────
-       * 三階段漏斗：優勢版塊 → 動態標的池 → 個股選股。
+       * 版塊輪動決策路徑已停用（P0-6）
+       * ────────────────────────────────────────────────────────────
        *
-       * 為什麼用一個 query 開關而不是另開 /api/screen/sector-flow：
-       *   兩者的階段三完全相同（同一支 screener、同一組參數、同一種回應格式）。
-       *   另開端點等於把參數驗證、錯誤格式、快取邏輯各複製一份，
-       *   日後改篩選條件必然只改一邊。用開關讓「階段三只有一份實作」。
+       * 舊行為：sectorFlow=1 → 三階段漏斗（優勢版塊 → 動態池 → 個股）。
+       * 新行為：明確回報「已停用」並附替代路徑，**不降級成一般篩選**。
        *
-       * 為什麼預設排序改用 sector：
-       *   使用者既然選擇了版塊流程，就要版塊優先的結果。若仍按個股評分排序，
-       *   第一鍵會是版塊名次但顯示順序看起來與一般篩選無異，等於流程白做。
-       *   仍可用 sortBy=score 明確覆寫，去看「不看版塊時誰最高分」。
+       * 為什麼不降級成一般篩選就好：
+       *   使用者送了 sectorFlow=1，意思是「我要版塊前置的結果」。若默默
+       *   回一份全母體篩選清單，他會拿著一份沒有版塊依據的名單去做決策，
+       *   而且以為那就是版塊輪動的產物。那是最糟的失敗模式——假成功。
+       *
+       * 為什麼用 410 而不是 200 + ok:false：
+       *   200 的語意是「這個資源現在存在，內容是這些」。這條路徑已經
+       *   被移除，不是「暫時算不出來」。410 Gone 讓快取層、監控、外部
+       *   呼叫端都能用標準語意判斷「不要再試了，去改呼叫方式」。
+       *   而 ok:false + code 仍一併附上，讓既有前端錯誤卡能顯示人話。
+       *
+       * 為什麼不在這裡直接 redirect 到一般篩選：
+       *   靜默改寫使用者的意圖比報錯更危險。前端會看到 410 並提供
+       *   「改用一般篩選」按鈕——那是一個有意識的選擇，不是被偷偷換掉。
        */
       const useSectorFlow = q.sectorFlow === '1' || q.sectorFlow === 'true';
 
       if (useSectorFlow) {
-        const topN = sectorFlow.normTopN(q.sectorTopN);
-        const flow = await sectorFlow.buildSectorFlow({ datasource }, {
-          topN,
-          timeframe: q.timeframe || undefined,
-          benchmarkKey: q.benchmark || undefined,
-        });
-
-        /*
-         * 階段一或階段二失敗時**不降級成一般篩選**。
-         *
-         * 為什麼：使用者明确要求「版塊優先」。若版塊算不出來就默默回
-         * 全母體篩選，他會拿到一份沒有版塊依據的清單，卻以為那就是
-         * 版塊輪動的結果 —— 這是最糟的失敗模式（假成功）。
-         * 寧可明確回報失敗，並在 hint 說明可以改用一般篩選。
-         */
-        if (!flow.ok) {
-          return sendJSON(res, 200, {
-            ok: false,
-            sectorFlow: {
-              enabled: true,
-              topN,
-              stage: flow.stage || null,
-              code: flow.code || 'SECTOR_FLOW_FAILED',
-              message: flow.message || '版塊輪動流程無法完成',
-              hint: flow.hint || null,
-            },
-            sectors: flow.sectors || [],
-            rows: [],
-            stats: null,
-            poolSummary: pool.summary(),
-          });
-        }
-
-        // 動態池為空：版塊算得出來但裡面沒有母體成員，屬資料異常而非市場狀況
-        if (!flow.pool.symbols.length) {
-          return sendJSON(res, 200, {
-            ok: false,
-            sectorFlow: {
-              enabled: true,
-              topN,
-              stage: 'pool',
-              code: 'EMPTY_DYNAMIC_POOL',
-              message: '優勢版塊內沒有任何母體成員',
-              hint: `優勢版塊：${(flow.favoredSummary.picked || []).map((s) => s.key).join('、') || '無'}`,
-            },
-            sectors: flow.sectors,
-            favoredSummary: flow.favoredSummary,
-            funnel: flow.pool.funnel,
-            rows: [],
-            stats: null,
-            poolSummary: pool.summary(),
-          });
-        }
-
-        // 版塊歸屬對照表：注入 screener，讓每一列都帶 sector / sectorRank
-        const sectorMeta = new Map();
-        for (const s of flow.favoredSummary.picked) {
-          const key = String(s.key).toUpperCase();
-          for (const m of flow.pool.members) {
-            if (String(m.sector || '').toUpperCase() !== key) continue;
-            sectorMeta.set(m.symbol, {
-              key,
-              label: s.label,
-              rank: s.rank,
-              strengthScore: s.strengthScore,
-              quadrant: s.quadrant,
-            });
-          }
-        }
-
-        const query = { ...q };
-        // 未明確指定排序時，版塊流程預設版塊優先
-        if (q.sortBy === undefined || q.sortBy === '') query.sortBy = 'sector';
-        // 版塊流程的池已由階段二決定，這裡的 market 必須是 all 才不會
-        // 因為 market 條件把池內成員二次剔除（池內全是美股，但
-        // 篩選的 market 預設值也是 us，兩者一致；顯式傳 all 避免歧義）
-        query.market = 'all';
-
-        const out = await screener.screen(
-          { analyzer, forecast, datasource, symbols: flow.pool.symbols, sectorMeta },
-          query,
-          {
-            concurrency: Number(process.env.SCREEN_CONCURRENCY) || screener.DEFAULT_CONCURRENCY,
-            budgetMs: screener.budgetFromEnv(screener.DEFAULT_BUDGET_MS),
-          }
-        );
-        if (!out.ok) {
-          return sendError(res, 400, out.error.code, out.error.message);
-        }
-
-        /*
-         * 「已排除中概股」在版塊流程裡有兩層：
-         *   母體建立時（lib/pool.js）與篩選入口（lib/screener.js）。
-         * 版塊流程的池是從 pool.all() 取出的，母體已純化，所以
-         * 篩選入口的 chinaExcluded 必然是 0。若真的不是 0，代表有
-         * 程式碼繞過了母體直接注入 symbols —— 那是 bug，要看得見。
-         */
-        return sendJSON(res, 200, {
-          ...out,
-          // 版塊三階段結果：前端據此畫表 A（版塊）與表 B（漏斗）
-          sectorFlow: {
-            enabled: true,
-            topN: flow.topN,
-            timeframe: flow.timeframe,
-            benchmarkKey: flow.benchmarkKey,
-            period: flow.period,
-            asOf: flow.asOf,
-            favoredSummary: flow.favoredSummary,
-            funnel: flow.pool.funnel,
-            coverage: flow.coverage,
-            bySector: flow.pool.bySector,
-            excluded: flow.pool.excluded,
-            /*
-             * 需求要求「在輸出結果中標註已排除中概股，以及因而調整的標的數量」。
-             * 版塊流程的調整量發生在母體→動態池這一層，因此必須在這裡
-             * 明確標註「母體 500 皆為美股、已排除中概股」這件事，
-             * 否則使用者只看到 stats.chinaExcluded = 0 會誤解為「沒做排除」。
-             */
-            universeRule: {
-              chinaAdrExcluded: true,
-              note: '母體僅納入在美國交易所上市的個股，中概股（含在美上市中國概念股）一律排除',
-              source: pool.summary().source,
-              total: pool.summary().total,
-            },
+        const off = await sectorFlow.buildSectorFlow({ datasource }, {});
+        return sendJSON(res, 410, {
+          ok: false,
+          error: {
+            code: off.code || sectorFlow.DISABLED_CODE,
+            message: off.message,
+            hint: off.hint,
           },
-          sectors: flow.sectors,
+          migration: off.migration || null,
+          // 讓前端不必另外打一支 API 就知道「該把勾選框關掉」
+          sectorFlowDisabled: true,
+          decisionPath: {
+            enabled: sectorFlow.DECISION_PATH_ENABLED,
+            replacement: '五因子評分（RS／流動性／量能／趨勢／進場）+ GICS 版塊後置去重',
+          },
+          rows: [],
+          stats: null,
           poolSummary: pool.summary(),
         });
       }
@@ -961,7 +859,14 @@ const server = http.createServer(async (req, res) => {
         cutoffUtc: payload ? payload.cutoffUtc : null,
         durationMs: payload ? payload.durationMs : null,
         opts: payload ? payload.opts : null,
+        /*
+         * rows 與 picks 的差別（前端與外部呼叫端都必須知道）：
+         *   rows  = 排行榜（去重前，最多 limit 檔）→ 給人瀏覽、排序
+         *   picks = 推介名單（去重後，最多 topN 檔）→ 給帳本追蹤
+         * 兩者都回，讓呼叫端各取所需；只回其中一份必然有一邊拿錯資料。
+         */
         rows: payload ? payload.rows : [],
+        picks: payload ? (payload.picks || []) : [],
         stats: payload ? payload.stats : null,
         history: scheduler.listRecent(10),
         poolSummary: pool.summary(),
