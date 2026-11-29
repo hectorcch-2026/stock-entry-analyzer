@@ -108,3 +108,18 @@ services:
       # 每筆推介的本金（美元）。留空則用程式預設 10,000。
       # - key: TRACKER_CAPITAL_USD
       #   value: "10000"
+
+      # ---- 追蹤任務的另外兩個路徑（只在測試／特殊部署需要）----
+      # 帳本之外，tracker-job 還會讀寫兩個位置：
+      #   data/picks/YYYY-MM-DD.json       每日篩選結果（回填來源）
+      #   data/tracker/job-state.json      30 分鐘節流狀態
+      #
+      # 生產環境**不需要**設這兩個：它們預設就落在上方宣告的持久磁碟裡。
+      # 存在的理由是測試隔離 —— e2e 若不把這兩個也導到暫存目錄，
+      # 會把真實的歷史清單回填進它自己造的假帳本，於是「斷言 2 列」
+      # 在別的測試跑過之後就變成 12 列。那種失敗看起來像產品壞了，
+      # 實際上是測試在讀別人的資料。
+      # - key: TRACKER_PICKS_DIR
+      #   value: /tmp/picks
+      # - key: TRACKER_STATE_FILE
+      #   value: /tmp/job-state.json
