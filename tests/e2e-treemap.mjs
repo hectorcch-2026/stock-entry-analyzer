@@ -646,7 +646,22 @@ await check('J3 Service Worker 版本已更新', async () => {
     return { v: m && m[1], hasAsset: t.includes("'/rrg-treemap.js'") };
   });
   ok(v.v, '找不到 VERSION');
-  ok(v.v >= 'v1.0.7', `VERSION 為 ${v.v}`);
+  /*
+   * 這裡不能用字串比較。'v1.0.20' >= 'v1.0.7' 在字典序下是 false
+   * （'2' < '7'），於是版本明明往前走了，測試卻報「沒更新」——
+   * 一個永遠紅的斷言比沒有斷言更糟：它會訓練人忽略紅燈。
+   * 改成逐段數字比較，並要求至少到 v1.0.21（子領域熱力圖那一版）。
+   */
+  const cmpVer = (a, b) => {
+    const pa = String(a).replace(/^v/, '').split('.').map(Number);
+    const pb = String(b).replace(/^v/, '').split('.').map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d;
+    }
+    return 0;
+  };
+  ok(v.v && cmpVer(v.v, 'v1.0.21') >= 0, `VERSION 為 ${v.v}（需 ≥ v1.0.21，子領域熱力圖與止賺止蝕幅度）`);
   ok(v.hasAsset, 'SHELL_ASSETS 未含 rrg-treemap.js');
 });
 

@@ -64,7 +64,17 @@
 //          不升版的話舊 shell 會供應沒有這些元素的 index.html 與舊 screen.js，
 //          勾了「版塊輪動前置」也毫無反應，畫面看起來像功能沒做完。
 //          同時本次修掉手機版 .tr-op 字級 12px（低於 12.5px 可讀性下限）。
-const VERSION = 'v1.0.20';
+// v1.0.21：三件事一起進來，前兩件必須同時升版否則會出現「半套」：
+//          1. 熱力圖改以 GICS 子領域為可視單位（rrg-treemap.js / styles.css）
+//             —— 多出層級切換列、子領域展開表格、標題帶點擊。
+//          2. 推介表格的止賺／止蝕新增「距現價」幅度（tracker.js / styles.css）
+//             —— 新的 .tr-dist 樣式若沒跟上，數字會擠在價格後面變成一團。
+//          3. 選股不再排除中概股（screen.js 文案 / index.html）。
+//          **這一版絕對不能不升**：舊 shell 供應的 rrg-treemap.js 不認得
+//          response 裡的 view.units，會直接把整張圖畫成 11 個版塊格子 ——
+//          使用者會說「熱力圖沒有變化」，而伺服器其實早就回傳子領域了。
+//          這正是先前「線上沒有變化」那類問題的同一個成因。
+const VERSION = 'v1.0.21';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

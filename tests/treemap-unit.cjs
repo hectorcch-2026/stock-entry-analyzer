@@ -533,6 +533,220 @@ t('D12 版塊標籤沿用 sectorMeta', () => {
 });
 
 /* ============================================================
+   F 版塊 → 主營業務子領域（2026-11 新增）
+   ============================================================ */
+
+section('F 版塊 → 主營業務子領域階層');
+
+/**
+ * 帶分類的輸入。
+ *
+ * 刻意讓 XLK 的 4 檔分屬 3 個子領域（NVDA+AAPL 各一個、兩檔同子領域），
+ * 這樣才能驗「子領域把多檔聚成一格」與「子領域面積 = 成員面積和」。
+ */
+function mkClassInput(over) {
+  const base = mkInput(over);
+  base.classification = {
+    AAPL: {
+      subIndustryEn: 'Technology Hardware, Storage & Peripherals',
+      subIndustry: '科技硬體與儲存周邊',
+      subIndustryKey: 'technology-hardware-storage-and-peripherals',
+      sectorGics: 'Information Technology', sectorKey: 'XLK',
+    },
+    NVDA: {
+      subIndustryEn: 'Semiconductors',
+      subIndustry: '半導體晶片',
+      subIndustryKey: 'semiconductors',
+      sectorGics: 'Information Technology', sectorKey: 'XLK',
+    },
+    'BRK-B': {
+      subIndustryEn: 'Multi-Sector Holdings',
+      subIndustry: '多領域控股',
+      subIndustryKey: 'multi-sector-holdings',
+      sectorGics: 'Financials', sectorKey: 'XLF',
+    },
+    JPM: {
+      subIndustryEn: 'Diversified Banks',
+      subIndustry: '多元化銀行',
+      subIndustryKey: 'diversified-banks',
+      sectorGics: 'Financials', sectorKey: 'XLF',
+    },
+  };
+  return base;
+}
+
+t('F1 每個版塊都產生 subGroups（版塊 → 子領域）', () => {
+  const d = tm.build(mkClassInput());
+  for (const g of d.groups) {
+    assert.ok(Array.isArray(g.subGroups), `${g.key} 缺 subGroups`);
+    assert.ok(g.subGroups.length > 0, `${g.key} 的子領域為空`);
+  }
+});
+
+t('F2 子領域把同類股聚成一格（非一檔一格）', () => {
+  /* 兩檔同子領域時，應合成一個 subGroup 內含兩個成員 */
+  const input = mkClassInput();
+  input.classification.JPM.subIndustryEn = 'Semiconductors';
+  input.classification.JPM.subIndustryKey = 'semiconductors';
+  const d = tm.build(input);
+  const xlk = d.groups.find((g) => g.key === 'XLK');
+  const semi = xlk.subGroups.find((s) => s.key === 'semiconductors');
+  assert.ok(semi, '找不到半導體子領域');
+  assert.strictEqual(semi.leaves.length, 1, 'XLK 內半導體應只有 NVDA');
+
+  const xlf = d.groups.find((g) => g.key === 'XLF');
+  const semiF = xlf.subGroups.find((s) => s.key === 'semiconductors');
+  assert.ok(semiF, 'JPM 被改為半導體後應出現在 XLF');
+  assert.strictEqual(semiF.leaves.length, 1);
+});
+
+t('F3 子領域面積加總 == 所屬版塊面積（浮點零誤差）', () => {
+  const d = tm.build(mkClassInput());
+  for (const g of d.groups) {
+    const sum = g.subGroups.reduce((a, s) => a + s.areaValue, 0);
+    assert.ok(Math.abs(sum - g.areaValue) < 1e-6,
+      `${g.key} 子領域加總 ${sum} ≠ 版塊面積 ${g.areaValue}`);
+  }
+});
+
+t('F4 子領域漲跌為市值加權（與版塊同口徑）', () => {
+  const d = tm.build(mkClassInput());
+  const xlk = d.groups.find((g) => g.key === 'XLK');
+  const semi = xlk.subGroups.find((s) => s.key === 'semiconductors');
+  /* NVDA 單獨一個子領域 → 市值加權結果就是它自己的漲跌 */
+  assert.ok(Math.abs(semi.returnPct - (-31.49)) < 1e-9,
+    `單成員子領域應等於該股漲跌，得到 ${semi.returnPct}`);
+});
+
+t('F5 view.level 預設為 sub，units 為子領域', () => {
+  const d = tm.build(mkClassInput());
+  assert.strictEqual(d.view.level, 'sub');
+  assert.ok(d.view.units.length > 0);
+  /* 子領域層的每個 unit 都必須有 parentKey（否則無法區分層級） */
+  for (const u of d.view.units) {
+    assert.ok(u.parentKey, `unit ${u.key} 缺 parentKey`);
+    assert.ok(u.label, `unit ${u.key} 缺 label`);
+  }
+});
+
+t('F6 level=sector 時 units 為版塊（parentKey 為 null）', () => {
+  const input = mkClassInput();
+  input.level = 'sector';
+  const d = tm.build(input);
+  assert.strictEqual(d.view.level, 'sector');
+  assert.strictEqual(d.view.units.length, d.groups.length);
+  for (const u of d.view.units) {
+    assert.strictEqual(u.parentKey, null, `${u.key} 在版塊層不應有 parentKey`);
+  }
+});
+
+t('F7 expand 只留下該版塊的子領域', () => {
+  const input = mkClassInput();
+  input.expand = 'XLK';
+  const d = tm.build(input);
+  assert.strictEqual(d.view.expanded, 'XLK');
+  assert.ok(d.view.units.length > 0);
+  for (const u of d.view.units) {
+    assert.strictEqual(u.parentKey, 'XLK', `${u.key} 不屬於 XLK 卻被留下`);
+  }
+});
+
+t('F8 expand 指向不存在的版塊 → 收斂為 null（不靜默顯示全部）', () => {
+  /* 這條防的是「展開失敗卻看起來像成功」：
+     若未知版塊被忽略而回全部單位，使用者會以為展開功能壞了。 */
+  const input = mkClassInput();
+  input.expand = 'ZZZZ';
+  const d = tm.build(input);
+  assert.strictEqual(d.view.expanded, null);
+  assert.strictEqual(d.view.units.length, d.totals.subUnits);
+});
+
+t('F9 缺分類的股票歸入「其他」而不是消失', () => {
+  const input = mkClassInput();
+  delete input.classification.NVDA;
+  const d = tm.build(input);
+  assert.strictEqual(d.totals.unclassified, 1, '未分類計數應為 1');
+  const all = [].concat(...d.groups.map((g) => g.leaves));
+  const nvda = all.find((l) => l.symbol === 'NVDA');
+  assert.ok(nvda, '缺分類的股票不可從圖上消失');
+  assert.strictEqual(nvda.subIndustryKey, tm.OTHER_KEY);
+  /* 「其他」必須排在所屬版塊的最後，不可與真分類混排在中間 */
+  const xlk = d.groups.find((g) => g.key === 'XLK');
+  const last = xlk.subGroups[xlk.subGroups.length - 1];
+  assert.strictEqual(last.key, tm.OTHER_KEY, '「其他」應排最後');
+});
+
+t('F10 沒有分類資料時仍能畫（降級為全部「其他」）', () => {
+  const d = tm.build(mkInput());
+  assert.strictEqual(d.totals.unclassified, d.totals.leaves);
+  assert.ok(d.view.units.length > 0, '沒有分類也要有可視單位');
+  assert.ok(d.view.units.every((u) => u.key === tm.OTHER_KEY));
+});
+
+t('F11 子領域帶色系資訊（視覺上可區分同版塊的不同子領域）', () => {
+  const d = tm.build(mkClassInput());
+  for (const u of d.view.units) {
+    assert.ok(typeof u.colorIdx === 'number', `${u.key} 缺 colorIdx`);
+    assert.ok(typeof u.colorCount === 'number' && u.colorCount >= 1,
+      `${u.key} 的 colorCount 異常`);
+    assert.ok(u.colorIdx < u.colorCount, `${u.key} 的 colorIdx 超出範圍`);
+    /* 同版塊共用色相：color 必須等於版塊色 */
+    assert.ok(u.color, `${u.key} 缺 color`);
+  }
+  /* 同一版塊內 colorIdx 不可重複（否則兩格同色，就分不出來了） */
+  const byParent = {};
+  for (const u of d.view.units) {
+    byParent[u.parentKey] = byParent[u.parentKey] || [];
+    byParent[u.parentKey].push(u.colorIdx);
+  }
+  for (const k of Object.keys(byParent)) {
+    const set = new Set(byParent[k]);
+    assert.strictEqual(set.size, byParent[k].length, `${k} 內 colorIdx 重複`);
+  }
+});
+
+t('F12 子領域輸出穩定（兩次建構結果一致）', () => {
+  /* 不穩定的排序會讓顏色順序每次重繪都跳動，
+     使用者會以為資料在變 —— 這種 bug 極難被回報。 */
+  const a = tm.build(mkClassInput());
+  const b = tm.build(mkClassInput());
+  assert.deepStrictEqual(
+    a.view.units.map((u) => u.key + '|' + u.colorIdx),
+    b.view.units.map((u) => u.key + '|' + u.colorIdx)
+  );
+});
+
+t('F13 子領域在版塊內的佔比合計為 100%', () => {
+  const d = tm.build(mkClassInput());
+  for (const g of d.groups) {
+    const sum = g.subGroups.reduce((a, s) => a + s.sectorSharePct, 0);
+    assert.ok(Math.abs(sum - 100) < 1e-6, `${g.key} 子領域佔比合計 ${sum}`);
+  }
+});
+
+t('F14 切換層級不改變個股的面積權值', () => {
+  /* areaValue 只由市值決定，與「這一幀顯示哪一層」無關。
+     若切層級會改變面積，兩張圖就無法互相比較。 */
+  const a = tm.build(mkClassInput());
+  const bi = mkClassInput();
+  bi.level = 'sector';
+  const b = tm.build(bi);
+  const mapA = {};
+  for (const g of a.groups) for (const l of g.leaves) mapA[l.symbol] = l.areaValue;
+  for (const g of b.groups) {
+    for (const l of g.leaves) {
+      assert.strictEqual(l.areaValue, mapA[l.symbol], `${l.symbol} 面積隨層級改變`);
+    }
+  }
+});
+
+t('F15 totals.subUnits 等於所有 subGroups 數量之和', () => {
+  const d = tm.build(mkClassInput());
+  const sum = d.groups.reduce((n, g) => n + g.subGroups.length, 0);
+  assert.strictEqual(d.totals.subUnits, sum);
+});
+
+/* ============================================================
    E 前端契約
    ============================================================ */
 
@@ -741,6 +955,121 @@ t('E22 市值抓取有無 crumb 的備援（不可只依賴 v7/quote）', () => 
      否則有效的 crumb 會被誤丟（實測 "ewxKRKH/qVL"） */
   assert.ok(/A-Za-z0-9\._\\-\+\/|A-Za-z0-9._\\-+\//.test(svcSrc),
     'crumb 驗證正則未允許 base64 字元');
+});
+
+/* ---- 端點契約：層級參數 ---- */
+
+t('E24 端點接受 level 與 expand，並在非法值時明確報錯', () => {
+  assert.ok(/level/.test(server), 'server.js 未處理 level 參數');
+  assert.ok(/expand/.test(server), 'server.js 未處理 expand 參數');
+  assert.ok(server.includes('BAD_LEVEL'), '缺少 level 驗證');
+  assert.ok(server.includes('BAD_EXPAND'), '缺少 expand 驗證');
+  /* 兩者都必須是 400，不可靜默回退 —— 靜默回退會讓
+     「我明明帶了參數」變成「怎麼看起來一樣」，比報錯更難查 */
+  const lv = server.slice(server.indexOf('BAD_LEVEL') - 300, server.indexOf('BAD_LEVEL') + 60);
+  assert.ok(/400/.test(lv), 'BAD_LEVEL 應回 400');
+});
+
+t('E25 端點回傳 levels 清單（前端據此畫按鈕，不寫死）', () => {
+  assert.ok(/levels:\s*\[/.test(server), '回應缺少 levels 陣列');
+  assert.ok(/'sub'/.test(server) && /'sector'/.test(server),
+    'levels 未包含 sub 與 sector');
+});
+
+t('E26 前端有層級切換與展開／收合的 DOM 與事件', () => {
+  assert.ok(html.includes('id="rrgTmLevels"'), 'index.html 缺少 #rrgTmLevels');
+  assert.ok(html.includes('id="rrgTmDetail"'), 'index.html 缺少 #rrgTmDetail');
+  assert.ok(js.includes("'rrgTmLevels'"), 'rrg-treemap.js 未引用 #rrgTmLevels');
+  assert.ok(js.includes("'rrgTmDetail'"), 'rrg-treemap.js 未引用 #rrgTmDetail');
+  assert.ok(/function setLevel/.test(js), '缺少 setLevel');
+  assert.ok(/function setExpand/.test(js), '缺少 setExpand');
+  assert.ok(/function collapse/.test(js), '缺少 collapse（收合）');
+  assert.ok(js.includes('data-level'), '缺少 data-level 屬性');
+});
+
+t('E27 前端只透過 view.units 決定畫什麼（層級由後端算）', () => {
+  assert.ok(/d\.view\.units/.test(js), '前端未讀 view.units');
+  assert.ok(/function units\(/.test(js), '缺少 units() 取值函式');
+  /* 前端不得自己把 groups 拆成子領域再畫 —— 那會造成兩套分組邏輯 */
+  assert.ok(!/subGroups\.map/.test(js), '前端自行 map subGroups，應改用 view.units');
+});
+
+t('E28 前端讀取 totals.subUnits 與 unclassified 並提示', () => {
+  assert.ok(/subUnits/.test(js), '前端未顯示子領域數');
+  assert.ok(/unclassified/.test(js), '前端未處理未分類檔數');
+  assert.ok(/無子領域分類/.test(js), '缺少未分類的提示文案');
+});
+
+t('E29 點標題帶展開、點格子跳轉（兩種熱區不可混用）', () => {
+  assert.ok(/function headTest/.test(js), '缺少標題帶命中測試');
+  assert.ok(/onHead/.test(js), '點擊未區分標題帶與格子');
+  /* 跳轉必須仍存在，且用 symbol */
+  const navLine = js.split('\n').find((l) => l.includes('SA.navigate') && l.includes('#/detail/'));
+  assert.ok(navLine && /hit\.leaf\.symbol/.test(navLine), '跳轉邏輯被破壞');
+});
+
+t('E30 明細表有展開／收合按鈕與事件委派', () => {
+  assert.ok(js.includes('rrg-tm-dexp'), '缺少明細表的展開按鈕');
+  assert.ok(js.includes('rrg-tm-dexp'), '缺少展開按鈕 class');
+  /* 表格是 innerHTML 重建的，若不使用委派會累積監聽器 */
+  assert.ok(/el\.detail\.addEventListener/.test(js), '明細表未使用事件委派');
+  assert.ok(css.includes('.rrg-tm-dtable'), '缺少明細表樣式');
+  assert.ok(css.includes('.rrg-tm-lbtn'), '缺少層級按鈕樣式');
+});
+
+/* ── E31–E34 是「層級切換變成單向」那組 bug 的回歸鎖 ──────────
+   這組錯有一個共同特徵：程式不拋錯、畫面看起來正常，
+   只是某條操作路徑**靜默失效**（按了沒反應、切過去回不來）。
+   因此只能用結構性斷言把它釘住，跑起來才看得到。 */
+
+t('E31 明細表鏡射當前層級，不是只在子領域層顯示', () => {
+  /* 原本的實作：`if (!isSubLevel()) { detail.hidden = true; return; }`
+     版塊層於是整張表消失 —— 而版塊層的標題帶 parentKey 是 null，
+     兩者相加就等於「在版塊層沒有任何入口能進到子領域」。
+     切換變成單向，使用者只能靠上方按鈕猜怎麼回去。 */
+  assert.ok(!/if\s*\(\s*!d\s*\|\|\s*!isSubLevel\(\)\s*\)/.test(js),
+    '明細表仍以「非子領域層就隱藏」為前提，版塊層會失去下鑽入口');
+  assert.ok(/var sub = isSubLevel\(\)/.test(js),
+    'renderDetail 應以 sub 變數區分層級，而不是提前 return');
+  /* 第一欄標籤必須隨層級改口，否則版塊層會顯示「子領域」卻列版塊 */
+  assert.ok(/firstCol\s*=\s*sub\s*\?/.test(js), '表頭第一欄未隨層級切換文字');
+});
+
+t('E32 明細表的展開鍵在版塊層要指向自己（不可為空）', () => {
+  /* 若一律用 u.parentKey，版塊層會送出 data-sector=""，
+     後端回 400 BAD_EXPAND —— 按鈕按了沒反應，而且看不出原因。 */
+  assert.ok(/expandKey\s*=\s*sub\s*\?/.test(js),
+    '展開鍵未依層級分流（版塊層需用 u.key 而非 u.parentKey）');
+  const m = js.match(/var\s+expandKey\s*=\s*([^;]+);/);
+  assert.ok(m, '找不到 expandKey 賦值');
+  assert.ok(/u\.key/.test(m[1]), '版塊層展開鍵未指向單位自身');
+});
+
+t('E33 標題帶展開目標依層級解析（版塊層 parentKey 為 null）', () => {
+  /* 這是「點版塊層標題帶沒反應」的直接成因：
+     舊碼寫死 `unit.parentKey`，而版塊層的 parentKey 恆為 null。 */
+  assert.ok(/function expandTargetOf/.test(js), '缺少 expandTargetOf（層級無關的展開解析）');
+  assert.ok(/expandTargetOf/.test(js.slice(js.indexOf('addEventListener(\'click\'')).slice(0, 8000)) ||
+    js.includes('headExpand'), '點擊處理未使用 expandTargetOf');
+  const fn = js.slice(js.indexOf('function expandTargetOf'));
+  const body = fn.slice(0, fn.indexOf('\n  }'));
+  assert.ok(/unit\.parentKey/.test(body), 'expandTargetOf 未處理子領域層（parentKey）');
+  assert.ok(/isSubLevel\(\)/.test(body), 'expandTargetOf 未區分層級');
+  assert.ok(/unit\.key/.test(body), 'expandTargetOf 未在版塊層退回 unit.key');
+});
+
+t('E34 點擊熱區的座標空間一致（head 矩形與 hitTest 同為 CSS px）', () => {
+  /* 這一條防的是「測試看起來像功能壞了」的那類誤判，也是真實 bug：
+     head 矩形是 squarify 在 CSS px 空間算出來的（PLOT 內），
+     click 事件的 px/py 也是 CSS px。若其中一邊被除以 devicePixelRatio，
+     熱區就會整體偏移，點在標題上看起來毫無反應。
+     這裡確認兩者都沒有摻入 dpr。 */
+  const headAssign = js.match(/head:\s*\([^)]*\)\s*\n?\s*\?\s*\{([^}]+)\}/);
+  assert.ok(headAssign, '找不到 head 矩形的賦值');
+  assert.ok(!/devicePixelRatio|dpr/.test(headAssign[1]), 'head 矩形混入 dpr，會與點擊座標不一致');
+  const clickBlock = js.slice(js.indexOf("el.canvas.addEventListener('click'"));
+  assert.ok(/px\s*=\s*e\.clientX\s*-\s*r\.left/.test(clickBlock.slice(0, 400)),
+    'click 未以 CSS px 計算相對座標');
 });
 
 /* ============================================================

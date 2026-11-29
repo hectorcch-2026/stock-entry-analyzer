@@ -84,6 +84,21 @@ try {
 
   /* ================= [2] 時間區間切換 ================= */
   console.log('[2] K 線時間區間切換');
+  /*
+   * 區間按鈕住在「技術」分頁（#panel-tech）裡，而分頁預設是「決策」，
+   * 所以 #panel-tech 帶著 hidden 屬性 —— 按鈕存在但寬高為 0，
+   * Playwright 會判定「not visible」而點不到。
+   *
+   * 這是測試漏了一步，不是功能壞了：真人要先點「技術」分頁才會看到
+   * K 線與區間按鈕。先前的通過是因為 localStorage 記住了上次看的分頁，
+   * 一旦換成全新的瀏覽器 profile 就會紅 —— 一種「靠殘留狀態才通過」的
+   * 假綠燈，比直接紅更難查。這裡明確切換，不依賴任何殘留狀態。
+   */
+  await page.click('#tab-tech');
+  await page.waitForTimeout(400);
+  const techOpen = await page.evaluate(() => !document.getElementById('panel-tech').hidden);
+  techOpen ? pass('切到「技術」分頁後 K 線區塊可見') : fail('技術分頁未展開', 'panel-tech 仍為 hidden');
+
   const rangeBtns = await page.$$eval('.range-btn', (els) => els.map((e) => e.dataset.range));
   rangeBtns.length === 5
     ? pass('五個時間區間按鈕', rangeBtns.join(' '))
@@ -163,6 +178,14 @@ try {
 
   /* ================= [4] 統計可信度卡片 ================= */
   console.log('[4] 統計可信度卡片');
+  /*
+   * credCard 住在「決策」分頁（#panel-decision）。上一段為了點區間按鈕
+   * 切到了「技術」分頁，這裡必須切回來 —— 否則面板是 hidden，
+   * isVisible() 回 false，看起來像「卡片沒有顯示」，其實是看錯分頁。
+   * 分頁是使用者的操作狀態，測試要自己負責回到正確的那一頁。
+   */
+  await page.click('#tab-decision');
+  await page.waitForTimeout(400);
   const credVisible = await page.isVisible('#credCard');
   credVisible ? pass('可信度卡片已顯示') : fail('可信度卡片未顯示');
 
@@ -213,14 +236,33 @@ try {
 
   const hintLine = (await page.textContent('#screenHint'))?.replace(/\s+/g, ' ').trim();
   /*
-   * 母體說明文案已改為「美股限定」版本：標的池為在美國交易所上市的 N 檔個股
-   * （已排除中概股 M 檔）。舊版斷言寫死「美股 N 檔 + 港股 M 檔 + 共 N 檔」，
-   * 母體改成純美股後這個結構不會再出現，因此必須跟著改；否則測試會紅在
-   * 一個「文案換了」的事實上，而不是功能壞了。
+   * 母體說明文案已進入第三版。這裡的斷言刻意寫成「語意」而不是「字串」，
+   * 因為這段文案已經因為規則變動改壞過兩次：
+   *
+   *   v1「美股 N 檔 + 港股 M 檔」→ 母體改純美股後出現「港股 0 檔」。
+   *   v2「已排除中概股 M 檔」   → 解除排除後這句話變成假的（不是排 0 檔，
+   *                                是根本沒有排除規則）。
+   *   v3（現在）「…N 檔個股（含中概股…）」。
+   *
+   * 所以檢查兩件事，而不是比對整句：
+   *   (a) 仍然說明「在美國交易所上市 N 檔個股」——母體規模的來源；
+   *   (b) **不得**出現「已排除中概股」——那是舊規則的殘留，
+   *       一旦它回來，使用者就會被引導去相信一件不存在的事。
+   * 第 (b) 點是這條測試真正的價值：它防的是文案與規則脫節，不是排版。
    */
-  /在美國交易所上市.*\d+.*檔.*排除中概股\s*\d+\s*檔/.test(hintLine)
-    ? pass('母體說明文案已由 API 生成', hintLine.slice(0, 60) + '…')
-    : fail('母體說明文案', String(hintLine).slice(0, 100));
+  /* 注意兩件事：
+     1.「檔」是繁體，不是「档」；用簡體寫正則永遠不匹配。
+     2.「在美國交易所上市**的** 500 檔個股」中間有一個「的」，
+       漏掉它就會誤判成「文案沒生成」，其實是斷言自己寫錯
+       —— 這條踩過兩次，所以允許中間有少量任意字元。 */
+  const saysUsUniverse = /在美國交易所上市的?\s*\d+\s*檔個股/.test(hintLine);
+  const saysExcluded = /已排除中概股/.test(hintLine);  if (saysUsUniverse && !saysExcluded) {
+    pass('母體說明文案已由 API 生成', hintLine.slice(0, 60) + '…');
+  } else if (saysExcluded) {
+    fail('母體文案仍宣稱「已排除中概股」（規則已撤銷）', String(hintLine).slice(0, 110));
+  } else {
+    fail('母體說明文案', String(hintLine).slice(0, 100));
+  }
 
   // 提交篩選（美股母體 500 檔，用美股並限制筆數以縮短等待）
   //
@@ -420,6 +462,11 @@ try {
   const mOver = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   mOver <= 0 ? pass('手機版預測頁無水平溢出', `${mOver}`) : fail('手機版預測頁溢出', `${mOver}px`);
 
+  /* 手機版同樣要先切到「技術」分頁才看得到區間按鈕。
+     新開的分頁有全新的 localStorage，分頁一律回到預設的「決策」，
+     所以這一步不能用「上次看過」來省 —— 手機測試必須自己切。 */
+  await m.click('#tab-tech');
+  await m.waitForTimeout(500);
   const mRangeVisible = await m.isVisible('.range-group');
   mRangeVisible ? pass('手機版時間區間按鈕可見') : fail('手機版時間區間按鈕不可見');
 

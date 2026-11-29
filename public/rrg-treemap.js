@@ -2,18 +2,35 @@
    版塊熱力圖 Treemap（前端）
    ===================================================
    資料流：
-     /api/rrg/treemap → { groups[], periods[], legend[], scale{} } → 這裡只負責畫。
+     /api/rrg/treemap → { view.units[], groups[], periods[], legend[], scale{} } → 這裡只負責畫。
 
    設計原則：
      1. 佈局演算法在後端（lib/treemap.js）已驗證過（面積比精確、無重疊），
         前端只重算「螢幕座標」——因為容器寬高只有瀏覽器知道。
         面積權值 areaValue 由後端給定，前端不得自行改動比例。
-     2. 四個週期的數值都在同一份回應裡（leaf.returns / group.returns），
+     2. 四個週期的數值都在同一份回應裡（leaf.returns / unit.returns），
         切換週期是**純本地重繪**，不重新請求。
         這讓「快速連點日→週→月→年」零延遲，也不會有競態。
      3. 顏色語義：0 級 = 無資料（灰），1 級 = 平盤，2..5 = 由淺到深。
         平盤與無資料必須分開，否則使用者無法分辨「沒漲沒跌」與「抓不到資料」。
      4. 紅漲綠跌（華人市場慣例），與本專案其他檢視一致。
+
+   ── 2026-11：可視單位改為「版塊 → 主營業務子領域」 ──────────
+   需求：「以子領域作為熱力圖的可視單位，在視覺上明確區分各子領域」，
+   並要能「點選版塊後展開、收合及層級切換」。
+
+   關鍵設計：**畫什麼由 view.units 決定，不由 groups 決定。**
+     · level='sub'    → units 是子領域（預設）
+     · level='sector' → units 是版塊（總覽）
+     · expand=XLK     → units 只剩 XLK 的子領域
+   這一幀該畫哪些格子全部由後端算好，前端只負責把 units 鋪滿容器。
+   好處是「切層級 / 展開 / 收合」全部變成**換一個陣列重畫**，
+   不會出現前端自己分組時的浮點誤差與排序不一致。
+
+   子領域的視覺區分靠三件事（缺一不可，實測只用一種會分不出來）：
+     1. 同版塊共用色系（色相相同），不同版塊色相不同 → 一眼看出家族
+     2. 同版塊內依 index 調整明度（familyTint）→ 鄰居不同深淺
+     3. 每個子領域有標題帶（HEAD_SUB）→ 有名字才叫「明確區分」
    =================================================== */
 (function (global) {
   'use strict';
@@ -42,6 +59,15 @@
     /* 每個週期的分級門檻與級數，由 API 的 legend 提供 */
     scales: {},
     levels: 5,
+    /* 層級狀態。level 由後端回傳的 view.level 決定，
+       expanded 是本端記錄的「已展開哪個版塊」（null = 未展開）。
+       為什麼 expanded 由前端記而不是只信後端：
+       使用者點一下就要看到結果，不能等一次往返；
+       前端先用本地狀態重畫，再把結果與後端回應對齊。 */
+    level: 'sub',
+    expanded: null,
+    /* 從 units 反查：symbol → unit，供 tooltip 顯示「所屬子領域」 */
+    unitBySymbol: {},
   };
 
   function $(id) { return document.getElementById(id); }
@@ -56,6 +82,8 @@
     el.meta = $('rrgTmMeta');
     el.legend = $('rrgTmLegend');
     el.periods = $('rrgTmPeriods');
+    el.levels = $('rrgTmLevels');
+    el.detail = $('rrgTmDetail');
   }
 
   /* ---------------- 顏色 ---------------- */
@@ -93,6 +121,58 @@
       0.587 * Math.abs(sign > 0 ? UP_BASE[1] : DOWN_BASE[1]) +
       0.114 * Math.abs(sign > 0 ? UP_BASE[2] : DOWN_BASE[2])) / 255);
     return lum < 0.62 ? TEXT_LIGHT : TEXT_DARK;
+  }
+
+  /**
+   * 版塊色系 → 子領域明度。
+   *
+   * 目的：讓「同版塊的多個子領域」看起來是同一家族，但相鄰格子深淺不同。
+   * 做法：把版塊 HEX 轉 HSL，固定色相與飽和度，只把亮度在
+   *   [L-14%, L+10%] 之間依 index 展開（夾在 22%–78% 以免過黑或過白）。
+   * 為什麼不一開始就用不同色相：11 個版塊各 5–8 個子領域 = 60 多個
+   *   互不相近的顏色，人眼無法分辨，而且會與「紅漲綠跌」的語義打架。
+   *   同色系不同明度則不會干擾漲跌判讀 —— 明度只表達「這是同版塊的第幾個子領域」。
+   */
+  function hexToHsl(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return null;
+    var n = parseInt(m[1], 16);
+    var r = ((n >> 16) & 255) / 255;
+    var g = ((n >> 8) & 255) / 255;
+    var b = (n & 255) / 255;
+    var max = Math.max(r, g, b);
+    var min = Math.min(r, g, b);
+    var l = (max + min) / 2;
+    var h = 0;
+    var s = 0;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    return { h: h * 360, s: s * 100, l: l * 100 };
+  }
+
+  function hslCss(h, s, l) {
+    return 'hsl(' + Math.round(h) + ',' + Math.round(s) + '%,' + Math.round(l) + '%)';
+  }
+
+  /** 子領域的識別色（標題帶用）。同版塊同色相，index 決定明度 */
+  function familyTint(unit) {
+    if (!unit) return '#64748b';
+    if (!unit.parentKey) return unit.color || '#64748b';
+    var hsl = hexToHsl(unit.color || '#64748b');
+    if (!hsl) return unit.color || '#64748b';
+    var n = Math.max(1, unit.colorCount || 1);
+    var i = unit.colorIdx || 0;
+    /* index 0 最淺、最後一個最深；單一子領域就維持原色 */
+    var t = n > 1 ? i / (n - 1) : 0.5;
+    var l = hsl.l + 10 - 24 * t;
+    if (l < 22) l = 22;
+    if (l > 78) l = 78;
+    return hslCss(hsl.h, Math.min(100, hsl.s + 4), l);
   }
 
   /** 取某節點在目前週期的漲跌幅 */
@@ -241,14 +321,50 @@
   }
 
   /**
+   * 取出這一幀要畫的單位。
+   *
+   * 為什麼要有這個函式而不是直接讀 d.view.units：
+   *   舊版 API（沒有 view 欄位）仍可能被快取的 Service Worker 回放，
+   *   那時 d.view 是 undefined。若直接讀就整個圖空白 —— 而使用者
+   *   只會看到「載入完成但什麼都沒有」，這比報錯更難診斷。
+   *   這裡退回「版塊即單位」的行為，讓舊回應也能畫出可用的圖。
+   */
+  function units() {
+    var d = state.data;
+    if (!d) return [];
+    if (d.view && d.view.units && d.view.units.length) return d.view.units;
+    /* 退路：把每個版塊當成一個單位（舊格式的行為） */
+    if (!d.groups) return [];
+    var out = [];
+    for (var i = 0; i < d.groups.length; i++) {
+      var g = d.groups[i];
+      out.push({
+        key: g.key, label: g.label, short: g.short, color: g.color,
+        colorIdx: 0, colorCount: 1,
+        parentKey: null, parentLabel: null, parentShort: null, parentColor: null,
+        leaves: g.leaves, leavesCount: g.leaves.length,
+        marketCap: g.marketCap, returnPct: g.returnPct, returns: g.returns,
+        areaValue: g.areaValue, sharePct: g.sharePct, sectorSharePct: 100,
+      });
+    }
+    return out;
+  }
+
+  /** 這一幀的層級是否為子領域（決定標題帶要顯示什麼） */
+  function isSubLevel() {
+    var d = state.data;
+    if (d && d.view && d.view.level) return d.view.level === 'sub';
+    return false;
+  }
+
+  /**
    * 主繪製。
    *
-   * 版面策略：
-   *   - 外層：版塊群組（面積 = 版塊市值）
+   * 版面策略（2026-11 起為兩層）：
+   *   - 外層：可視單位（子領域，或版塊）
    *   - 內層：個股（面積 = 個股市值）
-   *   - 群組右上角留 15px 給版塊名稱（不佔用個股面積，避免標籤被壓縮）
-   *   - 只有在格子足夠大時才畫標籤，其餘靠 tooltip。
-   *     硬塞文字會讓圖變成一片模糊，比沒有標籤更糟。
+   *   - 單位上方留標題帶（子領域 14px / 版塊 15px），不佔用個股面積
+   *   - 只有在格子足夠大時才畫標籤，其餘靠 tooltip
    */
   function draw() {
     if (!el.canvas || !el.wrap) return;
@@ -263,41 +379,50 @@
 
     ctx.clearRect(0, 0, W, H);
 
-    if (!d || !d.groups || !d.groups.length) {
+    var list = units();
+    if (!d || !list.length) {
       state.layout = null;
       return;
     }
 
-    var PAD = 2;        // 版塊之間的白邊
-    var HEAD = 15;      // 版塊標題列高
+    var PAD = 2;        // 單位之間的白邊
+    var sub = isSubLevel();
+    /* 子領域的格數比版塊多 5–6 倍，標題帶若跟版塊一樣高會吃掉太多面積。
+       14px 是「11px 粗體字 + 上下各 1.5px」的最小可用高度。 */
+    var HEAD = sub ? 14 : 15;
 
-    /* 1) 排版塊 */
+    /* 1) 排單位 */
     var outerItems = [];
-    for (var i = 0; i < d.groups.length; i++) {
-      outerItems.push({ value: d.groups[i].areaValue, group: d.groups[i] });
+    for (var i = 0; i < list.length; i++) {
+      outerItems.push({ value: list[i].areaValue, unit: list[i] });
     }
     var outer = squarify(outerItems, 0, 0, W, H);
     var layout = [];
 
-    /* 2) 逐版塊畫 */
+    /* 2) 逐單位畫 */
     for (var o = 0; o < outer.length; o++) {
       var rectO = outer[o];
-      var g = rectO.item.group;
+      var u = rectO.item.unit;
 
-      /* 群組底色（深一點的灰，讓白邊更清楚） */
-      ctx.fillStyle = '#f3f5f8';
+      /* 單位底色（深一點的灰，讓白邊更清楚） */
+      ctx.fillStyle = sub ? '#eef1f6' : '#f3f5f8';
       ctx.fillRect(rectO.x, rectO.y, rectO.w, rectO.h);
 
-      /* 群組標題：半透明黑底 + 白字，在任何格子上都讀得清 */
-      var gp = pctOf(g);
-      var gLabel = g.short || g.key;
-      var gPctTxt = gp == null ? '—' : SA.pct(gp, 1);
-      var titleFont = 'bold 11px -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-      var titleTxt = gLabel + '  ' + gPctTxt;
+      var up = pctOf(u);
+      var uPctTxt = up == null ? '—' : SA.pct(up, 1);
+      /* 標題文字：
+           子領域 → 顯示子領域中文名（需求要求「明確區分各子領域」）
+           版塊   → 顯示版塊簡稱
+         兩者都在後面帶漲跌幅，讓標題帶本身就有資訊量。 */
+      var uLabel = sub ? (u.label || u.key) : (u.short || u.key);
+      var titleFont = 'bold 10.5px -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+      var titleTxt = uLabel + '  ' + uPctTxt;
 
-      /* 標題只在寬度足夠時畫（太窄就只畫代碼） */
-      if (rectO.w > 40 && rectO.h > HEAD) {
-        ctx.fillStyle = 'rgba(16,24,40,0.72)';
+      if (rectO.w > 34 && rectO.h > HEAD) {
+        /* 子領域的標題帶用「所屬版塊色系的明度變化」当底色，
+           這是「視覺上明確區分各子領域」的主要手段：
+           同一版塊的子領域同色相不同明度，不同版塊色相不同。 */
+        ctx.fillStyle = sub ? familyTint(u) : 'rgba(16,24,40,0.72)';
         ctx.fillRect(rectO.x, rectO.y, rectO.w, HEAD);
 
         ctx.save();
@@ -308,9 +433,16 @@
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
         ctx.fillStyle = '#ffffff';
-        var tx = rectO.x + 4;
-        ctx.fillText(fitText(titleTxt, rectO.w - 8, titleFont), tx, rectO.y + HEAD / 2 + 0.5);
+        ctx.fillText(fitText(titleTxt, rectO.w - 6, titleFont), rectO.x + 3, rectO.y + HEAD / 2 + 0.5);
         ctx.restore();
+
+        /* 展開指示：子領域層 hover 到某單位時，右上角畫一個「+」提示可點擊展開 */
+        if (sub && u.parentKey && rectO.w > 56) {
+          ctx.font = titleFont;
+          ctx.textAlign = 'right';
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.fillText('⇱', rectO.x + rectO.w - 4, rectO.y + HEAD / 2 + 0.5);
+        }
       }
 
       /* 內層：個股 */
@@ -320,8 +452,8 @@
       var ih = Math.max(0, rectO.h - (rectO.h > HEAD ? HEAD : 0) - PAD);
 
       var leafItems = [];
-      for (var j = 0; j < g.leaves.length; j++) {
-        leafItems.push({ value: g.leaves[j].areaValue, leaf: g.leaves[j] });
+      for (var j = 0; j < u.leaves.length; j++) {
+        leafItems.push({ value: u.leaves[j].areaValue, leaf: u.leaves[j] });
       }
       var inner = squarify(leafItems, ix, iy, iw, ih);
 
@@ -388,13 +520,20 @@
 
         leafRects.push({
           x: x0, y: y0, w: w0, h: h0,
-          leaf: leaf, group: g, pct: pct, level: lv, sign: sign,
+          leaf: leaf, unit: u, group: u, pct: pct, level: lv, sign: sign,
         });
       }
 
       layout.push({
         x: rectO.x, y: rectO.y, w: rectO.w, h: rectO.h,
-        group: g, leaves: leafRects,
+        /* 標題帶矩形：只有真的畫了標題帶才記錄，否則點擊會命中
+           一塊看不見的區域，行為變得不可預期。 */
+        head: (rectO.w > 34 && rectO.h > HEAD)
+          ? { x: rectO.x, y: rectO.y, w: rectO.w, h: HEAD }
+          : null,
+        /* unit 是這一幀的格子單位；group 保留給舊程式碼（tooltip 用 g.label）。
+           兩者指向同一個物件，避免「一樣的東西兩個名字」時內容不一致。 */
+        unit: u, group: u, leaves: leafRects,
       });
     }
 
@@ -422,11 +561,58 @@
     return null;
   }
 
+  /**
+   * 標題帶命中測試。
+   *
+   * 為什麼要獨立一個函式：標題帶在 `draw()` 裡是「畫在單位頂端的一條」，
+   * 而 `leaves` 只記錄個股格子。若不另外記錄標題帶的矩形，
+   * 點擊就無法區分「點在標題上（要展開）」與「點在個股上（要跳轉）」，
+   * 而兩者的行為完全相反 —— 搞錯會讓使用者一點就被帶離頁面。
+   */
+  function headTest(px, py) {
+    var L = state.layout;
+    if (!L) return null;
+    for (var i = 0; i < L.length; i++) {
+      var grp = L[i];
+      if (!grp.head) continue;
+      var h = grp.head;
+      if (px >= h.x && px <= h.x + h.w && py >= h.y && py <= h.y + h.h) return grp;
+    }
+    return null;
+  }
+
+  /**
+   * 某個單位「按下標題帶」時該展開哪個版塊。
+   *
+   * 兩層的答案不一樣，這正是原本寫死 `unit.parentKey` 會壞掉的地方：
+   *   子領域層 → 它的父版塊（parentKey）
+   *   版塊層   → 它自己（parentKey 是 null；版塊就是頂層）
+   *
+   * 若只取 parentKey，版塊層的標題帶就永遠展不開 —— 點下去落到
+   * 個股命中測試，若剛好壓到某檔股票的格子，使用者還被帶去詳情頁。
+   * 因此這裡回傳「要展開的版塊代碼」，呼叫端只負責判斷 null。
+   */
+  function expandTargetOf(unit) {
+    if (!unit) return null;
+    if (unit.parentKey) return unit.parentKey;
+    /* 版塊層的單位 key 就是版塊代碼（如 XLK）。子領域層若缺 parentKey，
+       代表分類資料不完整，此時不提供展開，而不是亂猜一個。 */
+    return isSubLevel() ? null : (unit.key || null);
+  }
+
+  /* 給 e2e 用的唯讀探針（見 tests/treemap-unit.cjs E29：
+     標題帶與個股的命中區必須互斥，且導覽行為不能被吃掉）。 */
+  function probeHead(px, py) {
+    var g = headTest(px, py);
+    if (!g) return null;
+    return { unit: g.unit ? g.unit.key : null, expand: expandTargetOf(g.unit) };
+  }
+
   function showTip(hit, clientX, clientY) {
     if (!el.tip) return;
     if (!hit) { el.tip.hidden = true; return; }
 
-    var g = hit.group;
+    var u = hit.unit;
     var leaf = hit.leaf;
     var d = state.data;
     var periodFull = d && d.periodFull ? d.periodFull : state.period;
@@ -450,15 +636,27 @@
       return (v / 1e6).toFixed(0) + ' M';
     }
 
+    /* 子領域那一段只在「這一幀是子領域層」時顯示。
+       版塊層時 u.label 就是版塊本身，再顯示一次會變成兩行同樣的字。 */
+    var subLine = '';
+    if (u.parentKey && u.label) {
+      subLine = '<div class="rrg-tm-tip-sub">' +
+        '<i style="background:' + familyTint(u) + '"></i>' +
+        '<span class="rrg-tm-tip-sub-name">' + SA.esc(u.label) + '</span>' +
+        '<span class="rrg-tm-tip-sub-n">' + (u.leavesCount || 0) + ' 檔</span>' +
+        '</div>';
+    }
+
     el.tip.innerHTML =
       '<div class="rrg-tm-tip-head">' +
         '<span class="rrg-tm-tip-tick">' + SA.esc(leaf.ticker) + '</span>' +
         '<span class="rrg-tm-tip-name">' + SA.esc(leaf.name || '') + '</span>' +
       '</div>' +
       '<div class="rrg-tm-tip-sec">' +
-        '<i style="background:' + (g.color || '#64748b') + '"></i>' +
-        SA.esc(g.label || g.key) +
+        '<i style="background:' + (u.parentColor || u.color || '#64748b') + '"></i>' +
+        SA.esc(u.parentLabel || u.label || u.key) +
       '</div>' +
+      subLine +
       '<dl class="rrg-tm-tip-list">' +
         '<div><dt>' + SA.esc(pLabel) + ' 漲跌</dt>' +
           '<dd class="rrg-tm-tip-pct ' + pctCls + '">' + pctTxt + '</dd></div>' +
@@ -467,7 +665,8 @@
         '<div><dt>版塊內</dt><dd>' + (leaf.sectorSharePct != null ? leaf.sectorSharePct.toFixed(1) + '%' : '—') + '</dd></div>' +
         '<div><dt>基金權重</dt><dd>' + (leaf.weight != null ? leaf.weight.toFixed(2) + '%' : '—') + '</dd></div>' +
       '</dl>' +
-      '<div class="rrg-tm-tip-foot">點擊前往 AI 分析</div>';
+      '<div class="rrg-tm-tip-foot">點擊前往 AI 分析' +
+        (u.parentKey ? ' · 點標題帶展開該版塊' : '') + '</div>';
 
     el.tip.hidden = false;
 
@@ -605,10 +804,250 @@
     renderPeriods();
     renderLegend();
     renderMeta();
+    renderDetail();
     draw();
     /* 若 tooltip 開著，關掉——它的內容是舊週期的數字 */
     if (el.tip) el.tip.hidden = true;
     state.hover = null;
+  }
+
+  /**
+   * 主營業務子領域明細表。
+   *
+   * 需求：「展開時顯示該版塊下的主營業務細分與對應數據。」
+   * Treemap 的面積能表達「誰大」，但讀不出精確數字，也讀不出
+   * 「有幾個子領域」。這張表補上那兩件事。
+   *
+   * ── 顯示時機（2026-11 修訂）──────────────────────────
+   *   原本只在子領域層顯示，版塊層整張表隱藏。這是錯的：
+   *   版塊層時圖上只有 11 個大格子，而版塊層的 title band
+   *   其 parentKey 是 null（版塊就是頂層，沒有父層可展開），
+   *   於是使用者在版塊層找不到任何「進入子領域」的入口 ——
+   *   層級切換變成單向的，切過去只能靠上方按鈕猜怎麼回來。
+   *
+   *   現在改成「表格永遠鏡射當前這一幀的可視單位」：
+   *     子領域層 → 列出子領域（展開到它所屬的版塊）
+   *     版塊層   → 列出 11 個版塊（展開即下鑽到該版塊的子領域）
+   *   表格因此是兩個層級之間的固定橋樑，而不是子領域層的附屬品。
+   */
+  function renderDetail() {
+    if (!el.detail) return;
+    var d = state.data;
+
+    if (!d) {
+      el.detail.innerHTML = '';
+      el.detail.hidden = true;
+      return;
+    }
+
+    var list = units();
+    if (!list.length) {
+      el.detail.innerHTML = '';
+      el.detail.hidden = true;
+      return;
+    }
+
+    var sub = isSubLevel();
+
+    /* 依面積（市值）降冪 —— 與圖上的視覺大小一致，
+       否則表格第一列不是最大的格子，使用者會以為資料錯亂。 */
+    var sorted = list.slice().sort(function (a, b) {
+      return (b.areaValue || 0) - (a.areaValue || 0);
+    });
+
+    var showParent = sub && !state.expanded;   // 展開時全部同版塊，不必再標
+
+    var rows = '';
+    for (var i = 0; i < sorted.length; i++) {
+      var u = sorted[i];
+      var pct = pctOf(u);
+      var cls = pct == null ? 'none' : (pct > 0 ? 'up' : (pct < 0 ? 'down' : 'flat'));
+      var pctTxt = pct == null ? '—' : SA.pct(pct, 2);
+
+      /* 這一列要展開哪個版塊？
+         子領域層 → 它所屬的父版塊；版塊層 → 它自己。
+         少了這個分支，版塊層的「展開」會送出 data-sector=""，
+         後端回 400 BAD_EXPAND，使用者看到的是一顆按了沒反應的按鈕。 */
+      var expandKey = sub ? (u.parentKey || '') : (u.key || '');
+
+      rows += '<tr class="rrg-tm-drow" data-sector="' + SA.esc(expandKey) + '">' +
+        '<td class="rrg-tm-dname">' +
+          '<i class="rrg-tm-ddot" style="background:' + familyTint(u) + '"></i>' +
+          SA.esc(u.label || u.key) +
+          (showParent && u.parentShort
+            ? '<span class="rrg-tm-dparent">' + SA.esc(u.parentShort) + '</span>'
+            : '') +
+        '</td>' +
+        '<td class="num">' + (u.leavesCount || 0) + '</td>' +
+        '<td class="num">' + (u.sharePct != null ? u.sharePct.toFixed(2) + '%' : '—') + '</td>' +
+        /* 「版塊內」佔比只在子領域層有意義（子領域 ÷ 它的版塊）。
+           版塊層這一欄會是 11 列 100%，沒有資訊量，顯示「—」更誠實。 */
+        '<td class="num">' + (sub && u.sectorSharePct != null
+          ? u.sectorSharePct.toFixed(1) + '%' : '—') + '</td>' +
+        '<td class="num rrg-tm-dpct ' + cls + '">' + pctTxt + '</td>' +
+        '<td class="rrg-tm-dact"><button type="button" class="rrg-tm-dexp" ' +
+          'data-sector="' + SA.esc(expandKey) + '">展開</button></td>' +
+      '</tr>';
+    }
+
+    /* 標題與表頭都要隨層級改口，否則會出現
+       「全部主營業務子領域（11 個）」卻列出 11 個版塊的荒謬句子。 */
+    var headNote;
+    if (!sub) headNote = '全部版塊（' + sorted.length + ' 個）· 點「展開」看子領域';
+    else if (state.expanded) headNote = '此版塊的主營業務子領域（' + sorted.length + ' 個）';
+    else headNote = '全部主營業務子領域（' + sorted.length + ' 個）';
+
+    var firstCol = sub ? '子領域' : '版塊';
+    var hint = sub
+      ? (state.expanded ? '' : '<span class="rrg-tm-dhint">點「展開」只看某個版塊</span>')
+      : '<span class="rrg-tm-dhint">版塊層看不出業務差異，展開可細分</span>';
+
+    el.detail.hidden = false;
+    el.detail.innerHTML =
+      '<div class="rrg-tm-dhead">' +
+        '<span class="rrg-tm-dtitle">' + SA.esc(headNote) + '</span>' +
+        (state.expanded
+          ? '<button type="button" class="rrg-tm-dback" id="rrgTmDetailBack">收合</button>'
+          : hint) +
+      '</div>' +
+      '<div class="rrg-tm-dscroll">' +
+        '<table class="rrg-tm-dtable">' +
+          '<thead><tr>' +
+            '<th scope="col">' + SA.esc(firstCol) + '</th>' +
+            '<th scope="col" class="num">檔數</th>' +
+            '<th scope="col" class="num">佔全體</th>' +
+            '<th scope="col" class="num">' + (sub ? '版塊內' : '—') + '</th>' +
+            '<th scope="col" class="num">' + SA.esc(periodLabel()) + '</th>' +
+            '<th scope="col"></th>' +
+          '</tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+        '</table>' +
+      '</div>';
+  }
+
+  /** 目前週期的顯示名稱（表格表頭用） */
+  function periodLabel() {
+    var d = state.data;
+    if (d && d.periods) {
+      for (var i = 0; i < d.periods.length; i++) {
+        if (d.periods[i].key === state.period) return d.periods[i].full + ' 漲跌';
+      }
+    }
+    return '漲跌';
+  }
+
+  /**
+   * 切換週期（日／週／月／年）。
+   *
+   * 這裡**不重新打 API**：四個週期的報酬率在第一次載入時就一起回來了
+   * （同一份 K 線算四個窗口，比打四次便宜得多）。所以切週期是純本地重繪，
+   * 使用者感覺是「瞬間」的。真正需要重新取資料的是層級切換（面積權值
+   * 要重新配，見 setLevel）。
+   *
+   * state.scales 沒有的週期直接忽略而不是報錯 —— 若哪天後端只回三個週期，
+   * 舊的按鈕不該讓整個模組炸掉。
+   */
+  function setPeriod(key) {
+    if (!key || key === state.period) return;
+    if (!state.scales[key]) return;      // 未知週期直接忽略
+    state.period = key;
+    renderPeriods();
+    renderLegend();
+    renderMeta();
+    draw();
+    renderDetail();
+    /* 若 tooltip 開著，關掉——它的內容是舊週期的數字 */
+    if (el.tip) el.tip.hidden = true;
+    state.hover = null;
+  }
+
+  /* ---------------- 層級切換與展開／收合 ---------------- */
+
+  /**
+   * 層級選項。優先用 API 回傳的 levels（後端唯一真相），
+   * 沒有時退回這兩個——舊回應也得能用。
+   */
+  function levelList() {
+    var d = state.data;
+    if (d && d.levels && d.levels.length) return d.levels;
+    return [
+      { key: 'sub', label: '子領域', full: '以 GICS 主營業務子領域為單位' },
+      { key: 'sector', label: '版塊', full: '以版塊為單位' },
+    ];
+  }
+
+  /**
+   * 重繪層級按鈕。
+   *
+   * 為什麼「全部版塊」要另外做成一個按鈕：
+   *   展開某個版塊之後，使用者需要一個明確的出口回到全景。
+   *   若只能靠「再點一次同一格」來收合，那是一個隱藏手勢 ——
+   *   使用者不會知道可以這樣做，會以為圖卡住了。
+   */
+  function renderLevels() {
+    if (!el.levels) return;
+    var list = levelList();
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+      var lv = list[i];
+      var on = lv.key === state.level && !state.expanded;
+      html += '<button type="button" class="rrg-tm-lbtn' + (on ? ' on' : '') + '"' +
+        ' data-level="' + SA.esc(lv.key) + '"' +
+        ' aria-pressed="' + (on ? 'true' : 'false') + '"' +
+        ' title="' + SA.esc(lv.full || lv.label) + '">' + SA.esc(lv.label) + '</button>';
+    }
+    /* 展開狀態下多一顆「返回全部」 */
+    if (state.expanded) {
+      var exp = null;
+      var d = state.data;
+      if (d && d.view && d.view.expanded) exp = d.view.expanded;
+      html += '<button type="button" class="rrg-tm-lbtn rrg-tm-lbtn-back" data-level="__all"' +
+        ' aria-pressed="false" title="回到全部版塊">← 全部版塊</button>';
+    }
+    el.levels.innerHTML = html;
+  }
+
+  /**
+   * 切換層級（sub ↔ sector）。
+   *
+   * 切到版塊層時會一併清除 expanded —— 因為「版塊層 + 展開某版塊」
+   * 是兩個互相矛盾的狀態：版塊層的單位就是版塊本身，
+   * 再展開只會剩下一個格子，看起來像壞掉。
+   */
+  function setLevel(key) {
+    if (!key) return;
+    if (key === '__all') { setExpand(null); return; }
+    if (key !== 'sub' && key !== 'sector') return;
+    if (key === state.level && !state.expanded) return;
+
+    state.level = key;
+    state.expanded = null;
+    /* 層級是後端算的（面積權值要同一個分母），所以這裡要重新取一次。
+       但只帶 level、不帶 expand，且不強制 refresh —— 走快取很快。 */
+    load({ level: key });
+  }
+
+  /**
+   * 展開／收合某個版塊。
+   *
+   * @param {string|null} sectorKey null = 收合回全部
+   */
+  function setExpand(sectorKey) {
+    var next = sectorKey ? String(sectorKey).toUpperCase() : null;
+    if (next === state.expanded) return;
+
+    state.expanded = next;
+    if (next) {
+      /* 展開必然是看子領域 —— 「展開版塊」若不分子領域就沒有東西可展開 */
+      state.level = 'sub';
+    }
+    load({ level: state.level, expand: next });
+  }
+
+  /** 收合目前展開的版塊 */
+  function collapse() {
+    if (!state.expanded) return;
+    setExpand(null);
   }
 
   function renderMeta() {
@@ -637,10 +1076,21 @@
     var bits = [];
     bits.push('<b>' + SA.esc(pLabel) + '</b>');
     bits.push(d.totals.sectors + ' 個版塊 · ' + d.totals.leaves + ' 檔');
+    /* 子領域數：這是「熱力圖有幾個可視單位」的健康指標。
+       版塊層時不顯示 —— 那時可視單位就是版塊，講子領域數會混淆。 */
+    if (isSubLevel() && d.totals.subUnits) {
+      bits.push(d.totals.subUnits + ' 個子領域');
+    }
     bits.push('<span class="rrg-tm-up">漲 ' + risen + '</span>');
     bits.push('<span class="rrg-tm-down">跌 ' + fell + '</span>');
     if (flat) bits.push('平 ' + flat);
     if (nodata) bits.push('<span class="rrg-tm-nd">無資料 ' + nodata + '</span>');
+    /* 未分類 > 0 是「分類鏈路有問題」的訊號，不是常態。
+       正常覆蓋率 100%，出現就必須明說，否則使用者只會覺得圖很亂。 */
+    if (d.totals.unclassified) {
+      bits.push('<span class="rrg-tm-warn">' + d.totals.unclassified +
+        ' 檔無子領域分類（歸入「其他」）</span>');
+    }
     /* 面積若不是市值，必須說清楚——
        否則使用者會理所當然把面積讀成市值，而那是錯的。 */
     if (d.areaBasis === 'weight') {
@@ -661,7 +1111,16 @@
     state.loading = true;
     setStatus('載入中…', 'info');
 
+    /* level / expand 一律跟著請求走。
+       為什麼連 level 也要送去後端：子領域的面積權值必須與版塊面積
+       共用同一個全域分母（見 lib/treemap.js 的註解），
+       前端自己切分會累積浮點誤差，出現「子領域比所屬版塊大」。 */
+    var lv = opts.level || state.level;
+    var ex = opts.expand === undefined ? state.expanded : opts.expand;
+
     var url = '/api/rrg/treemap?period=' + encodeURIComponent(state.period) +
+      '&level=' + encodeURIComponent(lv) +
+      (ex ? '&expand=' + encodeURIComponent(ex) : '') +
       (opts.perSector ? '&perSector=' + opts.perSector : '') +
       (opts.refresh ? '&refresh=1' : '');
 
@@ -670,6 +1129,15 @@
       state.loading = false;
       state.error = null;
       state.data = d;
+
+      /* 以回應為準對齊層級狀態。
+         為什麼不信任本地值：後端可能因為參數不合法而回退
+         （例如 expand 指向一個沒有持股的版塊時，view.expanded 會是 null）。
+         若前端仍以為自己展開著，按鈕與圖就會互相矛盾。 */
+      if (d.view) {
+        state.level = d.view.level || state.level;
+        state.expanded = d.view.expanded || null;
+      }
 
       /* 建立各週期的門檻表與級數 */
       state.scales = {};
@@ -687,8 +1155,10 @@
       if (el.empty) el.empty.hidden = true;
 
       renderPeriods();
+      renderLevels();
       renderLegend();
       renderMeta();
+      renderDetail();
       draw();
       showHealth();
     }).catch(function (err) {
@@ -744,6 +1214,10 @@
 
     /* 圖例與週期按鈕清空：沒有資料時留著圖例會誤導 */
     if (el.legend) el.legend.innerHTML = '';
+    /* 層級按鈕與明細表也要清掉 —— 留著一顆可按的「子領域」
+       會讓使用者以為切過去就有東西，實際上沒有任何資料 */
+    if (el.levels) el.levels.innerHTML = '';
+    if (el.detail) { el.detail.innerHTML = ''; el.detail.hidden = true; }
   }
 
   /** 資料稀疏時給一行說明（不是錯誤，只是提醒） */
@@ -780,6 +1254,38 @@
       });
     }
 
+    if (el.levels) {
+      el.levels.addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('button[data-level]') : null;
+        if (!btn) return;
+        setLevel(btn.getAttribute('data-level'));
+      });
+    }
+
+    /* 明細表的「展開」與「收合」用事件委派：
+       表格是 innerHTML 重建的，逐個綁定會在每次重繪時累積監聽器。 */
+    if (el.detail) {
+      el.detail.addEventListener('click', function (e) {
+        var t = e.target;
+        if (!t || !t.closest) return;
+        if (t.closest('#rrgTmDetailBack')) { setExpand(null); return; }
+        var exp = t.closest('button.rrg-tm-dexp');
+        if (exp) {
+          /* 已經展開同一個版塊時，再點一次 = 收合（切換語義）。
+             這比「點兩次都沒反應」好，也比強制要去找「收合」按鈕直覺。 */
+          var sec = exp.getAttribute('data-sector');
+          setExpand(sec && sec === state.expanded ? null : sec);
+          return;
+        }
+        /* 點整列也可以展開，列比按鈕大、更好點 */
+        var row = t.closest('tr.rrg-tm-drow');
+        if (row) {
+          var s2 = row.getAttribute('data-sector');
+          if (s2) setExpand(s2 === state.expanded ? null : s2);
+        }
+      });
+    }
+
     if (el.canvas) {
       el.canvas.addEventListener('mousemove', function (e) {
         var r = el.canvas.getBoundingClientRect();
@@ -800,10 +1306,36 @@
         if (el.tip) el.tip.hidden = true;
       });
 
+      /**
+       * 畫布點擊：
+       *   · 點在標題帶上       → 展開／收合該版塊（需求：「點選版塊後展開、收合」）
+       *   · 點在個股格子上     → 跳到個股 AI 分析頁
+       *   · 點在空白（無命中） → 若有展開則收合，否則什麼都不做
+       *
+       * 為什麼用「標題帶」而不是「整個格子」當展開熱區：
+       *   格子本身已經是「點擊看個股」的熱區，若整塊都搶去展開，
+       *   使用者就無法從熱力圖進到個股頁 —— 那是既有功能，不能犧牲。
+       *   標題帶是唯一沒有其他用途的區域，拿它當展開熱區最乾淨。
+       */
       el.canvas.addEventListener('click', function (e) {
         var r = el.canvas.getBoundingClientRect();
-        var hit = hitTest(e.clientX - r.left, e.clientY - r.top);
-        if (!hit) return;
+        var px = e.clientX - r.left;
+        var py = e.clientY - r.top;
+
+        var onHead = headTest(px, py);
+        var headExpand = expandTargetOf(onHead && onHead.unit);
+        if (headExpand) {
+          setExpand(headExpand === state.expanded ? null : headExpand);
+          return;
+        }
+
+        var hit = hitTest(px, py);
+        if (!hit) {
+          /* 點空白處收合：給使用者一個「退出」的手勢，
+             不必非得去按按鈕。 */
+          if (state.expanded) collapse();
+          return;
+        }
         /* 跳到能查到資料的代碼（BRK-B 而非 BRK.B） */
         SA.navigate('#/detail/' + encodeURIComponent(hit.leaf.symbol));
       });
@@ -815,6 +1347,12 @@
     global.addEventListener('resize', function () {
       if (rt) clearTimeout(rt);
       rt = setTimeout(function () { if (state.data) draw(); }, 80);
+    });
+
+    /* Esc 收合：桌機使用者的預期行為，成本極低 */
+    global.addEventListener('keydown', function (e) {
+      if (!state.expanded) return;
+      if (e.key === 'Escape' || e.keyCode === 27) collapse();
     });
   }
 
@@ -834,13 +1372,24 @@
     /* 延遲到版面穩定後再載入並量測（display:none → block 的那一刻
        getBoundingClientRect 會是 0，直接畫會得到 0×0 畫布） */
     setTimeout(function () {
-      if (!state.data) load({});
+      if (!state.data) load({ level: state.level, expand: state.expanded });
       else { draw(); }
     }, 0);
   }
 
   /** 重新載入（供外部「重新整理」按鈕呼叫） */
-  function refresh() { load({ refresh: true }); }
+  function refresh() { load({ refresh: true, level: state.level, expand: state.expanded }); }
 
-  global.RrgTreemap = { enter: enter, refresh: refresh, draw: draw, state: state };
+  global.RrgTreemap = {
+    enter: enter,
+    refresh: refresh,
+    draw: draw,
+    state: state,
+    /* 供 E2E 與除錯使用：程式化切層級／展開，不必模擬滑鼠座標 */
+    setLevel: setLevel,
+    setExpand: setExpand,
+    collapse: collapse,
+    units: units,
+    probeHead: probeHead,
+  };
 }(window));

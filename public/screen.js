@@ -333,7 +333,7 @@
       .sort(function (a, b) { return b.n - a.n; });
 
     var html = '';
-    html += funnelRow('is-total', '', '母體（在美上市個股，已排除中概股）', f.universe);
+    html += funnelRow('is-total', '', '母體（在美上市個股，含中概股）', f.universe);
     entries.forEach(function (e) {
       var label = GATE_LABEL[e.code] || e.code;
       html += funnelRow('', '├─', label, e.n);
@@ -408,14 +408,20 @@
     stats.push(['符合條件', (st.passed || 0) + ' 檔']);
     if (st.excluded) stats.push(['條件不符', st.excluded + ' 檔']);
     /*
-     * 中概股排除數一定要出現在統計列，即使它是 0。
+     * 中概股 —— 2026-11 起是「納入」而不是「排除」。
      *
-     * 為什麼 0 也要顯示：使用者要能分辨「規則跑了但沒命中」與「規則根本
-     * 沒生效」。只顯示大於 0 的數字，會讓 0 的情況看起來像沒這條規則，
-     * 於是下一次真的命中時，使用者會以為是新加的 bug。
+     * 舊版這裡顯示「已排除中概股 N 檔」。規則撤銷之後，同一句話變成
+     * 假訊息：不是「排除 0 檔」，而是「根本沒有排除規則」。
+     *
+     * 新的顯示原則：**只有真的有中概股時才提**。
+     *   0 檔的時候什麼都不說 —— 母體（S&P 500）本來就是美國註冊、
+     *   不含中概股，硬要顯示「中概股 0 檔」只是多一句噪音，
+     *   而且會讓人以為「這個數字以後會變」。
+     *   >0 的時候標明「含中概股 N 檔」，那才是使用者需要知道的事：
+     *   這些股票現在確實會被推薦，不會被靜默排除。
      */
-    if (st.chinaExcluded) {
-      stats.push(['已排除中概股', st.chinaExcluded.count + ' 檔']);
+    if (st.chinaAdr && st.chinaAdr.count > 0) {
+      stats.push(['含中概股', st.chinaAdr.count + ' 檔（已納入篩選）']);
     }
     if (st.nonUsExcluded) {
       stats.push(['已排除非美股', st.nonUsExcluded.count + ' 檔']);
@@ -808,15 +814,28 @@
         var hint = $('screenHint');
         if (hint && m.pool) {
           /*
-           * 這裡的字要跟著母體規則走。舊版寫「美股 N 檔 + 港股 M 檔」，
-           * 母體改成純美股後若不改，就會出現「港股 0 檔」這種
-           * 看起來像壞掉的文案 —— 事實上是規則改了，不是資料掉了。
+           * 這裡的字要跟著母體規則走，而規則在 2026-11 又改了一次。
+           *
+           * 沿革（三個版本，每次都是同一種失敗模式：文案綁在會變的規則上）：
+           *   v1「美股 N 檔 + 港股 M 檔」→ 母體改純美股後出現「港股 0 檔」，
+           *      看起來像壞掉，其實是規則改了。
+           *   v2「已排除中概股 M 檔」→ 中概股解除排除後，這句變成假的：
+           *      不是「排除 0 檔」，是「沒有排除規則」。
+           *   v3（現在）不再敘述任何排除規則的人數，只講母體規模與
+           *      「含中概股」。因為母體本來就不含中概股，那句「含中概股」
+           *      在數字上是 0，但語意是對的（不是被拿掉，是本來就沒有）。
+           *
+           * 要不要顯示「含中概股」取決於後端 chinaAdr.included，
+           * 不寫死在前端 —— 哪天規則再改，只要改後端旗標。
            */
-          var excl = m.pool.excluded && m.pool.excluded.chinaAdr
-            ? m.pool.excluded.chinaAdr.count : 0;
+          var cnIncluded = !!(m.pool.chinaAdr && m.pool.chinaAdr.included);
+          var cnCount = cnIncluded ? (m.pool.chinaAdr.count || 0) : 0;
+          var cnText = cnIncluded
+            ? (cnCount > 0 ? '（含中概股 ' + cnCount + ' 檔）' : '（含中概股，母體中目前無此類標的）')
+            : '（已排除中概股）';
           hint.innerHTML = '篩選是在本機伺服器即時計算：標的池為在美國交易所上市的 '
             + '<span id="poolCountHint">' + total + '</span>'
-            + ' 檔個股（已排除中概股 ' + excl + ' 檔）'
+            + ' 檔個股' + cnText
             + '。母體較大，單輪有時間上限，'
             + '未跑完時會標示「僅檢查 N 檔」。條件放寬可得到更多結果。';
         }
