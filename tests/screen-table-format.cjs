@@ -119,7 +119,14 @@ t('A4 數值欄一律經過格式化函式，不得直接串接裸數字', () =>
     SCREEN.indexOf("$('screenBody').innerHTML"),
     SCREEN.indexOf('bindRowClicks()')
   );
-  assert.ok(/distAtr,\s*2,\s*'ATR'/.test(rowBlock), '距買區未用固定 2 位小數');
+  /*
+   * 距買區改走 distAtrCell()：它內部仍是固定 2 位小數，
+   * 只是多了一層「退化值顯示異常」的判斷。
+   * 所以這裡驗的是「有沒有走格式化函式」，不是「有沒有出現特定字面量」——
+   * 驗字面量會讓每次重構都要改測試，而重構本身不該讓測試變色。
+   */
+  assert.ok(/distAtrCell\(r\.distAtr\)/.test(rowBlock),
+    '距買區未經過 distAtrCell()（會直接印出未格式化的數字）');
   assert.ok(/atrPct,\s*1,\s*'%'/.test(rowBlock), '波動未用固定 1 位小數');
   assert.ok(/ratioCell\(r\.rrRatio\)/.test(rowBlock), '盈虧比未走 ratioCell()');
   assert.ok(/num1\(r\.aiScore\)/.test(rowBlock), '綜合評分未走 num1()');

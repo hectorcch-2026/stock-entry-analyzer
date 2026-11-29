@@ -86,7 +86,13 @@
 //          為什麼必須升版：這條 12.5px 下限原本只覆蓋 #viewTracker，
 //          選股表格不在 .tab-panel 裡、也不是 tracker，兩邊都沒掃到，
 //          所以 11–11.5px 一路留著沒被發現。舊 CSS 仍會供應小字。
-const VERSION = 'v1.0.23';
+// v1.0.24：ATR 退化與買區坍塌的防護（gate.js / screen.js / styles.css / server.js）
+//          · Gate 新增 G8b（ATR 下限 0.3%）與 G8c（買區結構退化）
+//          · 前端退化值顯示「異常」而非天文數字；退化列不再標成「已進買區」
+//          · /api/picks 新增 staleness，前端顯示「此為 N 天前的快照」
+//          必須升版：舊 shell 供應的 screen.js 會把 -21554244.18 原樣印出來。
+//          styles.css 也改了（.num-degenerate / .num-degenerate-wrap）。
+const VERSION = 'v1.0.24';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

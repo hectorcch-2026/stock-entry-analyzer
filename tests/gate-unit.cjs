@@ -71,6 +71,15 @@ function mkRow(over = {}) {
     bars: 500,
     gaps60: 0,
     lastBarOpen: false,
+    /*
+     * 買區的「結構正確」基準：停損嚴格低於下緣、目標嚴格高於上緣。
+     * J 段（ATR 退化與買區坍塌）會逐項破壞其中一個條件來看是否被擋，
+     * 所以基準必須先是一個合法區間，否則對照組不成立。
+     */
+    zoneLower: 95,
+    zoneUpper: 98,
+    zoneStop: 92,
+    zoneTarget: 108,
     stage2: {
       aboveMa50: true, aboveMa150: true, aboveMa200: true,
       ma150AboveMa200: true, ma50AboveLong: true, ma200Rising: true,
@@ -309,6 +318,83 @@ t('I2 無法辨識的布林字串不覆寫預設值（不是默默當成 false�
   const got = screener.normalizeOptions({ diversifySector: 'maybe' }).opts.diversifySector;
   assert.strictEqual(got, screener.DEFAULTS.diversifySector,
     `無法辨識的值應保留預設（${screener.DEFAULTS.diversifySector}），實際 ${got}`);
+});
+
+/* ============================================================
+   J. ATR 退化與買區坍塌（SSNLF 事故的回歸鎖）
+   ------------------------------------------------------------
+   背景：2026-11-27 的快照出現一列
+     SSNLF / atrPct 0 / distAtr -21,554,244.18 / verdict 偏多，等回檔
+   根因是 ATR 被算成 6.03e-9（OTC 零成交股的浮點噪音），
+   而 Gate 只有 ATR 上限、沒有下限，於是：
+     · atrPct 顯示 0.00（四捨五入掩蓋了異常）
+     · distAtr = (65.21-65.34)/6.03e-9 放大成千萬級
+     · zoneStop 等於 zoneLower、zoneTarget 等於 zoneUpper
+       → 區間坍縮成一個點，卻仍算得出 rrRatio = 0.13
+   整條鏈沒有任何一關攔下它。
+   ============================================================ */
+
+t('J1 ATR 趨近於零（退化）必須被擋下，且歸因是 atrDegenerate', () => {
+  /*
+   * 0.00000001 就是 SSNLF 的實際值（ATR/price*100）。
+   * 這個值以前完全合法：`atr > 0` 成立、`atrPct > 8` 不成立。
+   * 現在必須 fail-closed，而且 code 不能混進 'atrPct'（那是「太大」）。
+   */
+  const codes = codesOf(mkRow({ atrPct: 0.00000001 }));
+  assert.ok(codes.includes('atrDegenerate'),
+    `ATR 退化未被攔下，codes=${JSON.stringify(codes)}`);
+  assert.ok(!codes.includes('atrPct'),
+    '退化不應歸因為 atrPct（那是波動「過大」的 code），否則漏斗判讀會失真');
+});
+
+t('J2 ATR 下限的邊界：0.29 擋、0.31 放行（門檻 0.3）', () => {
+  // 兩側都要測，否則「全部擋下」的實作也會讓 J1 綠
+  assert.ok(codesOf(mkRow({ atrPct: 0.29 })).includes('atrDegenerate'),
+    '0.29% 應低於下限而被擋');
+  assert.ok(!codesOf(mkRow({ atrPct: 0.31 })).includes('atrDegenerate'),
+    '0.31% 應高於下限而放行（不可誤殺低波動的正常股）');
+});
+
+t('J3 atrPct 為 null 時不記 atrDegenerate（缺值 ≠ 退化）', () => {
+  /*
+   * 兩者的處置都是淘汰，但原因完全不同：
+   *   null      → 資料源沒給，該去查上游
+   *   退化      → 上游給了，但這個標的沒有波動
+   * 混成一格就無從判斷要修資料還是修門檻。
+   */
+  const codes = codesOf(mkRow({ atrPct: null }));
+  assert.ok(!codes.includes('atrDegenerate'),
+    'atrPct 缺值不應被標成「退化」——那是資料缺漏，不是數值異常');
+});
+
+t('J4 停損等於買區下緣 → zoneCollapsed（一進場即觸及停損）', () => {
+  const codes = codesOf(mkRow({ zoneLower: 64.23, zoneStop: 64.23 }));
+  assert.ok(codes.includes('zoneCollapsed'),
+    `停損與買區下緣重合未被攔下，codes=${JSON.stringify(codes)}`);
+});
+
+t('J5 目標價等於買區上緣 → zoneCollapsed（區間無延伸空間）', () => {
+  const codes = codesOf(mkRow({ zoneTarget: 65.34, zoneUpper: 65.34 }));
+  assert.ok(codes.includes('zoneCollapsed'),
+    `目標價與買區上緣重合未被攔下，codes=${JSON.stringify(codes)}`);
+});
+
+t('J6 買區上下緣相等 → zoneCollapsed（區間坍縮成一個點）', () => {
+  const codes = codesOf(mkRow({ zoneLower: 65.0, zoneUpper: 65.0 }));
+  assert.ok(codes.includes('zoneCollapsed'),
+    `上下緣相等未被攔下，codes=${JSON.stringify(codes)}`);
+});
+
+t('J7 結構正常的買區不得被誤殺（下限與坍塌檢查的對照組）', () => {
+  /*
+   * 這一條是 J4–J6 的對照：若實作寫成「只要 stop <= lower 就擋」，
+   * 而正常情況下 stop **本來就該**低於 lower，那所有股票都會被淘汰。
+   * 必須確認一個結構正確的買區仍然通過。
+   */
+  const g = gate.gate(mkRow({
+    zoneLower: 64.23, zoneUpper: 65.34, zoneStop: 62.5, zoneTarget: 68.0,
+  }));
+  assert.deepStrictEqual(g.codes, [], `正常買區被誤殺：${JSON.stringify(g.codes)}`);
 });
 
 console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===\n`);

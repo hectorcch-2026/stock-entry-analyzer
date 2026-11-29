@@ -1452,6 +1452,40 @@ select.sf-input { cursor: pointer; }
    兩邊空白用 padding 撐開，避免視覺上黏在數字後面。 */
 .screen-table td.num .u.ratio { min-width: 3.6ch; }
 
+/* 退化值標記：ATR 趨近於零時，distAtr 的「幾個 ATR」本身不成立。
+   顯示「異常」而不是硬算出來的千萬級數字。
+   用 warn 色而不是紅／綠：紅綠在本專案代表漲跌，這裡與方向無關。 */
+.screen-table .num-degenerate-wrap {
+  /*
+   * 與「數字」同一條右緣基準。
+   *
+   * 數字欄的排版是：數字靠右 → 單位（min-width: 3.1ch, margin-left: .32em）貼最右。
+   * 所以「數字的右緣」= 格子右邊界 −（單位寬 + 單位左外距）。
+   *
+   * 若 badge 直接靠格右對齊，它的右緣 = 格子右邊界，
+   * 比數字右緣整整多出一個「單位寬 + 外距」，於是欄內出現
+   * 兩種右緣（B4 實測：欄 6 有 2 種）。
+   *
+   * 這裡用同樣的 3.1ch + .32em 補回那個差值，讓 badge
+   * 落在數字那一條線上。兩處數值必須與 `.u` 的宣告一致，
+   * 否則又會歪——所以刻意寫成相同的數字並在此註明來源。
+   */
+  display: block;
+  text-align: right;
+  padding-right: calc(3.1ch + 0.32em);
+}
+.screen-table .num-degenerate {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: help;
+}
+
 .st-sym { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
 .st-code { font-weight: 700; font-size: 13px; font-family: var(--mono); }
 .st-name {

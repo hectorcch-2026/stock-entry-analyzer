@@ -52,6 +52,56 @@
   }
 
   /**
+   * 距買區（ATR 倍數）—— 這一欄需要擋「退化值」。
+   *
+   * 為什麼不能直接用 fixedWithUnit：
+   * 後端算的是 (price - zone.upper) / atr。當 ATR 退化到 1e-9 等級
+   * （OTC 粉單的零成交股），這個商會變成 ±千萬級。實際案例 SSNLF：
+   *   distAtr = -21,554,244.18
+   * 表格上就出現「-21554244.18 ATR」這種長度會把整欄撐開的數字，
+   * 而且它沒有任何交易上的意義——ATR 都趨近 0 了，「幾個 ATR」
+   * 這個單位本身就不成立。
+   *
+   * 為什麼在**前端**再擋一次，而不是只靠後端 Gate：
+   *   · 快照是靜態的。Gate 修好之後，**已經產生的舊快照**仍帶著
+   *     這種值，而快照不會重算（那是歷史紀錄）。
+   *   · 前端是唯一能保證「無論資料多舊，畫面都不會出現荒謬數字」的一層。
+   * 因此這裡採 fail-visible：顯示「異常」而不是硬算出來的數字。
+   * 使用者看到「異常」會知道有問題；看到 -2155 萬只會以為是功能壞了。
+   */
+  function distAtrCell(v) {
+    if (v == null || !isFinite(v)) return '—';
+    /*
+     * 閾值 50：正常標的距買區合理上限是 3–6 個 ATR（放寬後 6），
+     * 超過 50 必為計算退化。取 50 而不是 10，是為了不誤標
+     * 「真的離買區很遠」這種合法但極端的值——那種值的成因是
+     * 價格已大幅上漲，仍屬可解釋範圍。
+     *
+     * ── 為什麼「異常」要包在一個固定寬度的盒裡 ────────────────
+     *
+     * 這一欄的整齊是靠「數字右緣成一直線」成立的，而右緣是由
+     * 單位 span 的固定 min-width 撐出來的。
+     *
+     * 「異常」是兩個中文字，寬度與任何數字都不同。若直接輸出，
+     * 它的右緣會落在自己的寬度上 —— 與其他列的單位右緣差一個
+     * 單位寬度。實測（tests/screen-table-format.cjs B4）就是
+     * 「欄 6 有 2 種右緣」。
+     *
+     * 這種歪法特別難發現：只有少數幾列異常時整欄「大致整齊」，
+     * 但會有幾格明顯靠右。與先前修過的欄位錯位一樣，肉眼難以歸因。
+     *
+     * 解法：給 badge 一個與「數字+單位」同寬的容器並靠右對齊，
+     * 讓它參與同一條右緣基準，而不是自成一套。
+     */
+    if (Math.abs(v) > 50) {
+      return '<span class="num-degenerate-wrap">'
+        + '<span class="num-degenerate" title="ATR 近乎為零，此倍數無意義">異常</span>'
+        + '</span>';
+    }
+    return numFixed(v, 2) + unit('ATR');
+  }
+
+  /**
    * 漲跌：沿用 SA.pct（它已處理正負號），但固定一位小數。
    * 不自己加「+」——SA.pct 內部已經加了，重複加會變成「++1.2%」。
    */
@@ -286,6 +336,15 @@
         state.rows = res.rows || [];
         // 保留完整統計，供本地重新排序時重用（重排不該讓統計列消失）
         state.lastStats = res.stats || {};
+        /*
+         * staleness 也要一起保留。
+         * 本地重排（重新排序、切換欄位）會用 renderResult({rows, stats})
+         * 重新渲染，若只帶那兩個欄位，警告列會在重排後消失——
+         * 於是「這是兩天前的資料」這個最重要的警示，會在使用者
+         * 點一下排序之後無聲消失。這種「警示只在第一次渲染出現」
+         * 的缺陷，正好會讓最需要注意的人最不容易再看到它。
+         */
+        state.lastStaleness = res.staleness || null;
         renderResult(res);
         SA.setStatus('已更新', 'ok');
       })
@@ -469,6 +528,8 @@
   /* ==================== 渲染結果 ==================== */
   function renderResult(res) {
     var st = res.stats || {};
+    // staleness 可能來自 res，也可能是本地重排時從 state 取回
+    var stale = res.staleness || state.lastStaleness || null;
     $('screenResult').hidden = false;
     $('screenTableWrap').hidden = true;
     $('screenEmpty').hidden = true;
@@ -567,7 +628,18 @@
       && res.rows.every(function (r) { return !!r.sector || r.sectorKnown === false; });
 
     $('screenBody').innerHTML = res.rows.map(function (r) {
-      var dirCls = r.distAtr == null ? '' : r.distAtr <= 0 ? 'in-zone' : r.distAtr <= 1 ? 'near' : '';
+      /*
+       * dirCls 決定這一格要不要上底色 / 變色：
+       *   in-zone（已進買區，藍底）／near（接近，品牌色）。
+       *
+       * 但退化值必須排除：distAtr = -2155 萬 也會 <= 0，
+       * 若照原式會被塗成「已進買區」——把一個荒謬的計算結果
+       * 標成最正面的狀態。這正是「顯示異常」最糟的形態：
+       * 不是空白，而是用正確的樣式呈現錯誤的結論。
+       */
+      var degenerate = r.distAtr != null && isFinite(r.distAtr) && Math.abs(r.distAtr) > 50;
+      var dirCls = (r.distAtr == null || degenerate) ? ''
+        : r.distAtr <= 0 ? 'in-zone' : r.distAtr <= 1 ? 'near' : '';
       /*
        * 版塊欄：只有一個（所屬版塊），沒有「版塊名次」。
        *
@@ -609,7 +681,7 @@
         + '<td class="num ' + clsOf(r.changePct) + '">' + pctText(r.changePct) + '</td>'
         + '<td class="num"><span class="st-score ' + scoreCls(r.score) + '">'
           + (r.score == null ? '—' : num1(r.score)) + '</span></td>'
-        + '<td class="num ' + dirCls + '">' + fixedWithUnit(r.distAtr, 2, 'ATR') + '</td>'
+        + '<td class="num ' + dirCls + '">' + distAtrCell(r.distAtr) + '</td>'
         + '<td class="num">' + fixedWithUnit(r.atrPct, 1, '%') + '</td>'
         + '<td class="num">' + ratioCell(r.rrRatio) + '</td>'
         + '<td class="st-verdict">' + verdictPill(r.verdict) + '</td>'
@@ -643,6 +715,20 @@
      * 這兩句話不能互換——一句在解釋問題，一句在說明防護。
      */
     var noteLines = [];
+    /*
+     * 快照新鮮度必須排第一條。
+     *
+     * 理由：這是唯一會讓「整張表的可信度」歸零的資訊。
+     * 使用者看到「版塊去重跳過 1 檔」會覺得系統很仔細，
+     * 但若那張表其實是兩天前的、而且是由舊版未含 Gate 的流程產生的，
+     * 那麼底下所有數字（分數、價位、判定）都失去了前提。
+     *
+     * 放在第一條是因為使用者從上往下讀，而這一條推翻的是全部。
+     */
+    if (stale && stale.stale === true) {
+      noteLines.push('⚠️ ' + (stale.note || '此快照非今日資料')
+        + '。分數與價位皆為當時的收盤計算結果，請勿當作即時報價使用。');
+    }
     if (st.sectorDiversify && st.sectorDiversify.conflict) {
       var sk = (st.sectorDiversify.skipped || []).map(function (s) {
         return s.symbol + '（同屬 ' + s.sector + '）';
@@ -654,13 +740,23 @@
     } else if (st.notes && st.notes.length) {
       noteLines.push('ℹ️ ' + st.notes.join('；'));
     }
+    /*
+     * 沒有 note 時要主動清空並隱藏。
+     * 原本只有 `if (noteLines.length)` 分支，於是上一次渲染留下的
+     * 文字會一直掛在那裡——換一組條件重跑之後，畫面上仍寫著
+     * 上一次的警告。對現在的「資料過期」警示來說，這等於
+     * 過期警示永遠不會消失，久了就被使用者當成背景雜訊忽略。
+     */
+    var note = $('screenNote');
     if (noteLines.length) {
-      var note = $('screenNote');
       note.hidden = false;
       note.innerHTML = noteLines.map(function (line) {
         // esc 會把 HTML 標籤吃掉，所以直接對整行做轉義（這些行本來就沒有標籤）
         return esc(line);
       }).join('<br>');
+    } else {
+      note.hidden = true;
+      note.innerHTML = '';
     }
 
     updateSortIndicators();

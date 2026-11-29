@@ -896,6 +896,32 @@ const server = http.createServer(async (req, res) => {
         });
       });
 
+      /*
+       * ── 快照新鮮度（staleness）────────────────────────────────
+       *
+       * 為什麼必須明示，不能靠呼叫端自己看 generatedAt 判斷：
+       *
+       * 這個端點供應的是「當天收盤後的靜態快照」。若排程沒跑成功
+       * （休眠超時、上游全掛、Render 重啟），它會**繼續供應前一天的
+       * 快照**，而回應看起來完全正常：ok:true、rows 有 60 筆。
+       *
+       * 實際發生的情況：2026-11-27 的快照被供應了兩天，
+       * 表格上出現 SSNLF 這種「ATR 0%、距買區 -2155 萬 ATR」的列。
+       * 使用者看到的是「今天的選股結果」，實際是兩天前、由舊版
+       * 未含 Gate 的流程產生的資料——兩層誤解疊在一起，
+       * 而畫面上沒有任何一處提到「這批資料不是今天的」。
+       *
+       * 因此這裡把「這份快照是哪一天的、離現在幾天、是否已過期」
+       * 明示成結構化欄位，讓前端可以據此顯示警示，
+       * 也讓外部呼叫端能用程式判斷，而不是去 parse generatedAt。
+       */
+      const ageDays = (() => {
+        if (!payload || !payload.cutoffUtc) return null;
+        const cut = new Date(payload.cutoffUtc).getTime();
+        if (!isFinite(cut)) return null;
+        return Math.max(0, Math.floor((Date.now() - cut) / 86400000));
+      })();
+
       return sendJSON(res, 200, {
         ok: true,
         key: out.key,
@@ -905,6 +931,23 @@ const server = http.createServer(async (req, res) => {
         cutoffUtc: payload ? payload.cutoffUtc : null,
         durationMs: payload ? payload.durationMs : null,
         opts: payload ? payload.opts : null,
+        /*
+         * 快照新鮮度。includeStale 的閾值是 1 個交易日：
+         * 週末與假日不算過期（美股休市本來就沒有新資料），
+         * 但跨越一個以上交易日仍供應舊資料就是過期，
+         * 因為那段時間該有新的收盤資料。
+         */
+        staleness: {
+          snapshotDate: payload ? scheduler.dateKey(new Date(payload.cutoffUtc)) : null,
+          ageDays,
+          // 供前端顯示：相隔幾個日曆日
+          stale: ageDays == null ? null : ageDays > 0,
+          note: ageDays == null
+            ? '尚無任何快照'
+            : (ageDays > 0
+              ? `此為 ${ageDays} 天前的快照，非今日收盤資料`
+              : '今日快照'),
+        },
         /*
          * rows 與 picks 的差別（前端與外部呼叫端都必須知道）：
          *   rows  = 排行榜（去重前，最多 limit 檔）→ 給人瀏覽、排序
