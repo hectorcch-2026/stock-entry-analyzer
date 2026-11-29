@@ -873,6 +873,126 @@ ok('完全不帶參數也不受防線影響', () => {
 });
 
 /* ---------------------------------------------------------------- */
+console.log('\n[17] 止賺／止蝕幅度（依現價即時計算）');
+/* ---------------------------------------------------------------- */
+
+/* riskFromNow() 是「這個價位還值不值得進」的唯一來源。
+   它刻意**不寫進帳本**，所以每一條斷言都在防同一類錯：
+   幅度算反、把小數位算成浮點長尾、或把「已跌穿」硬翻成正數。
+
+   共同基準：推介價 100、止賺 120、止蝕 90，
+   即 +20% / −10%、盈虧比 2 —— 這些數字人眼可直接驗算。 */
+const baseRec = () => ({ refPrice: 100, targetPrice: 120, stopPrice: 90 });
+const risk = (patch) => T.create({ filePath: null }).riskFromNow({ ...baseRec(), ...patch });
+
+ok('以推介價為基準：止賺 +20%、止蝕 −10%', () => {
+  const r = risk({});
+  assert.strictEqual(r.basis, 'ref');
+  assert.strictEqual(r.price, 100);
+  assert.strictEqual(r.targetPct, 20);
+  assert.strictEqual(r.stopPct, -10);
+  assert.strictEqual(r.rrRatio, 2, '(120/100−1) ÷ |90/100−1| = 2');
+});
+
+ok('價格來源優先序：出場價 > 現價 > 推介價', () => {
+  // 三者同時存在時，已結案的金額才是事實，不可被現價蓋掉
+  const all = risk({ exit: { price: 120 }, pnl: { markPrice: 110 } });
+  assert.strictEqual(all.basis, 'exit');
+  assert.strictEqual(all.price, 120);
+  assert.strictEqual(all.basisLabel, '出場價');
+
+  // 沒有出場價 → 退回浮動現價
+  const marked = risk({ pnl: { markPrice: 110 } });
+  assert.strictEqual(marked.basis, 'mark');
+  assert.strictEqual(marked.basisLabel, '現價');
+
+  // 兩者都沒有 → 退回推介價
+  const ref = risk({});
+  assert.strictEqual(ref.basis, 'ref');
+  assert.strictEqual(ref.basisLabel, '推介價');
+});
+
+ok('價格為 0 或負數時不可當成有效基準', () => {
+  // 0 是「還沒抓到價」的常見佔位值，若當真會算出除以零 → Infinity
+  const r = risk({ exit: { price: 0 }, pnl: { markPrice: 0 } });
+  assert.strictEqual(r.basis, 'ref', '0 應被跳過，退回推介價');
+  assert.strictEqual(r.price, 100);
+  assert.ok(Number.isFinite(r.targetPct), '不得出現 Infinity');
+});
+
+ok('現價 150（已漲過頭）：止賺幅度轉負 —— 不可夾正', () => {
+  /* 現價已高於止賺價，代表「上檔空間已經沒了」。
+     把它夾成 0 或正數會讓使用者以為還能追。 */
+  const r = risk({ pnl: { markPrice: 150 } });
+  assert.strictEqual(r.targetPct, -20, '(120/150−1)×100 = −20');
+  assert.strictEqual(r.stopPct, -40, '(90/150−1)×100 = −40');
+  assert.strictEqual(r.rrRatio, 0.5, '|−20| ÷ |−40| = 0.5');
+});
+
+ok('現價 80（已跌破止蝕）：止蝕幅度轉正 —— 那是「已跌穿」的警訊', () => {
+  const r = risk({ pnl: { markPrice: 80 } });
+  assert.strictEqual(r.targetPct, 50);
+  assert.strictEqual(r.stopPct, 12.5, '(90/80−1)×100 = +12.5');
+  assert.strictEqual(r.rrRatio, 4, '|50| ÷ |12.5| = 4');
+});
+
+ok('幅度四捨五入到小數兩位', () => {
+  // 102 是實際成交價的常見值：(120/102−1)×100 = 17.6470…
+  const r = risk({ exit: { price: 102 } });
+  assert.strictEqual(r.targetPct, 17.65);
+  assert.strictEqual(r.stopPct, -11.76);
+  assert.strictEqual(r.rrRatio, 1.5, '用四捨五入後的 17.65 ÷ 11.76');
+});
+
+ok('止蝕幅度為 0 時盈虧比為 null（不可除以零）', () => {
+  const r = risk({ pnl: { markPrice: 90 } });
+  assert.strictEqual(r.stopPct, 0);
+  assert.strictEqual(r.rrRatio, null, '分母為 0 應回 null，不是 Infinity');
+});
+
+ok('缺止賺價：止賺與盈虧比為 null，止蝕照算', () => {
+  const r = risk({ targetPrice: null });
+  assert.strictEqual(r.targetPct, null);
+  assert.strictEqual(r.rrRatio, null);
+  assert.strictEqual(r.stopPct, -10, '缺一邊不該讓另一邊也失效');
+});
+
+ok('價格字串要能解析（JSON 往返後可能變成字串）', () => {
+  const r = risk({ pnl: { markPrice: '110' }, targetPrice: '120', stopPrice: '90' });
+  assert.strictEqual(r.price, 110);
+  assert.strictEqual(r.targetPct, 9.09, '(120/110−1)×100 = 9.0909…');
+  assert.strictEqual(r.stopPct, -18.18);
+});
+
+ok('完全沒有價格：全部回 null，標籤為「無價格」', () => {
+  /* 這裡刻意回 null 而不是 0。0% 看起來像「剛好貼著目標」，
+     會讓人誤判成一個有效訊號；null 讓前端顯示「—」。 */
+  const r = risk({ refPrice: null });
+  assert.strictEqual(r.price, null);
+  assert.strictEqual(r.targetPct, null);
+  assert.strictEqual(r.stopPct, null);
+  assert.strictEqual(r.rrRatio, null);
+  assert.strictEqual(r.basisLabel, '無價格');
+});
+
+ok('傳 null 或空物件不拋錯', () => {
+  const t = T.create({ filePath: null });
+  assert.strictEqual(t.riskFromNow(null).targetPct, null);
+  assert.strictEqual(t.riskFromNow({}).stopPct, null);
+});
+
+ok('不修改傳入的記錄（衍生值不可回寫帳本）', () => {
+  /* 這是整個設計的底線：帳本是「已結案即凍結、只增不改」。
+     若 riskFromNow 順手把 targetPct 寫回 record，
+     等同用今天的價格改寫歷史紀錄 —— 而且完全看不出來。 */
+  const rec = { ...baseRec(), symbol: 'AAPL', pnl: { markPrice: 110 } };
+  const snapshot = JSON.parse(JSON.stringify(rec));
+  T.create({ filePath: null }).riskFromNow(rec);
+  assert.deepStrictEqual(rec, snapshot, '傳入物件必須原封不動');
+  assert.strictEqual(rec.targetPct, undefined, '不得在記錄上長出 targetPct 欄位');
+});
+
+/* ---------------------------------------------------------------- */
 // 依序執行所有測試（含非同步），最後清理
 /* ---------------------------------------------------------------- */
 runAll().then(() => {

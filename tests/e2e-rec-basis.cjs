@@ -309,9 +309,15 @@ async function waitReady(ms = 30000) {
       .locator('button.tr-op-basis').count();
     ok('新記錄有「推薦依據」按鈕', hasBasisBtn === 1);
 
+    /* 舊記錄**有** refPrice，所以 riskFromNow() 會算出止賺／止蝕幅度 ——
+       按鈕就該出現。這裡驗的是「按鈕的出現條件與面板內容一致」：
+       有東西可看就有按鈕，沒東西可看就沒有。
+       （這條原本斷言「舊記錄不顯示」，但那個規則只成立到
+        「距現價幅度」上線為止：risk 是即時算的，舊記錄一樣有。） */
     const oldBasisBtn = await page.locator('#trBody tr.tr-row').filter({ hasText: 'BEKE' })
       .locator('button.tr-op-basis').count();
-    ok('舊記錄（無依據）不顯示該按鈕，避免點了只有空殼', oldBasisBtn === 0);
+    ok('舊記錄有 refPrice → 有止賺／止蝕幅度 → 按鈕仍在（入口不可被舊旗標關掉）',
+      oldBasisBtn === 1, `${oldBasisBtn} 個`);
 
     /* ---- 3. 展開後顯示什麼 ---- */
     await page.locator('#trBody tr.tr-row').filter({ hasText: '2015.HK' })
@@ -379,6 +385,29 @@ async function waitReady(ms = 30000) {
     /* ---- 4. 一次只開一筆 ---- */
     const openCount = await page.locator('.tr-basis-row:not([hidden])').count();
     ok('同時只有一筆展開', openCount === 1, `${openCount} 筆`);
+
+    /* ---- 4b. 舊記錄展開後：有幅度、且不說「沒有依據」 ----
+       這兩件事必須一起驗。只驗「有幅度」的話，畫面上仍可能同時掛著
+       「這一筆沒有存到推薦依據」——那句話在它正上方就有止賺止蝕時
+       是自相矛盾的，而且是使用者一眼就會看到的那種矛盾。 */
+    await page.locator('#trBody tr.tr-row').filter({ hasText: 'BEKE' })
+      .locator('button.tr-op-basis').click();
+    await page.waitForTimeout(800);
+    const oldPanel = page.locator('.tr-basis-row:not([hidden]) .tr-basis');
+    ok('舊記錄展開後仍只有一筆展開', await oldPanel.count() === 1);
+
+    const oldRisk = await oldPanel.locator('.tr-risk').count();
+    ok('舊記錄展開後有「距現價」幅度區塊', oldRisk === 1, `${oldRisk} 個`);
+
+    const oldRiskText = await oldPanel.locator('.tr-risk').innerText();
+    /* refPrice 18、target 22、stop 15.5 → +22.22% / −13.89% / 1.6 倍。
+       數字寫死是刻意的：幅度算錯時要紅，不是「有區塊就好」。 */
+    ok('舊記錄幅度以推介價計算且數值正確',
+      /推介價/.test(oldRiskText) && /\+22\.22%/.test(oldRiskText) && /13\.89%/.test(oldRiskText),
+      oldRiskText.replace(/\n/g, ' ').slice(0, 90));
+
+    const oldHint = await oldPanel.locator('.tr-basis-hint').filter({ hasText: '沒有存到推薦依據' }).count();
+    ok('舊記錄不再顯示「沒有存到推薦依據」（與上方幅度矛盾）', oldHint === 0, `${oldHint} 個`);
 
     /* ---- 5. 個股詳情頁也有推薦依據 ---- */
     await page.goto(`${BASE}/#/detail/2015.HK`, { waitUntil: "domcontentloaded" });

@@ -2841,6 +2841,38 @@ div.fomc-next {
   box-shadow: 0 1px 2px rgba(16, 24, 40, .10);
 }
 
+/* ---- 層級切換：子領域 / 版塊 ---- */
+/* 與週期按鈕同一套視覺語言（同為分段控制），但用品牌色標示選中，
+   讓使用者一眼分辨「這組切的是什麼維度」與「這組切的是時間」。
+   兩組若長得一模一樣，使用者會誤以為它們是同一個維度。 */
+.rrg-tm-levels {
+  display: inline-flex; gap: 2px; padding: 2px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.rrg-tm-lbtn {
+  appearance: none; border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: 12.5px; line-height: 1;
+  padding: 6px 13px; border-radius: 7px;
+  color: var(--text-2); font-weight: 500;
+  transition: background .12s ease, color .12s ease;
+  white-space: nowrap;
+}
+.rrg-tm-lbtn:hover { background: rgba(16, 24, 40, .05); color: var(--text); }
+.rrg-tm-lbtn:focus-visible {
+  outline: 2px solid var(--brand); outline-offset: -2px;
+}
+.rrg-tm-lbtn.on {
+  background: var(--brand); color: #fff; font-weight: 700;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .12);
+}
+/* 「← 全部版塊」是回上層，不是另一個層級，故用外框樣式而非實心 */
+.rrg-tm-lbtn-back {
+  background: transparent; color: var(--text-2);
+  border: 1px dashed var(--border-strong); font-weight: 600;
+}
+.rrg-tm-lbtn-back:hover { border-style: solid; background: rgba(16, 24, 40, .05); }
+
 .rrg-tm-meta {
   margin: 0 0 10px; font-size: 12px; color: var(--text-3); line-height: 1.7;
 }
@@ -2950,18 +2982,122 @@ div.fomc-next {
   border: 1px solid var(--border); flex: 0 0 auto;
 }
 
+/* ---- Tooltip 裡的「所屬子領域」一行 ---- */
+/* 為什麼與 .rrg-tm-tip-sec（版塊）分開成兩行而不是合併：
+   版塊與子領域是兩個層級，合併成「科技 › 半導體晶片」看起來像麵包屑，
+   使用者會以為那是一個路徑而不是兩個獨立維度。
+   分兩行、子領域用縮排與較小字級，層級關係才讀得出來。 */
+.rrg-tm-tip-sub {
+  display: flex; align-items: center; gap: 6px;
+  margin: 2px 0 0 0; padding-left: 10px;
+  font-size: 11.5px; color: var(--text);
+}
+.rrg-tm-tip-sub i {
+  width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto;
+}
+.rrg-tm-tip-sub-name { font-weight: 600; }
+.rrg-tm-tip-sub-n { color: var(--text-3); margin-left: auto; }
+
+/* ---- 主營業務子領域明細表 ---- */
+/* 需求：「展開時顯示該版塊下的主營業務細分與對應數據。」
+   Treemap 讀不出精確數字，這張表補上。
+   限高 + 內部滾動：子領域可能有 60 多列，不限高會把整頁推得很長。 */
+.rrg-tm-detail {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.rrg-tm-dhead {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.rrg-tm-dtitle { font-size: 12.5px; font-weight: 700; color: var(--text); }
+.rrg-tm-dhint {
+  margin-left: auto; font-size: 11.5px; color: var(--text-3);
+}
+.rrg-tm-dback {
+  margin-left: auto;
+  appearance: none; cursor: pointer; font: inherit; font-size: 11.5px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong); border-radius: 7px;
+  background: var(--surface); color: var(--text-2);
+}
+.rrg-tm-dback:hover { background: rgba(16, 24, 40, .05); color: var(--text); }
+
+.rrg-tm-dscroll { max-height: 320px; overflow-y: auto; }
+
+.rrg-tm-dtable {
+  width: 100%; border-collapse: collapse; font-size: 12px;
+}
+.rrg-tm-dtable th {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--surface);
+  padding: 7px 10px; text-align: left;
+  font-size: 11px; font-weight: 600; color: var(--text-3);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.rrg-tm-dtable th.num, .rrg-tm-dtable td.num { text-align: right; }
+.rrg-tm-dtable td {
+  padding: 6px 10px; border-bottom: 1px solid rgba(16, 24, 40, .06);
+  color: var(--text-2);
+}
+.rrg-tm-dtable tbody tr:hover { background: rgba(16, 24, 40, .03); }
+.rrg-tm-drow { cursor: pointer; }
+.rrg-tm-dname {
+  display: flex; align-items: center; gap: 7px;
+  color: var(--text); font-weight: 600;
+}
+.rrg-tm-ddot {
+  width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto;
+}
+/* 版塊簡稱：跟在子領域名後面，用弱化色標成「它屬於誰」 */
+.rrg-tm-dparent {
+  font-size: 10.5px; font-weight: 500; color: var(--text-3);
+  padding: 1px 5px; border-radius: 4px;
+  background: var(--surface-2);
+}
+.rrg-tm-dpct.up { color: var(--up); font-weight: 600; }
+.rrg-tm-dpct.down { color: var(--down); font-weight: 600; }
+.rrg-tm-dpct.none { color: var(--text-3); }
+.rrg-tm-dact { width: 1%; white-space: nowrap; }
+.rrg-tm-dexp {
+  appearance: none; cursor: pointer; font: inherit; font-size: 11px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong); border-radius: 6px;
+  background: var(--surface); color: var(--text-2);
+}
+.rrg-tm-dexp:hover { background: var(--brand); border-color: var(--brand); color: #fff; }
+
 @media (max-width: 720px) {
   .rrg-tm-tools { width: 100%; }
   .rrg-tm-periods { width: 100%; }
   .rrg-tm-pbtn { flex: 1 1 0; padding: 7px 0; text-align: center; }
+  /* 層級按鈕在手機也要撐滿並等寬 —— 三顆（含「全部版塊」）擠在一行時，
+     若不定 flex 比例會各自不同寬，看起來像壞掉 */
+  .rrg-tm-levels { width: 100%; }
+  .rrg-tm-lbtn { flex: 1 1 0; padding: 7px 0; text-align: center; }
   /* 手機上 tooltip 可能比游標還寬，縮小並限制最大寬度 */
   .rrg-tm-tip { max-width: 220px; min-width: 160px; font-size: 11.5px; }
+  /* 手機的明細表：把「佔全體」與「版塊內」兩欄藏起來，
+     四欄在 360px 上會擠成一行看不出數字。
+     這兩欄在手機上可從 tooltip 取得，不算資訊損失。 */
+  .rrg-tm-dtable th:nth-child(3),
+  .rrg-tm-dtable td:nth-child(3),
+  .rrg-tm-dtable th:nth-child(4),
+  .rrg-tm-dtable td:nth-child(4) { display: none; }
+  .rrg-tm-dscroll { max-height: 260px; }
 }
 
 @media print {
   .rrg-tm-tools { display: none; }
   .rrg-tm-tip { display: none !important; }
   .rrg-tm-wrap { break-inside: avoid; }
+  .rrg-tm-dscroll { max-height: none; overflow: visible; }
 }
 
 /* ===================================================
@@ -4290,6 +4426,93 @@ div.fomc-next {
    動它會影響其他頁面，因此只在這裡覆寫。 */
 .tr-tp { color: var(--up); }
 .tr-sl { color: #0b7a44; }
+
+/* ---------- 距現價幅度（止賺／止蝕的第二行） ---------- */
+/* 為什麼疊在同一個儲存格而不是各開一欄：
+   表格已經 13 欄，再加兩欄會讓橫向滾動變成常態（手機更慘）。
+   同一格上下兩行反而更清楚「這是同一個目標的兩種表達」。 */
+.tr-dist {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-top: 1px;
+  /* 用等寬字：幅度是拿來比較的數字，等寬才好對齊著讀 */
+  font-family: var(--mono);
+}
+/* 幅度用「方向色」而非「角色色」：
+   止賺 +12% 是紅（漲的空間）、止蝕 −5% 是綠（跌的風險），
+   與全站紅漲綠跌一致。若沿用 .tr-tp / .tr-sl 的角色色，
+   會出現「止賺是紅色、但它今天跌了變成負數還是紅色」的矛盾。 */
+.tr-dist.is-up { color: var(--up); }
+.tr-dist.is-down { color: #0b7a44; }
+
+/* 表頭的第二行說明（「距現價」） */
+.tr-th-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  margin-top: 1px;
+  letter-spacing: 0;
+}
+
+/* 「以推介價計」的小標記：提醒這個幅度不是用即時價算的 */
+.tr-basis-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  vertical-align: 1px;
+}
+
+/* ---------- 展開區的「距現價」說明 ---------- */
+.tr-risk {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.tr-risk-head {
+  font-size: 12.5px;
+  color: var(--text-2);
+  margin-bottom: 8px;
+}
+.tr-risk-head b { color: var(--text); font-weight: 700; }
+.tr-risk-list {
+  display: flex;
+  gap: 22px;
+  margin: 0;
+  flex-wrap: wrap;
+}
+.tr-risk-cell { min-width: 88px; }
+.tr-risk-cell dt {
+  font-size: 11.5px;
+  color: var(--text-3);
+  margin-bottom: 2px;
+}
+.tr-risk-cell dd {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  font-family: var(--mono);
+}
+.tr-risk-cell dd .tr-dist {
+  display: inline-block;
+  margin: 0 0 0 6px;
+  font-size: 12.5px;
+}
+.tr-risk-hint {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+  line-height: 1.6;
+}
 
 /* ---------- 狀態徽章 ---------- */
 .tr-state { white-space: nowrap; }

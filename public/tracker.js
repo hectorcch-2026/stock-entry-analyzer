@@ -188,6 +188,39 @@
       var curTag = r.currency && r.currency !== 'USD'
         ? '<span class="tr-cur">' + esc(r.currency) + '</span>' : '';
 
+      /* 止賺／止蝕的「距現價幅度」。
+         需求：「於推介股票模塊中，依現價計算並顯示止賺與止虧的幅度。」
+
+         為什麼顯示成「+12.3% / −5.1%」而不是只寫「止賺 150」：
+           只寫目標價，使用者得自己拿現價去除，才能判斷「還剩多少空間」。
+           幅度是那個除法算好的結果，直接給出來才是回答問題。
+
+         為什麼幅度放在價格下面而不是另開兩欄：
+           表格已經 13 欄，再加兩欄會讓橫向滾動變成常態（手機更嚴重）。
+           同一個儲存格上下兩行，視覺上還更清楚「這是同一個目標的兩種表達」。
+
+         為什麼待買入要標「推介價」：
+           還沒成交，沒有現價可用，只能用篩選當時的參考價。
+           若不標示，使用者會以為那是即時算的。 */
+      var risk = r.risk || {};
+      var tpPct = risk.targetPct;
+      var slPct = risk.stopPct;
+      var basisTag = risk.basis && risk.basis !== 'mark'
+        ? '<span class="tr-basis-tag">' + esc(risk.basisLabel) + '</span>' : '';
+
+      /* 幅度：**只要** fmtPct() 就夠了。
+         fmtPct 內部已經處理正負號（+／−），若外面再加一次「+」，
+         正數會變成「++32.32%」—— 那是最容易被看見、也最傷信任的一種錯。
+         顏色用 is-up/is-down 表達方向，符號由 fmtPct 負責，兩者不重複。 */
+      // 上檔空間：正常為正；若現價已超過目標，會是負的（已漲過頭）
+      var tpSub = tpPct == null ? ''
+        : '<span class="tr-dist ' + (tpPct > 0 ? 'is-up' : 'is-down') + '">'
+          + fmtPct(tpPct) + '</span>';
+      // 下檔風險：正常為負；若現價已跌破止蝕，會是正的（已跌穿）
+      var slSub = slPct == null ? ''
+        : '<span class="tr-dist ' + (slPct < 0 ? 'is-down' : 'is-up') + '">'
+          + fmtPct(slPct) + '</span>';
+
       /* 操作欄：加入觀察 + 個股分析。
          「個股分析」用 <a href="#/detail/…"> 而不是 onclick 導頁，
          這樣使用者可以右鍵「在新分頁開啟」、也可以複製連結分享——
@@ -195,12 +228,13 @@
          「加入觀察」依 r.watched（後端算好的）決定初始狀態，
          不靠前端猜，否則重新整理後按鈕會顯示錯的狀態。 */
       var watched = !!r.watched;
-      /* 「推薦依據」按鈕：只有在真的有存到依據時才出現。
+      /* 「推薦依據」按鈕：只有在真的有東西可看時才出現。
          舊記錄（這個功能上線前建立的）沒有 reasons/params，
-         對它們顯示一顆按了只會看到「無資料」的按鈕是誤導。 */
-      var hasBasis = (Array.isArray(r.reasons) && r.reasons.length)
-        || (r.params && (r.params.rrRatio != null || (r.params.breakdown || []).length))
-        || (r.newsAi && r.newsAi.summary);
+         對它們顯示一顆按了只會看到「無資料」的按鈕是誤導。
+         條件抽成 hasAnyBasis()，因為「有沒有內容」這件事在
+         兩個地方被問（按鈕出不出現、空狀態提示出不出現），
+         兩處各寫一份就一定會有一天只改了一邊。 */
+      var hasBasis = hasAnyBasis(r);
       var ops = '<td class="tr-ops">'
         + '<a class="tr-op tr-op-detail" href="#/detail/' + encodeURIComponent(r.symbol) + '">個股分析</a>'
         + (hasBasis
@@ -222,8 +256,8 @@
         + '</td>'
         + '<td class="tr-date">' + esc(r.pickDate) + '</td>'
         + '<td class="num">' + buyTxt + buySub + '</td>'
-        + '<td class="num tr-tp">' + fmtPrice(r.targetPrice) + '</td>'
-        + '<td class="num tr-sl">' + fmtPrice(r.stopPrice) + '</td>'
+        + '<td class="num tr-tp">' + fmtPrice(r.targetPrice) + tpSub + '</td>'
+        + '<td class="num tr-sl">' + fmtPrice(r.stopPrice) + slSub + '</td>'
         + '<td class="num">' + (r.entry && r.entry.price != null ? fmtPrice(r.entry.price) : '—') + '</td>'
         + '<td class="num">' + (r.entry && r.entry.shares != null ? fmt(r.entry.shares, 2) : '—') + '</td>'
         + '<td class="num">' + pxCol + '</td>'
@@ -247,6 +281,26 @@
 
   /** 目前展開的是哪一筆（重繪後要能還原） */
   var expandedId = null;
+
+  /**
+   * 這一筆在「推薦依據」面板裡到底有沒有東西可看？
+   *
+   * 為什麼要抽成一個函式：這個問題被問兩次——按鈕要不要出現、
+   * 空狀態提示要不要出現。兩處各寫一份條件，早晚只改一邊，
+   * 結果就是「說沒有依據，但下面明明有止賺止蝕」這種自相矛盾的畫面。
+   *
+   * 為什麼必須包含 risk：risk 是**每次請求即時算的**（見 server/tracker.js
+   * 的 riskFromNow），功能上線前的舊記錄一樣有。若只看 reasons／params／
+   * newsAi，所有既有記錄都會被藏掉入口，使用者會以為這功能沒做。
+   */
+  function hasAnyBasis(r) {
+    if (!r) return false;
+    if (Array.isArray(r.reasons) && r.reasons.length) return true;
+    if (r.params && (r.params.rrRatio != null || (r.params.breakdown || []).length)) return true;
+    if (r.newsAi && r.newsAi.summary) return true;
+    if (r.risk && r.risk.price != null) return true;
+    return false;
+  }
 
   function paramsTable(p) {
     if (!p) return '';
@@ -330,10 +384,15 @@
 
     /* 注意：這裡的條件必須用括號包起來。
        `'x' + cond ? a : b` 會被解析成 `('x' + cond) ? a : b`——
-       字串永遠為真，於是永遠走 a，而且最後的 </div> 會被吞掉。 */
-    var emptyNote = (!rec.reasons || !rec.reasons.length) && !rec.newsAi
-      ? '<p class="tr-basis-hint">這一筆沒有存到推薦依據（可能是功能上線前的舊記錄）。</p>'
-      : '';
+       字串永遠為真，於是永遠走 a，而且最後的 </div> 會被吞掉。
+       （這裡改用三元運算子回傳變數，變數已經獨立成一行，不會有此問題；保留提醒。）
+
+       空狀態提示的條件必須跟按鈕的出現條件**一致**：
+       按鈕出現代表面板裡有東西，那就不可以再說「沒有存到推薦依據」。
+       用 hasAnyBasis() 反過來問，兩者從此不可能說法不同。 */
+    var emptyNote = hasAnyBasis(rec)
+      ? ''
+      : '<p class="tr-basis-hint">這一筆沒有存到推薦依據（可能是功能上線前的舊記錄）。</p>';
 
     cell.innerHTML = '<div class="tr-basis">'
       + '<div class="tr-basis-chart">'
@@ -342,12 +401,64 @@
       + '<div class="tr-basis-legend">' + esc(legend.join('　')) + '</div>'
       + '</div>'
       + '<div class="tr-basis-info">'
+      + riskBlock(rec.risk)
       + reasonsBlock(rec.reasons)
       + paramsTable(rec.params)
       + breakdownTable(rec.params && rec.params.breakdown)
       + newsBlock(rec.newsAi)
       + emptyNote
       + '</div>'
+      + '</div>';
+  }
+
+  /**
+   * 「距現價的止賺／止蝕」說明區塊。
+   *
+   * 為什麼要在展開區再說明一次（表格裡已經有幅度）：
+   *   表格只放得下「+12.3%」，放不下「這是對哪個價算的」與
+   *   「現在還值不值得進」。收合狀態看幅度，展開狀態看解釋。
+   */
+  function riskBlock(risk) {
+    if (!risk || risk.price == null) return '';
+    var tp = risk.targetPct;
+    var sl = risk.stopPct;
+    var rr = risk.rrRatio;
+
+    function cell(label, price, pct, goodWhenPositive) {
+      if (price == null) {
+        return '<div class="tr-risk-cell"><dt>' + esc(label) + '</dt><dd>—</dd></div>';
+      }
+      var cls = pct == null ? '' : (pct > 0 ? 'is-up' : (pct < 0 ? 'is-down' : ''));
+      /* 同樣只靠 fmtPct 帶符號（見上：重複加號會變成 ++12.3%） */
+      var txt = pct == null ? '—' : fmtPct(pct);
+      return '<div class="tr-risk-cell">'
+        + '<dt>' + esc(label) + '</dt>'
+        + '<dd>' + fmtPrice(price)
+        + '<span class="tr-dist ' + cls + '">' + txt + '</span></dd></div>';
+    }
+
+    var rrTxt = rr == null ? '—' : fmt(rr, 2);
+    /* 盈虧比在這裡要連同解讀一起給。
+       「0.25」對多數人沒有意義，但「上檔只有下檔的 0.25 倍」就有。
+       不給解讀的話，這個數字只會被略過。 */
+    var rrHint = '';
+    if (rr != null) {
+      if (rr >= 2) rrHint = '上檔空間是下檔風險的 ' + fmt(rr, 2) + ' 倍，仍具吸引力';
+      else if (rr >= 1) rrHint = '上檔略大於下檔（' + fmt(rr, 2) + ' 倍）';
+      else rrHint = '上檔只剩下檔的 ' + fmt(rr, 2) + ' 倍，風險報酬已不划算';
+    }
+
+    return '<div class="tr-risk">'
+      + '<div class="tr-risk-head">'
+      + '以<b>' + esc(risk.basisLabel) + '</b>' + fmtPrice(risk.price) + '計算'
+      + (risk.basis === 'ref' ? '<span class="tr-basis-tag">尚未成交</span>' : '')
+      + '</div>'
+      + '<dl class="tr-risk-list">'
+      + cell('止賺', risk.targetPrice, tp, true)
+      + cell('止蝕', risk.stopPrice, sl, false)
+      + '<div class="tr-risk-cell"><dt>盈虧比</dt><dd>' + rrTxt + '</dd></div>'
+      + '</dl>'
+      + (rrHint ? '<p class="tr-risk-hint">' + esc(rrHint) + '</p>' : '')
       + '</div>';
   }
 
