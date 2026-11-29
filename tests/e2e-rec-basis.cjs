@@ -158,6 +158,23 @@ const OLD_RECORD = {
 /* ---- 建立臨時環境 ---- */
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rec-basis-'));
 
+/*
+ * 空的 picks 目錄 —— 這不是「順手加的」，它決定了這個測試在驗什麼。
+ *
+ * /api/tracker 被呼叫而**不帶 preview=1** 時，dailyRun 會把資料夾裡
+ * 每一天的舊清單回填進帳本。前端就是這樣打的（只有 waitReady 的
+ * 暖機請求帶 preview=1），所以若指向真實的 data/picks/，畫面會多出
+ * 十幾列不是我們造的記錄 —— 斷言「恰好 2 列」必然失敗。
+ *
+ * 而且它會依「上一次執行的時間」時好時壞：節流狀態檔若還在 30 分鐘
+ * 內，dailyRun 直接跳過，測試就剛好通過。那種測試比沒有測試更糟，
+ * 因為它偶爾會給出錯誤的安心感。
+ *
+ * 導到一個空目錄後，待補清單恆為空，畫面就只剩我們造的兩筆。
+ */
+const picksDir = path.join(tmp, 'picks');
+fs.mkdirSync(picksDir, { recursive: true });
+
 function writeLedger() {
   const ledger = {
     schemaVersion: 1,
@@ -235,6 +252,10 @@ async function waitReady(ms = 30000) {
       ...process.env,
       PORT: String(PORT),
       TRACKER_LEDGER_FILE: ledgerFile,
+      /* 三個路徑都要導到暫存目錄，否則測試會讀到真實的歷史資料。
+         理由見上面 picksDir 的說明。 */
+      TRACKER_PICKS_DIR: picksDir,
+      TRACKER_STATE_FILE: path.join(tmp, 'job-state.json'),
       WATCHLIST_FILE: path.join(tmp, 'watchlist.json'),
       PICKS_TOKEN: '',            // 確保手動推送是關閉的（fail-closed）
       TELEGRAM_BOT_TOKEN: '123:FAKE',

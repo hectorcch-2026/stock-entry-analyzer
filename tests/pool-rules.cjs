@@ -209,13 +209,46 @@ t('C7 名稱比對不會誤傷 Dominion / Union Pacific（詞邊界）', () => {
 
 console.log('\n=== 篩選器強制排除 ===\n');
 
+/**
+ * 造一份「完全合格」的分析結果。
+ *
+ * ── 為什麼這支樁要補這麼多欄位 ────────────────────────
+ * 這支測試的主題是「中概股排除」，不是「Gate」。但 Gate 現在是
+ * fail-closed：缺 bars / gaps60 / adrPct / stage2 就會被淘汰，而不是放行。
+ *
+ * 這個組合會製造一個很危險的假象：若樁不齊，D7「正常美股仍可通過」
+ * 就會紅，而那看起來像「排除規則壞了」。實際上排除規則完全正常，
+ * 是樁的資料不足以通過資格審查。兩者的排查方向完全相反。
+ *
+ * 所以樁必須代表一支「在真實世界裡真的會通過 Gate 的股票」：
+ * 500 根 K 線、無缺值、$100 股價、2,000 萬股均量（ADTV = $2B）、
+ * 3% 平均振幅、ATR 2%、完整多頭排列。
+ */
 function mkAnalysis(sym) {
   return {
     meta: { symbol: sym, name: sym, market: /\.HK$/i.test(sym) ? 'HK' : 'US', currency: 'USD', price: 100 },
     score: 80,
-    snapshot: { price: 100, atr: 2, atrPct: 2, changePct: 1, volume: { vol20: 1e6 } },
+    snapshot: {
+      price: 100,
+      atr: 2,
+      atrPct: 2,
+      changePct: 1,
+      // vol20 = 2,000 萬股 → ADTV = 20M × $100 = $2B（遠超 $50M 門檻）
+      volume: { vol20: 2e7, vol5: 2e7, ratio: 1.0, rvol: 1.5 },
+      adrPct: 3.0,
+      distMa20Atr: 0.5,
+      ret63: 0.12,
+      stage2: {
+        aboveMa50: true, aboveMa150: true, aboveMa200: true,
+        ma150AboveMa200: true, ma50AboveLong: true, ma200Rising: true,
+        ma50: 98, ma150: 95, ma200: 92,
+        pctFrom52wHigh: 4, pctAbove52wLow: 45,
+      },
+    },
     buyZone: { lower: 95, upper: 98, stopLoss: 90, target: 110 },
     backtest: { horizons: { 20: { winRate: 0.6 } }, samples: 50 },
+    dataQuality: { bars: 500, gaps60: 0, lastBarOpen: false },
+    priceData: { adj: 'none', covered: 0, bars: 500, adjusted: false },
   };
 }
 
@@ -271,9 +304,84 @@ async function runScreen(symbols, query) {
 
   await ta('D7 正常美股仍可通過（證明排除沒有過度攔截）', async () => {
     const { out, analyzed } = await runScreen(['AAPL', 'MSFT', 'NVDA']);
-    assert.strictEqual(out.rows.length, 3);
-    assert.strictEqual(analyzed.length, 3);
-    assert.strictEqual(out.stats.chinaExcluded.count, 0);
+
+    /*
+     * ── 這條斷言被改寫過兩次，兩次的原因都值得記錄 ──────────
+     *
+     * 第一次：原本斷言 `out.rows.length === 3`。加入版塊去重後它紅了，
+     * 因為 AAPL / MSFT / NVDA **全部屬於 Information Technology**，
+     * 去重後只剩 1 檔。但那是對的 —— 去重就是要避免同一風險押兩次。
+     *
+     * 第二次：我把 rows 直接設成去重結果，於是「排行榜」也被砍成 1 檔。
+     * 那讓這條測試暫時變綠，卻是真正的 bug：使用者設 limit=30 卻只看到
+     * 1 列，排序功能形同虛設。現在 rows 恢復為排行榜、picks 才是推介名單。
+     *
+     * 所以這條測試現在驗的是**三件彼此獨立的事**：
+     *   ① 三檔都被送去分析 → 排除規則沒誤傷（本意）
+     *   ② 三檔都通過 Gate → 是「資格」問題，不是「被誤判為中概股」
+     *   ③ 排行榜 3 檔、推介名單 1 檔 → 去重只在推介名單生效，不影響瀏覽
+     */
+    assert.strictEqual(analyzed.length, 3, '三檔都該被送去分析（排除規則不該誤傷）');
+    assert.strictEqual(out.stats.chinaExcluded.count, 0, '沒有中概股被誤判');
+    assert.strictEqual(out.stats.passed, 3, '三檔都該通過 Gate 進入評分');
+
+    /*
+     * 排行榜必須完整：三檔都在，讓使用者能看到全部通過資格的標的。
+     * 若這裡只剩 1 檔，代表去重污染了排行榜。
+     */
+    assert.strictEqual(out.rows.length, 3, `排行榜應保留全部 3 檔，實際 ${out.rows.length} 檔`);
+
+    /*
+     * 推介名單必須去重：三檔同屬一個 GICS 版塊 → 只推 1 檔。
+     * 這是「不要兩檔押同一個風險」的實際效果。
+     */
+    const sectors = new Set(out.rows.map((r) => r.sector));
+    assert.strictEqual(sectors.size, 1, `三檔應同屬一個版塊，實際 ${[...sectors].join('/')}`);
+    assert.strictEqual(out.picks.length, 1,
+      `同屬 ${[...sectors].join('/')} 的 3 檔，推介名單應只留 1 檔，實際 ${out.picks.length} 檔`);
+    assert.strictEqual(out.picks[0].sectorSource, 'pool', '版塊標籤必須來自 pool 的 GICS 欄位');
+  });
+
+  await ta('D7b 不同版塊時去重不介入（不會無謂地砍名單）', async () => {
+    /*
+     * 這是 D7 的反向對照。
+     *
+     * 若沒有這一條，一個「永遠只回 1 檔」的實作也能讓 D7 通過——
+     * 而那會是災難：使用者永遠只看到一檔，卻沒有任何錯誤訊息。
+     *
+     * 選 AAPL（IT）+ JPM（Financials）+ XOM（Energy），三者版塊互異，
+     * 因此推介名單不該跳過任何一檔（topN=2 的預設下最多 2 檔，
+     * 所以這裡把 topN 設成 3 才能真正驗證「沒有無謂地砍」）。
+     */
+    const { out } = await runScreen(['AAPL', 'JPM', 'XOM'], { topN: 3, limit: 30 });
+    assert.strictEqual(out.stats.passed, 3);
+    assert.strictEqual(out.rows.length, 3, '排行榜應有 3 檔');
+    assert.strictEqual(out.picks.length, 3, '三個不同版塊 + topN=3 → 推介名單應全部保留');
+    const secs = new Set(out.picks.map((r) => r.sector));
+    assert.strictEqual(secs.size, 3, `應涵蓋 3 個版塊，實際 ${[...secs].join('/')}`);
+    assert.strictEqual(out.stats.sectorDiversify.conflict, false, '沒有重複版塊，不該觸發去重');
+  });
+
+  await ta('D7c 排行榜與推介名單的長度關係恆成立（picks ⊆ rows 且 ≤ topN）', async () => {
+    /*
+     * 這是一條「結構不變式」，不是特定情境的斷言。
+     *
+     * 它防的是我在本次重構中真正犯過的錯：把 rows 與 picks 混成一個欄位。
+     * 那種錯誤在任何單一情境下都可能看起來正常（例如全市場只有 2 檔通過），
+     * 只有在「通過檔數多於 topN」時才會暴露。
+     *
+     * 三個不變式：
+     *   ① picks 每個成員都必須出現在 rows 裡（picks 是 rows 的子集）
+     *   ② picks.length ≤ topN
+     *   ③ picks.length ≤ rows.length
+     */
+    const { out } = await runScreen(['AAPL', 'JPM', 'XOM', 'JNJ'], { topN: 2, limit: 30 });
+    const rowSyms = new Set(out.rows.map((r) => r.symbol));
+    for (const p of out.picks) {
+      assert.ok(rowSyms.has(p.symbol), `${p.symbol} 在推介名單裡，卻不在排行榜裡`);
+    }
+    assert.ok(out.picks.length <= 2, `picks 不該超過 topN=2，實際 ${out.picks.length}`);
+    assert.ok(out.picks.length <= out.rows.length, 'picks 不該比 rows 長');
   });
 
   await ta('D8 預設 market 為 us', async () => {
@@ -286,9 +394,39 @@ async function runScreen(symbols, query) {
     assert.strictEqual(screener.DEFAULTS.minPrice, 1);
     assert.strictEqual(screener.DEFAULTS.maxAtrPct, 12);
     assert.strictEqual(screener.DEFAULTS.limit, 30);
-    assert.strictEqual(screener.DEFAULTS.sortBy, 'score');
+    /*
+     * 預設排序由 'score' 改為 'aiScore'（2026-11 選股邏輯重構）。
+     *
+     * 為什麼這個改動是必要的而不是偏好問題：
+     *   'score' 是 analyzer 的技術面絕對分（七個維度加權），它不包含
+     *   流動性、相對強度、量能確認——而這三項正是新策略的核心。
+     *   若預設仍按 score 排，通過 Gate 的股票會按一個「不知道它流不流動」
+     *   的數字排序，等於新加的因子只影響資格、不影響順序。
+     *
+     * 這條斷言刻意寫死字串，不用 `!== 'score'`：
+     *   若哪天有人把預設改成別的值，`!== 'score'` 會靜默通過。
+     *   釘死值才會強迫下一個人來改這一行，並看到上面這段理由。
+     */
+    assert.strictEqual(screener.DEFAULTS.sortBy, 'aiScore');
     assert.strictEqual(screener.DEFAULT_CONCURRENCY, 4);
     assert.strictEqual(screener.MAX_CONCURRENCY, 8);
+  });
+
+  await ta('D9b 已移除的排序鍵仍在墳場表裡（不會回 400 嚇到舊呼叫端）', async () => {
+    /*
+     * 'sector' 曾是合法參數且是前端預設值。它現在不在 SORTABLE 裡，
+     * 但必須被 DEPRECATED_SORTS 接住——否則舊書籤、舊 service worker
+     * 快取、外部 cron 會全部收到 400 BAD_PARAMS。
+     * 那不是使用者的錯，是介面變了。
+     */
+    assert.strictEqual(screener.SORTABLE.has('sector'), false, 'sector 不該還在合法清單裡');
+    assert.ok(screener.DEPRECATED_SORTS.sector, 'sector 必須在墳場表裡');
+
+    const n = screener.normalizeOptions({ sortBy: 'sector' });
+    assert.strictEqual(n.ok, true, '舊參數不該讓整個請求失敗');
+    assert.strictEqual(n.opts.sortBy, 'aiScore', '必須退回新的預設排序');
+    assert.strictEqual(n.opts.deprecatedSort.requested, 'sector', '必須記錄使用者原本要什麼');
+    assert.ok(n.opts.deprecatedSort.reason, '必須說明為什麼被換掉');
   });
 
   await ta('D10 母體 500 檔全部通過閘門（不會被誤攔）', async () => {

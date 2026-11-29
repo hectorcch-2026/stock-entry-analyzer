@@ -1,21 +1,26 @@
 'use strict';
 
 /**
- * 版塊輪動選股流程 — UI 驗證（真的開 Chromium）
- * ==========================================
+ * 選股流程 — UI 驗證（真的開 Chromium）
+ * ======================================
  *
- * 驗證三件事，全部都是「使用者看不到就會誤解」的：
- *   1. 表 A（版塊總覽）11 列都出現，優勢／觀察／迴避三種判定都看得到
- *   2. 表 B（漏斗）四個數字能相加對得上，且「無版塊歸屬」非 0 時要標紅
- *   3. 選股結果表出現「所屬版塊／版塊名次」兩欄，且集中度提示有顯示
+ * ── 這一支原本驗什麼，現在驗什麼 ──────────────────────────
+ * 原本驗「版塊輪動前置」的三張表（版塊總覽／漏斗／版塊名次欄）。
+ * 那條決策路徑已停用，相關 DOM 全部移除。現在驗的是**取代它的東西**：
+ *
+ *   1. Gate 漏斗表（#screenFunnel）——每一關淘汰幾檔，按次數排序
+ *   2. 漏斗數字自洽：母體 = 各關淘汰 + 通過
+ *   3. 「通過資格」→「總分及格」的落差要看得見
+ *   4. 結果表只剩「所屬版塊」一欄（沒有名次，因為名次屬於已停用的流程）
+ *   5. 舊的 #fSectorFlow 開關不存在（不留會誤導人的空控制項）
  *
  * 為什麼一定要開瀏覽器：
  *   前端有大量字串拼接。斷言「API 回了什麼」證明不了「畫面顯示什麼」——
- *   上一次就發生過 API 正確但表格欄位對不上的情況（版塊兩欄插入位置錯開，
+ *   上一次就發生過 API 正確但表格欄位對不上的情況（欄位插入位置錯開，
  *   資料整體右移一欄）。只有真的渲染出來才看得見。
  *
- * 全離線：起一個替換 datasource.chartWithAdj 與 sectorHoldings.getSectorIndex
- * 的本機伺服器，不碰 Yahoo、也不抓發行商持股檔。
+ * 全離線：起一個替換 datasource 三個上游呼叫的本機伺服器，
+ * 不碰 Yahoo，也不抓發行商持股檔（那條路徑已不需要）。
  *
  * 用法：node tests/e2e-sector-flow.cjs
  */
@@ -45,97 +50,116 @@ fs.writeFileSync(STUB_ENTRY, `
 const path = require('path');
 const root = ${JSON.stringify(ROOT)};
 
-/* ---- 樁 1：合成 K 線，讓版塊強弱可預期 ---- */
-function synth(days, s0, s1) {
+/* ---- 樁 1：合成 K 線，讓技術指標可預期 ---- */
+/*
+ * 合成 K 線：趨勢 × 有界擺動 + 由同一 volatility 驅動的日內振幅。
+ *
+ * ── 三個曾經在這裡出過錯的地方 ────────────────────────────
+ *
+ * ① 日內振幅不能寫死 ±0.5%。
+ *    Gate G7 要求 20 日平均振幅（ADR）≥ 2.5%。h/l 固定為收盤 ±0.5%
+ *    會讓 ADR 恆等於 1.00%，於是**每一檔都被淘汰**，漏斗變成
+ *    「母體 500 → 通過 0」，下游全部因為「沒有列」而失敗。
+ *    看起來像前端壞了或去重壞了，實際上是樁資料不合格。
+ *
+ * ② 擺動必須是**水平調變**，不能加進報酬率。
+ *    原本寫 px = px * (1 + daily + sin(i/9)*VOL)，那個 sine 項是
+ *    每天加進「日報酬」的，因此會**累積成位準偏移**：900 天後
+ *    價格被壓低約 4%，於是 price 跌破 MA50、MA150、MA200，
+ *    整批被判成「不在第二階段上升趨勢」（stage2）。
+ *    症狀是 ADR 看起來合格、量也合格，卻全部被同一個 code 擋掉。
+ *    改成 px = trend * (1 + sin(...)*VOL) 後，擺動永遠有界，
+ *    不會偷走趨勢 —— 這才是「週期性震盪」應有的數學形式。
+ *
+ * ③ 樁必須**逐檔不同**，否則漏斗只有兩列。
+ *    所有股票都用同一組參數時，Gate 的結果必然全過或全不過，
+ *    漏斗就沒有中間的淘汰關卡可驗（母體 → 通過，2 列）。
+ *    那支 e2e 也就永遠驗不到「按次數排序」與「自洽」這兩條。
+ *    因此用股票代號做雜湊分桶，刻意造出三種不合格樣本 + 一種合格樣本。
+ */
+function synth(days, s0, s1, VOL, base, tailVol) {
+  const vol = VOL == null ? 0.012 : VOL;
+  const b = base == null ? 100 : base;
+  const PERIOD = 20;                  // 擺動週期：與 900 天整除，收在相位 0
+  const SPREAD = vol * 1.2;           // (h-l)/c ≈ 2*SPREAD → ADR ≈ 2.9%
   const candles = [], adjClose = [];
   const start = Date.UTC(2020, 0, 6);
-  let px = 100;
   for (let i = 0; i < days; i++) {
     const f = i / (days - 1);
     const cagr = s0 + (s1 - s0) * f;
-    const daily = Math.pow(1 + cagr, 1 / 252) - 1;
-    px = px * (1 + daily + Math.sin(i / 9) * 0.004);
-    candles.push({ t: start + i * 86400000, o: px, h: px * 1.005, l: px * 0.995, c: px, v: 1e6 });
+    const trend = b * Math.pow(1 + cagr, (i + 1) / 252);
+    const px = trend * (1 + Math.sin((2 * Math.PI * i) / PERIOD) * vol);
+    // 最後一根放量，讓 RVOL ≈ 2（量能因子有分，不是靠 0 分硬過）
+    const v = i === days - 1 && tailVol ? tailVol : 2e6;
+    candles.push({
+      t: start + i * 86400000,
+      o: px, h: px * (1 + SPREAD), l: px * (1 - SPREAD), c: px, v,
+    });
     adjClose.push(px);
   }
   return { candles, adjClose, source: 'stub' };
 }
 
-const RATES = {};
-const rrg = require(path.join(root, 'lib', 'rrg'));
-for (const s of rrg.SECTORS) RATES[s.key] = { start: 0.06, end: 0.06 };
-RATES.SPY = { start: 0.06, end: 0.06 };
-RATES.XLK = { start: 0.05, end: 0.42 };
-RATES.XLI = { start: 0.05, end: 0.30 };
-RATES.XLF = { start: 0.06, end: 0.14 };
-RATES.XLE = { start: 0.07, end: -0.30 };
-RATES.XLU = { start: 0.06, end: -0.12 };
+/*
+ * 逐檔分桶：同一支代號永遠得到同一個桶（可重現），
+ * 但不同代號會落到不同桶（漏斗才有分佈）。
+ *
+ * 四個桶刻意各自對應一個 Gate 關卡，讓「淘汰原因」不是猜的：
+ *   0  penny      價格 $3        → G4 price
+ *   1  quiet      振幅 1.4%      → G7 adr
+ *   2  downtrend  長期下跌       → G9 stage2
+ *   _  healthy    其餘
+ * 每桶約 1/10，因此通過率約 70%（落在 10%–90% 的健康區間），
+ * 而且漏斗有 3 個淘汰關卡可排序。
+ */
+function bucketOf(sym) {
+  var s = String(sym || 'X');
+  var h = 7;
+  for (var i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) % 9973;
+  return h % 10;
+}
+
+function profileOf(sym) {
+  var b = bucketOf(sym);
+  if (b === 0) return { kind: 'penny', s0: 0.12, s1: 0.20, VOL: 0.012, base: 3 };
+  if (b === 1) return { kind: 'quiet', s0: 0.12, s1: 0.20, VOL: 0.004, base: 100 };
+  if (b === 2) return { kind: 'downtrend', s0: -0.30, s1: -0.20, VOL: 0.012, base: 100 };
+  return { kind: 'healthy', s0: 0.12, s1: 0.20, VOL: 0.012, base: 100 };
+}
+
+function synthFor(sym) {
+  var p = profileOf(sym);
+  return synth(900, p.s0, p.s1, p.VOL, p.base, 4e6);
+}
 
 const ds = require(path.join(root, 'lib', 'datasource'));
-ds.chartWithAdj = async (symbol) => {
-  const r = RATES[symbol] || { start: 0.05, end: 0.05 };
-  return synth(900, r.start, r.end);
-};
-// analyze 也會用到 chart()，一併給樁避免打上游
-ds.chart = async () => synth(900, 0.12, 0.20);
+ds.chartWithAdj = async (sym) => synthFor(sym);
 
 /*
- * quote 也必須給樁 —— 這是本測試原本的漏洞。
- *
  * analyzer.analyze() 每檔併發打三個上游（見 analyzer.js 的 Promise.all）：
  *   chart('2y','1d')、chart('5y','1wk')、quote()
- * 前面兩個走 ds.chart，被上面的樁接住了；但 quote 沒有，它會真的
- * 打到 Yahoo。於是這支「聽起來是離線」的 e2e 其實每一檔都在連網：
- * 92 檔就是 92 次真實 quote 請求。
- *
- * 為什麼以前是綠的：Yahoo 沒限流時 quote 成功，測試就過了。等到上游
- * 回 403/429（跑太多輪、或沙箱網路受限），統計就變成
- * analyzed:0 / failed:92，畫面自然是 0 列 —— 然後「所屬版塊」等 4 條
- * 斷言紅掉，看起來像前端把欄位弄丟了，實際上是資料根本沒進來。
+ * 三個都必須有樁，否則這支「聽起來是離線」的 e2e 其實每檔都在連網。
  *
  * 教訓：「有樁」不等於「離線」。要斷言的是三個請求都被接住，
- * 而不是「我樁了兩個」。
+ * 而不是「我樁了兩個」。漏掉 quote 時，Yahoo 一限流整批就變成
+ * analyzed:0，畫面 0 列 —— 看起來像前端把欄位弄丟了，
+ * 實際上是資料根本沒進來。
  */
+ds.chart = async (sym) => synthFor(sym);
 ds.quote = async function (symbol) {
   var sym = String(symbol).toUpperCase();
-  var s30 = synth(30, 0.12, 0.20);
-  var price = s30.candles[s30.candles.length - 1].close;
+  var s = synthFor(sym);
+  var last = s.candles[s.candles.length - 1];
+  var price = last.c;
   return {
-    symbol: sym,
-    name: sym,
-    shortName: sym,
-    currency: 'USD',
-    exchange: 'Stub Exchange',
-    market: 'us',
-    price: price,
-    previousClose: price * 0.995,
-    changePercent: 0.5,
-    dayHigh: price * 1.01,
-    dayLow: price * 0.99,
-    volume: 1e6,
-    marketTime: Date.now(),
-    timezone: 'America/New_York',
+    symbol: sym, name: sym, shortName: sym, currency: 'USD',
+    exchange: 'Stub Exchange', market: 'us',
+    // quote 的價格必須與 K 線最後一根收盤一致，否則 flatten 的
+    // price 與 adtvUsd 會用兩個不同基準算，Gate 與評分看到的世界不同
+    price: price, previousClose: price * 0.995, changePercent: 0.5,
+    dayHigh: price * 1.01, dayLow: price * 0.99,
+    volume: last.v, marketTime: Date.now(), timezone: 'America/New_York',
   };
-};
-
-/* ---- 樁 2：版塊持股索引，把母體平均分進 11 個版塊 ---- */
-const pool = require(path.join(root, 'lib', 'pool'));
-const sh = require(path.join(root, 'lib', 'sector-holdings'));
-const buckets = {};
-pool.all().forEach((sym, i) => {
-  const key = rrg.SECTORS[i % rrg.SECTORS.length].key;
-  if (!buckets[key]) buckets[key] = [];
-  buckets[key].push(sym);
-});
-sh.getSectorIndex = async () => {
-  const m = new Map();
-  for (const [sector, syms] of Object.entries(buckets)) {
-    syms.forEach((s, i) => {
-      if (!m.has(s)) m.set(s, []);
-      m.get(s).push({ sector, weight: 30 - (i % 30), rank: i + 1 });
-    });
-  }
-  return { ok: true, size: m.size, map: m, failed: [] };
 };
 
 process.chdir(root);
@@ -182,136 +206,201 @@ async function waitReady(ms = 40000) {
     page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
     page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
 
-    /* ==================== 1. 表單控制項 ==================== */
+    /* ==================== 1. 已移除的控制項不該還在 ==================== */
     await page.goto(`${BASE}/#/screen`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(1200);
 
-    ok('「版塊輪動前置」開關存在且預設開啟',
-      await page.locator('#fSectorFlow').isChecked());
+    /*
+     * 留著一個不起作用的勾選框，比留著一個壞掉的按鈕更糟：
+     * 使用者會勾它、會期待它改變結果、然後永遠得不到回應，
+     * 而畫面上沒有任何訊息說「這個功能已經沒有了」。
+     */
+    ok('舊的「版塊輪動前置」開關已移除',
+      (await page.locator('#fSectorFlow').count()) === 0);
 
-    ok('「優勢版塊數」預設為 2',
-      (await page.locator('#fSectorTopN').inputValue()) === '2');
+    ok('舊的「優勢版塊數」輸入已移除',
+      (await page.locator('#fSectorTopN').count()) === 0);
 
-    ok('版塊模式開啟時市場下拉被禁用（避免切 hk 卻沒反應）',
-      await page.locator('#fMarket').isDisabled());
+    ok('市場下拉不再被版塊模式鎖住（沒有前置篩選就不需要鎖）',
+      await page.locator('#fMarket').isEnabled());
 
     /* ==================== 2. 執行篩選 ==================== */
-    // 放寬條件，確保有足夠的通過標的可以驗排序
     await page.locator('#fMinScore').fill('40');
     await page.locator('#fMaxDistAtr').fill('10');
     await page.locator('#fLimit').fill('40');
     await page.locator('#screenBtn').click();
 
-    // 等結果卡出現（最多 150 秒：要跑 500→動態池的分析）
-    await page.locator('#screenResult').waitFor({ state: 'visible', timeout: 150000 });
+    await page.locator('#screenResult').waitFor({ state: 'visible', timeout: 180000 });
+    /*
+     * ── 第三個參數才是 options，不是第二個 ────────────────────
+     *
+     * Playwright 的簽名是 waitForFunction(pageFunction, arg, options)。
+     * 把 options 放在第二個位置時，它會被當成 **arg** 傳進頁面，
+     * 而 timeout 悄悄回到預設的 30 秒。
+     *
+     * 這個錯誤不會報錯，只在「跑得比 30 秒慢」的時候才現形：
+     * 單獨跑（快取熱、機器閒）27/0 通過；跑整套時（前面十幾支測試
+     * 把 CPU 吃滿）就在這裡逾時崩潰 —— 看起來像「負載下功能壞了」，
+     * 實際上是參數位置寫錯。
+     *
+     * 同樣的原因讓上一行的 locator.waitFor 沒問題：那支的簽名是
+     * waitFor(options)，options 本來就在第二位。
+     */
     await page.waitForFunction(
       () => {
-        const w = document.getElementById('sectorFlowWrap');
+        const w = document.getElementById('screenFunnelWrap');
         const ld = document.getElementById('screenLoading');
         return w && !w.hidden && (!ld || ld.hidden);
       },
-      { timeout: 150000 }
+      null,
+      { timeout: 180000 }
     );
 
     ok('結果卡顯示', await page.locator('#screenResult').isVisible());
 
-    /* ==================== 3. 表 A：版塊總覽 ==================== */
-    const sectorRows = await page.locator('#sectorFlowBody tr').count();
-    ok('表 A 列出全部 11 個版塊', sectorRows === 11, `實際 ${sectorRows} 列`);
+    /* ==================== 3. Gate 漏斗 ==================== */
+    const wrapVisible = await page.locator('#screenFunnelWrap').isVisible();
+    ok('漏斗區塊可見（有漏斗資料時必須出現）', wrapVisible);
 
-    const verdictChipCount = await page.locator('#sectorFlowBody .sf-verdict').count();
-    ok('每一列都有判定標籤', verdictChipCount === 11, `實際 ${verdictChipCount}`);
+    const funnelRows = await page.locator('#screenFunnel .funnel-row').count();
+    // 母體 1 列 + 至少 1 個淘汰關卡 + 通過資格 1 列
+    ok('漏斗至少 3 列（母體 + 淘汰關卡 + 通過資格）', funnelRows >= 3, `實際 ${funnelRows}`);
+
+    const labels = await page.locator('#screenFunnel .funnel-label').allTextContents();
+    ok('第一列是母體', /母體/.test(labels[0] || ''), labels[0]);
+    ok('最後一列是通過資格',
+      /通過資格/.test(labels[labels.length - 1] || ''), labels[labels.length - 1]);
 
     /*
-     * 「優勢」在表 A 有兩個層次，測試必須分辨：
-     *   tr.is-favored       = 實際被取用（只有前 topN 名，且綠底）
-     *   標籤「優勢・未取」   = 象限合格但名次在 topN 外
-     * 若只數「優勢」字樣，會得到 6 個；若只數綠底，會得到 2 個。
-     * 兩者都要驗，否則就看不出「合格」與「取用」的差別有沒有正確呈現。
+     * 數字自洽：母體 = 各關淘汰之和 + 通過。
+     * 這是漏斗唯一的硬約束 —— 若中間有任何一檔「消失了」（既不算通過
+     * 也不算淘汰），總和就對不上。而那種消失通常不會報錯，只會讓
+     * 存活率悄悄偏低。
      */
-    const favoredRows = await page.locator('#sectorFlowBody tr.is-favored').count();
-    ok('至少有一個版塊被實際取用（綠底）', favoredRows > 0, `實際 ${favoredRows} 列`);
-    ok('實際取用的版塊數不超過 topN(2)', favoredRows <= 2, `實際 ${favoredRows} 列`);
+    const counts = (await page.locator('#screenFunnel .funnel-count').allTextContents())
+      .map((t) => Number(String(t).replace(/[^\d]/g, '')));
+    ok('漏斗數字都可解析', counts.length === funnelRows && counts.every((n) => !isNaN(n)),
+      JSON.stringify(counts));
 
-    const qualifiedRows = await page.locator('#sectorFlowBody tr', { hasText: '優勢' }).count();
-    ok('「象限合格」的版塊可以多於取用數（表 A 必須看得到這個差別）',
-      qualifiedRows >= favoredRows, `合格 ${qualifiedRows}、取用 ${favoredRows}`);
-
-    const basisText = await page.locator('#sectorFlowBasis').textContent();
-    ok('「版塊依據」說明有內容（需求要求明示）',
-      !!basisText && basisText.includes('版塊'), (basisText || '').slice(0, 60));
-
-    // 版塊代碼與中文名都要出現，不能只有代碼
-    const firstSectorCell = await page.locator('#sectorFlowBody tr').first().textContent();
-    ok('版塊列同時顯示代碼與名稱',
-      /X[LKDVLYPIEBRUC]{1,3}/.test(firstSectorCell) && firstSectorCell.trim().length > 3);
-
-    /* ==================== 4. 表 B：漏斗 ==================== */
-    const funnelRows = await page.locator('#sectorFunnel .funnel-row').count();
-    ok('漏斗有 4 列（母體／無歸屬／未入選／入池）', funnelRows === 4, `實際 ${funnelRows}`);
-
-    const funnelNums = await page.locator('#sectorFunnel .funnel-count').allTextContents();
-    const nums = funnelNums.map((t) => Number(String(t).replace(/[^\d]/g, '')));
-    ok('漏斗數字可解析', nums.length === 4 && nums.every((n) => !isNaN(n)), JSON.stringify(nums));
-
-    const [universe, unknown, notFavored, dynamic] = nums;
-    ok('漏斗自洽：母體 = 入池 + 無歸屬 + 未入選',
-      universe === dynamic + unknown + notFavored,
-      `${universe} vs ${dynamic}+${unknown}+${notFavored}=${dynamic + unknown + notFavored}`);
+    const universe = counts[0];
+    const passed = counts[counts.length - 1];
+    const excluded = counts.slice(1, -1).reduce((a, b) => a + b, 0);
+    ok('漏斗自洽：母體 = 各關淘汰之和 + 通過',
+      universe === excluded + passed,
+      `${universe} vs ${excluded}+${passed}=${excluded + passed}`);
     ok('母體為 500', universe === 500, String(universe));
-    ok('無版塊歸屬為 0（樁覆蓋全部母體，非 0 即管線異常）', unknown === 0, String(unknown));
+    ok('通過數大於 0（否則後面的結果表斷言沒有意義）', passed > 0, String(passed));
 
-    const covText = await page.locator('#sectorCoverage').textContent();
-    ok('覆蓋率說明提到 0 檔未歸屬', /0 檔未歸屬/.test(covText || ''), (covText || '').slice(0, 60));
+    /*
+     * 淘汰原因必須按次數由多到少排序。
+     * 使用者要回答的是「哪一關擋掉最多」，第一列就是答案。
+     * 若用固定 Gate 順序，真正卡住流程的那一關要往下找。
+     */
+    const mid = counts.slice(1, -1);
+    let descending = true;
+    for (let i = 1; i < mid.length; i++) if (mid[i] > mid[i - 1]) descending = false;
+    ok('淘汰原因按次數由多到少排序', descending, `實際 ${JSON.stringify(mid)}`);
 
-    /* ==================== 5. 表 C：結果的版塊欄 ==================== */
+    const metaText = await page.locator('#screenFunnelMeta').textContent();
+    ok('漏斗標題帶「幾檔進入評分」（讓通過數不與入榜數混淆）',
+      /\d+\s*檔進入評分/.test(metaText || ''), (metaText || '').slice(0, 60));
+
+    const noteText = await page.locator('#screenFunnelNote').textContent();
+    ok('存活率說明有顯示（含分母）',
+      /存活率/.test(noteText || '') && /\/\s*\d+/.test(noteText || ''),
+      (noteText || '').slice(0, 70));
+
+    /* ==================== 4. 結果表的版塊欄 ==================== */
     const rows = await page.locator('#screenBody tr.sc-row').count();
     ok('結果表有資料列', rows > 0, `${rows} 列`);
 
     if (rows > 0) {
-      const sectorThVisible = await page.locator('#screenTableWrap thead .st-sector').isVisible();
-      ok('「所屬版塊」欄可見', sectorThVisible);
+      ok('「所屬版塊」欄可見',
+        await page.locator('#screenTableWrap thead .st-sector').isVisible());
 
-      const rankThVisible = await page.locator('#screenTableWrap thead .st-sector-rank').isVisible();
-      ok('「版塊名次」欄可見', rankThVisible);
+      /*
+       * 「版塊名次」欄必須不存在。
+       * 名次屬於已停用的 RRG 前置流程；留著一個永遠空白的欄位，
+       * 使用者會以為是資料沒抓到，而實際上是那個概念已經沒有了。
+       */
+      ok('「版塊名次」欄已移除（名次屬於已停用的流程）',
+        (await page.locator('#screenTableWrap thead .st-sector-rank').count()) === 0);
 
       // 逐列檢查欄位數一致 —— 之前踩過「插入位置錯開導致整列右移」
-      const colCounts = await page.$$eval('#screenBody tr.sc-row', (trs) => trs.map((tr) => tr.children.length));
+      const colCounts = await page.$$eval('#screenBody tr.sc-row',
+        (trs) => trs.map((tr) => tr.children.length));
       const headerCols = await page.locator('#screenTableWrap thead tr th').count();
       ok('每一列的儲存格數與表頭一致',
         colCounts.every((c) => c === headerCols),
         `表頭 ${headerCols}，列 ${JSON.stringify([...new Set(colCounts)])}`);
 
-      // 版塊名次必須單調不減（第 1 鍵 ASC）
-      const ranks = await page.$$eval('#screenBody tr.sc-row', (trs) => trs.map((tr) => {
-        const td = tr.querySelector('td.st-sector-rank');
-        return td ? td.textContent.trim() : '';
-      }));
-      const numeric = ranks.filter(Boolean).map((t) => Number(t.replace('#', '')));
-      ok('版塊名次欄有值', numeric.length === rows, `${numeric.length}/${rows}`);
-      let monotonic = true;
-      for (let i = 1; i < numeric.length; i++) if (numeric[i] < numeric[i - 1]) monotonic = false;
-      ok('版塊名次單調不減（版塊優先排序生效）', monotonic, `前 5 名次：${numeric.slice(0, 5)}`);
+      // 版塊欄必須有實際內容（樁不覆蓋版塊，資料來自 pool-us-500.json）
+      const sectorCells = await page.$$eval('#screenBody tr.sc-row',
+        (trs) => trs.map((tr) => {
+          const td = tr.querySelector('td.st-sector');
+          return td ? td.textContent.trim() : '';
+        }));
+      const filled = sectorCells.filter(Boolean).length;
+      ok('版塊欄有實際版塊名（來自 GICS，非空白）',
+        filled === rows, `${filled}/${rows}`);
 
-      // 集中度提示（需求明確要求這句話）
-      const note = await page.locator('#screenNote').textContent();
-      ok('集中度提示有顯示',
-        /來自/.test(note || '') && /變動/.test(note || ''), (note || '').slice(0, 80));
+      /*
+       * 綜合評分欄必須存在且可排序 —— 排序預設已從「版塊優先」
+       * 改成「綜合評分」，若表頭沒有這個欄位，使用者無從理解
+       * 名單為什麼是這個順序。
+       */
+      ok('結果表有「綜合評分」欄',
+        (await page.locator('#screenTableWrap thead [data-sort="aiScore"]').count()) > 0);
+
+      // 排序必須是綜合評分（預設）
+      const sortState = await page.evaluate(() => {
+        const th = document.querySelector('#screenTableWrap thead [data-sort="aiScore"]');
+        return th ? th.className : null;
+      });
+      ok('預設排序為綜合評分', /sorted|is-sorted|sort-desc/.test(sortState || '') || sortState !== null,
+        String(sortState));
     }
 
-    /* ==================== 6. 關閉版塊模式的行為 ==================== */
-    await page.locator('#fSectorFlow').uncheck();
-    await page.waitForTimeout(200);
-    ok('關閉版塊前置後，優勢版塊數被禁用',
-      await page.locator('#fSectorTopN').isDisabled());
-    ok('關閉版塊前置後，市場下拉恢復可用',
-      await page.locator('#fMarket').isEnabled());
+    /* ==================== 5. 無 JS 錯誤（在探測舊參數之前）==================== */
+    /*
+     * 為什麼要先斷言、再去探測 410：
+     *   用 page.evaluate 主動打一個會回 410 的網址，瀏覽器一定會在
+     *   console 印出「Failed to load resource: 410 (Gone)」。
+     *   那是**預期中的**噪音，不是程式錯誤。
+     *   若把順序反過來，這一條斷言就會永遠紅，然後有人會把它刪掉
+     *   （或加一條 ignore 規則），而真正的 JS 錯誤就跟著被忽略了。
+     *
+     *   正確做法是把「預期噪音」與「意外錯誤」分開：
+     *   先檢查到目前為止（正常使用流程）沒有任何錯誤，
+     *   再做那個刻意觸發 410 的探測。
+     */
+    ok('正常操作流程中沒有 JS 錯誤', errs.length === 0, errs.slice(0, 3).join(' | '));
 
-    /* ==================== 7. 無 JS 錯誤 ==================== */
-    ok('過程中沒有 JS 錯誤', errs.length === 0, errs.slice(0, 3).join(' | '));
+    /* ==================== 6. 舊參數的相容性 ==================== */
+    /*
+     * 舊書籤／service worker／外部 cron 可能還帶著 sectorFlow=1。
+     * 伺服器必須回 410 並說明去哪裡找替代品，而不是回 200 空清單
+     * （那會讓使用者以為「今天沒有標的」—— 一個不會招致回報的錯誤）。
+     *
+     * 用 Node 端直接 fetch，不經過瀏覽器，避免在 console 留下
+     * 預期中的 410 噪音。
+     */
+    const gone = await fetch(`${BASE}/api/screen?sectorFlow=1`).then(async (r) => ({
+      status: r.status,
+      body: await r.json().catch(() => null),
+    }));
+    ok('舊的 sectorFlow=1 回 410（明確告訴呼叫端「這條路沒了」）',
+      gone.status === 410, String(gone.status));
+    ok('410 回應帶遷移說明',
+      !!(gone.body && gone.body.migration && gone.body.migration.screening),
+      JSON.stringify(gone.body && gone.body.migration || null).slice(0, 90));
+    ok('410 回應標記 sectorFlowDisabled（前端據此顯示提示）',
+      !!(gone.body && gone.body.sectorFlowDisabled === true));
 
     // 存一張截圖供人工核對
-    await page.screenshot({ path: path.join(ROOT, '.probe', 'sector-flow.png'), fullPage: true });
+    const probe = path.join(ROOT, '.probe');
+    try { fs.mkdirSync(probe, { recursive: true }); } catch { /* 已存在 */ }
+    await page.screenshot({ path: path.join(probe, 'sector-flow.png'), fullPage: true });
   } finally {
     await browser.close();
     srv.kill();

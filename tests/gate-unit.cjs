@@ -1,0 +1,318 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * Gate 與五因子評分 — 單元測試（全離線、零依賴）
+ *
+ * 為什麼這一支必須存在，而整合測試不足以取代它：
+ *   整合測試問的是「整條線串起來了嗎」，它會刻意用**合格**的資料
+ *   讓流程跑得通。但 Gate 的價值全在**不合格的那一側**：
+ *   差一根 K 線、差一分錢、差 0.1% 振幅 —— 這些邊界只有專門餵
+ *   不合格資料才驗得到。
+ *
+ * 這一支的每個斷言都同時檢查兩件事：
+ *   ① 結論（pass 或 reject）
+ *   ② **歸因**（哪一個 code 觸發）
+ *
+ * 為什麼歸因同等重要：
+ *   Gate 是 fail-closed 的，所以「缺值」與「數值太低」都會被淘汰。
+ *   只斷言「被淘汰」的話，`isFinite(null) === true` 這種 bug 永遠
+ *   抓不到 —— 缺值的股票走進「數值太低」分支，結論碰巧一樣。
+ *   但漏斗統計是拿 code 做分佈的，歸因錯了，門檻該往哪調就無從判斷。
+ *
+ * 每個「應該通過」的斷言旁邊都有一個「只差一項」的對照，
+ * 否則「全部通過」的實作也會讓測試全綠。
+ */
+
+const assert = require('assert');
+const gate = require('../lib/gate');
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+function t(name, fn) {
+  try {
+    fn();
+    pass++;
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    fail++;
+    failures.push({ name, msg: e.message });
+    console.log(`  ✗ ${name}`);
+    console.log(`      ${e.message}`);
+  }
+}
+
+/**
+ * 一檔「剛好通過所有門檻」的股票。
+ *
+ * 每個數值都貼著門檻下限設定，這樣任何一項「只差一點」的變體
+ * 都能用同一個基底 + 單一覆寫表達。若基底設得遠高於門檻，
+ * 測試就得同時改好幾個欄位才測得到邊界，容易改錯而測到別的東西。
+ *
+ *   價格   $100          （門檻 $5）
+ *   avgVol 2,000 萬股    （門檻 100 萬股）
+ *   ADTV   $20 億        （門檻 $5,000 萬）
+ *   ADR    3.0%          （門檻 2.5%）
+ *   bars   500           （門檻 250）
+ *   ATR    2%            （上限 8%）
+ */
+function mkRow(over = {}) {
+  return Object.assign({
+    symbol: 'TEST',
+    price: 100,
+    avgVol: 2e7,
+    adrPct: 3.0,
+    atrPct: 2.0,
+    rvol: 3.0,
+    distMa20Atr: 0.1,
+    ret63: 0.1,
+    bars: 500,
+    gaps60: 0,
+    lastBarOpen: false,
+    stage2: {
+      aboveMa50: true, aboveMa150: true, aboveMa200: true,
+      ma150AboveMa200: true, ma50AboveLong: true, ma200Rising: true,
+      pctFrom52wHigh: 4, pctAbove52wLow: 45,
+    },
+  }, over);
+}
+
+/** 取得 gate 結果的 code 集合（排序後，方便 deepStrictEqual） */
+function codesOf(row, opts) {
+  return gate.gate(row, opts).codes.slice().sort();
+}
+
+console.log('\n=== Gate：基本通過與否 ===\n');
+
+t('A1 合格的股票會通過，且不產生任何淘汰代碼', () => {
+  const r = gate.gate(mkRow());
+  assert.strictEqual(r.pass, true, `應通過，卻被 ${r.codes.join(',')} 擋下`);
+  assert.deepStrictEqual(r.codes, [], '通過時不該留下任何代碼');
+  assert.deepStrictEqual(r.reasons, [], '通過時不該有理由');
+});
+
+console.log('\n=== Gate G1：K 線根數 ===\n');
+
+t('B1 249 根被淘汰（邊界下緣）', () => {
+  assert.deepStrictEqual(codesOf(mkRow({ bars: 249 })), ['bars']);
+});
+
+t('B2 250 根通過（邊界本身算通過）', () => {
+  assert.strictEqual(gate.gate(mkRow({ bars: 250 })).pass, true);
+});
+
+t('B3 缺 K 線根數記為 noBars，不是 bars', () => {
+  /*
+   * 這是 `isFinite(null) === true` 的具體防線。
+   * 若實作寫成 `if (!isFinite(bars)) fail('noBars')`，null 會落到
+   * `bars < 250`（null < 250 也是 true），於是 code 變成 'bars' ——
+   * 結論對、歸因錯，漏斗上「資料源沒回欄位」與「股票歷史太短」
+   * 混成一格，門檻該往哪調就無從判斷。
+   */
+  assert.deepStrictEqual(codesOf(mkRow({ bars: null })), ['noBars']);
+  assert.deepStrictEqual(codesOf(mkRow({ bars: undefined })), ['noBars']);
+});
+
+console.log('\n=== Gate G2/G3：缺值與未完成 K 線 ===\n');
+
+t('C1 缺值 1 根可接受，2 根淘汰', () => {
+  assert.strictEqual(gate.gate(mkRow({ gaps60: 1 })).pass, true);
+  assert.deepStrictEqual(codesOf(mkRow({ gaps60: 2 })), ['gaps']);
+});
+
+t('C2 未收盤的當日 K 線一律淘汰（指標不可重現）', () => {
+  assert.deepStrictEqual(codesOf(mkRow({ lastBarOpen: true })), ['openBar']);
+});
+
+console.log('\n=== Gate G4：價格 ===\n');
+
+t('D1 $4.99 被淘汰，$5.00 通過（邊界精確）', () => {
+  assert.deepStrictEqual(codesOf(mkRow({ price: 4.99 })), ['price']);
+  assert.strictEqual(gate.gate(mkRow({ price: 5 })).pass, true);
+});
+
+t('D2 缺價格記為 noPrice，不是 price', () => {
+  assert.deepStrictEqual(codesOf(mkRow({ price: null })), ['noPrice']);
+});
+
+console.log('\n=== Gate G5/G6：流動性（fail-closed 的核心）===\n');
+
+t('E1 缺均量時只記 noAdtv（不重複記 avgVol / noAdr）', () => {
+  /*
+   * 為什麼要斷言「只有一個代碼」而不是「包含 noAdtv」：
+   *   同一檔股票在 byCode 裡被計三次，會讓淘汰原因分佈的總和
+   *   超過實際淘汰數，於是「哪一關最常擋人」的判讀被稀釋。
+   *   缺值只該記在**最上游**那一關，因為那才是根因。
+   */
+  const codes = codesOf(mkRow({ avgVol: null }));
+  assert.deepStrictEqual(codes, ['noAdtv'],
+    `只該記 noAdtv，實際記了 ${codes.join(',')}`);
+});
+
+t('E2 ADTV 邊界：$50M 通過，$49.99M 淘汰', () => {
+  // avgVol × price = 均額。用價格控制金額，保持股數在門檻之上
+  const at50m = mkRow({ price: 100, avgVol: 500000 });      // $50M，但股數 50 萬 < 100 萬
+  const r = gate.gate(at50m);
+  // 股數不足會另外觸發 avgVol，這裡只確認金額那一關過了
+  assert.ok(!r.codes.includes('adtv'), `$50M 不該觸發 adtv，實際 ${r.codes.join(',')}`);
+
+  const below = mkRow({ price: 100, avgVol: 499000 });      // $49.9M
+  assert.ok(gate.gate(below).codes.includes('adtv'),
+    `$49.9M 應觸發 adtv，實際 ${gate.gate(below).codes.join(',')}`);
+});
+
+t('E3 均量邊界：100 萬股通過，99.9 萬股淘汰', () => {
+  const okRow = mkRow({ price: 100, avgVol: 1e6 });         // ADTV $100M，股數剛好 100 萬
+  assert.strictEqual(gate.gate(okRow).pass, true);
+
+  const low = mkRow({ price: 100, avgVol: 999000 });        // ADTV $99.9M 仍過，股數不足
+  const codes = codesOf(low);
+  assert.deepStrictEqual(codes, ['avgVol'], `應只觸發 avgVol，實際 ${codes.join(',')}`);
+});
+
+console.log('\n=== Gate G7/G8：振幅與波動 ===\n');
+
+t('F1 振幅 2.4% 淘汰，2.6% 通過（邊界 2.5%）', () => {
+  assert.deepStrictEqual(codesOf(mkRow({ adrPct: 2.4 })), ['adr']);
+  assert.strictEqual(gate.gate(mkRow({ adrPct: 2.6 })).pass, true);
+});
+
+t('F2 有量但缺振幅時記 noAdr（真正的根因）', () => {
+  /*
+   * 與 E1 對照：同樣是缺值，但這裡量是有的，
+   * 所以「缺振幅」就是唯一且真正的根因，必須記下來。
+   */
+  assert.deepStrictEqual(codesOf(mkRow({ adrPct: null })), ['noAdr']);
+});
+
+t('F3 ATR 8% 通過，8.1% 淘汰（上限）', () => {
+  assert.strictEqual(gate.gate(mkRow({ atrPct: 8 })).pass, true);
+  assert.deepStrictEqual(codesOf(mkRow({ atrPct: 8.1 })), ['atrPct']);
+});
+
+console.log('\n=== Gate G9：Stage 2 趨勢結構 ===\n');
+
+t('G1 六條均線條件全部必要（逐條失效都會被擋）', () => {
+  /*
+   * 為什麼要逐條測而不是只測一條：
+   *   只測 aboveMa200 的話，實作把其餘五條刪掉測試仍然全綠 ——
+   *   而「價格站上 200 日均線但 50 日在長期均線之下」正是最該
+   *   被擋的型態（下跌中的反彈）。
+   */
+  const keys = ['aboveMa50', 'aboveMa150', 'aboveMa200', 'ma150AboveMa200', 'ma50AboveLong', 'ma200Rising'];
+  for (const k of keys) {
+    const row = mkRow();
+    row.stage2 = Object.assign({}, row.stage2, { [k]: false });
+    const codes = gate.gate(row).codes;
+    assert.ok(codes.includes('stage2'), `${k}=false 未被擋下（codes=${codes.join(',')}）`);
+  }
+});
+
+t('G2 缺 stage2 記為 noStage，不是 stage2', () => {
+  assert.deepStrictEqual(codesOf(mkRow({ stage2: null })), ['noStage']);
+});
+
+console.log('\n=== 五因子評分 ===\n');
+
+t('H1 各項缺值給 0 分（不是中間分）', () => {
+  /*
+   * 缺資料代表無法判斷。給中間分等於假裝「它還不錯」，
+   * 會讓缺資料的股票浮到中段，而那些正是最不該被推薦的。
+   */
+  const s = gate.score(mkRow({ avgVol: null, rvol: null, distMa20Atr: null }), { rsPct: null });
+  const byKey = Object.fromEntries(s.detail.map((d) => [d.key, d]));
+  assert.strictEqual(byKey.liquidity.score, 0, '缺均額的流動性應為 0 分');
+  assert.strictEqual(byKey.volume.score, 0, '缺 RVOL 的量能應為 0 分');
+  assert.strictEqual(byKey.entry.score, 0, '缺均線的進場位置應為 0 分');
+  assert.strictEqual(byKey.rs.score, 0, '缺報酬的 RS 應為 0 分');
+});
+
+t('H2 滿分情境接近 100（權重總和正確）', () => {
+  const s = gate.score(mkRow({ rvol: 3, distMa20Atr: 0, ret63: 0.5 }), { rsPct: 100 });
+  assert.ok(s.score > 95, `滿分情境應接近 100，實際 ${s.score}`);
+  const sum = s.detail.reduce((a, d) => a + d.max, 0);
+  assert.strictEqual(sum, 100, `權重總和應為 100，實際 ${sum}`);
+});
+
+t('H3 RS 百分位線性對應權重（50 分位 → 15 分）', () => {
+  const s = gate.score(mkRow(), { rsPct: 50 });
+  const rs = s.detail.find((d) => d.key === 'rs');
+  assert.strictEqual(rs.score, 15, `50 百分位應得 30 的一半即 15，實際 ${rs.score}`);
+});
+
+t('H4 極端量（RVOL > 5）反而扣分，但不會歸零', () => {
+  /*
+   * 極端量通常伴隨事件（財報、併購、指數調整），事件日的走勢
+   * 在次日極易反向。所以「量很大」不等於「更好」。
+   * 但也不能歸零 —— 那會與「完全沒量」同分，掩蓋了「它有量、只是時機不對」。
+   */
+  const volOf = (rvol) => gate.score(mkRow({ rvol }), { rsPct: 50 })
+    .detail.find((d) => d.key === 'volume').score;
+
+  assert.strictEqual(volOf(3), 20, 'RVOL 3 倍應拿滿分 20');
+  const extreme = volOf(8);
+  assert.ok(extreme < 20, `RVOL 8 倍應低於滿分，實際 ${extreme}`);
+  assert.ok(extreme >= 10, `RVOL 8 倍的衰減應有下限（不低於 50%），實際 ${extreme}`);
+  assert.ok(volOf(8) <= volOf(5), 'RVOL 越大不該越高分');
+});
+
+t('H5 進場位置取絕對值（貼近均線才是好位置，上下皆然）', () => {
+  /*
+   * 為什麼用絕對值：太遠代表追高（風險大），太負代表已跌破（趨勢可能壞了）。
+   * 理想是「貼著均線」。若實作漏了 Math.abs，跌破均線反而會拿到
+   * 比貼近均線更高的分數 —— 那是把「趨勢壞了」當成「好買點」。
+   */
+  const entryOf = (d) => gate.score(mkRow({ distMa20Atr: d }), { rsPct: 50 })
+    .detail.find((x) => x.key === 'entry').score;
+
+  assert.strictEqual(entryOf(0.2), entryOf(-0.2),
+    '同樣距離的上下兩側應得同分（絕對值）');
+  assert.ok(entryOf(0.2) > entryOf(2.5), '貼近均線應高於遠離均線');
+});
+
+console.log('\n=== 選項解析：布林參數 ===\n');
+
+t('I1 布林參數接受真 boolean / 字串 / 數字，三種型別都正確', () => {
+  /*
+   * 這個函式同時服務 HTTP query（值一定是字串）與程式內部呼叫
+   * （值可能是真正的 boolean）。舊寫法 `q.x === '1' || q.x === 'true'`
+   * 對 '1' 正確，但對 `true` 會得到 false —— 也就是程式內部
+   * 想「開啟」的功能被靜默關閉，而 HTTP 路徑完全正常。
+   * 那是最難察覺的一種錯：只有非字串呼叫端受影響。
+   */
+  const screener = require('../lib/screener');
+  const check = (input, expected, label) => {
+    const got = screener.normalizeOptions({ diversifySector: input }).opts.diversifySector;
+    assert.strictEqual(got, expected, `${label}：應為 ${expected}，實際 ${got}`);
+  };
+  check(true, true, '真 boolean true');
+  check(false, false, '真 boolean false');
+  check('1', true, '字串 "1"');
+  check('true', true, '字串 "true"');
+  check('0', false, '字串 "0"');
+  check('false', false, '字串 "false"');
+  check(1, true, '數字 1');
+  check(0, false, '數字 0');
+});
+
+t('I2 無法辨識的布林字串不覆寫預設值（不是默默當成 false）', () => {
+  /*
+   * 為什麼「無法辨識」不能當成 false：
+   *   `diversifySector=maybe` 是使用者或呼叫端的筆誤。
+   *   當成 false 會**關掉一個安全機制**（風險去重），而使用者
+   *   以為自己只是填錯一個無關緊要的參數。
+   *   保留預設值（開啟）才是安全的方向。
+   */
+  const screener = require('../lib/screener');
+  const got = screener.normalizeOptions({ diversifySector: 'maybe' }).opts.diversifySector;
+  assert.strictEqual(got, screener.DEFAULTS.diversifySector,
+    `無法辨識的值應保留預設（${screener.DEFAULTS.diversifySector}），實際 ${got}`);
+});
+
+console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===\n`);
+if (fail) {
+  failures.forEach((f) => console.log(`  ✗ ${f.name}\n      ${f.msg}`));
+  process.exit(1);
+}

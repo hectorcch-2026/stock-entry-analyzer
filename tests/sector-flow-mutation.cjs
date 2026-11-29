@@ -2,17 +2,22 @@
 'use strict';
 
 /**
- * 變異測試：證明 tests/sector-flow-unit.cjs 的斷言真的會失敗
+ * 變異測試：證明選股流程的斷言真的會失敗
  *
  * 為什麼需要這一支（而不是「單元測試綠了就算」）：
- *   版塊流程的核心斷言都是「某種情況下應該降級／排除」。這類斷言有一個
- *   非常隱蔽的假通過方式：如果實作根本**沒有讀那個條件**，而預設行為
- *   剛好等於斷言期望的結果，測試就會永遠綠。
+ *   這條流程的核心斷言都是「某種情況下應該淘汰／應該去重」。這類斷言
+ *   有一個非常隱蔽的假通過方式：如果實作根本**沒有讀那個條件**，而預設
+ *   行為剛好等於斷言期望的結果，測試就會永遠綠。
  *
- *   最真實的例子：rankSectors 曾把 cross 在傳遞中弄丟，於是
- *   classifySectors 的降級規則永遠不觸發。我最初用「leading 應為 FAVORED」
- *   去驗證，全綠——因為降級根本沒機會發生。只有把條件「刻意接上」
- *   與「刻意斷開」兩邊都測，才證明得了它。
+ *   本次重構中最真實的例子：
+ *     `isFinite(null) === true` —— 缺值的股票不會走「缺值」分支，
+ *     而是走「數值太低」分支。結論（淘汰）碰巧一樣，所以任何只斷言
+ *     「被淘汰」的測試都會綠。只有斷言**淘汰代碼**（noAdtv vs adtv）
+ *     才抓得到。
+ *
+ *   另一個：`diversifySector: true` 被字串比對解析成 false。
+ *     HTTP 路徑（'1'）完全正常，只有程式內部呼叫受影響，
+ *     於是「去重有沒有生效」在端到端測試裡看不出來。
  *
  * 每個變異都會：備份 → 改壞 → 跑測試 → 還原 → 檢查結果。
  * 還原一律在 finally 裡做，避免中途崩潰留下壞掉的檔案。
@@ -23,38 +28,48 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const FLOW = path.join(ROOT, 'lib', 'sector-flow.js');
+const GATE = path.join(ROOT, 'lib', 'gate.js');
 const SCREENER = path.join(ROOT, 'lib', 'screener.js');
-const AI = path.join(ROOT, 'lib', 'sector-macro-ai.js');
-const TEST = path.join(ROOT, 'tests', 'sector-flow-unit.cjs');
-const TEST_INTEGRATION = path.join(ROOT, 'tests', 'sector-flow-integration.cjs');
+const FLOW = path.join(ROOT, 'lib', 'sector-flow.js');
+const SCHEDULER = path.join(ROOT, 'lib', 'scheduler.js');
+const TRACKER_JOB = path.join(ROOT, 'lib', 'tracker-job.js');
 
-function runTest() {
+const SUITES = [
+  path.join(ROOT, 'tests', 'gate-unit.cjs'),
+  path.join(ROOT, 'tests', 'sector-flow-unit.cjs'),
+  path.join(ROOT, 'tests', 'sector-flow-integration.cjs'),
   /*
-   * 同時跑單元測試與整合測試。
+   * tracker-job-paths 必須在這裡，不能只在 test:all 裡。
    *
-   * 為什麼不能只跑單元測試：有些變異只有在「整條流程真的跑起來」時才會
-   * 露出破綻。最明顯的是 period 的取法 —— 單元測試直接餵假的 ranked 陣列
-   * 給 classifySectors，根本不會經過 buildRRG，所以「period 是 undefined」
-   * 這種錯誤在單元測試裡完全看不到。
-   *
-   * 兩支都跑，任何一支紅就算捕捉到。
+   * 它驗的是 tracker-job 的路徑覆寫。那種程式的典型錯誤是「把
+   * resolveX() 改回常數」—— 編譯得過、跑起來也不報錯，只是所有
+   * 呼叫端突然共用同一個真實目錄。不加進 SUITES 的話，那類變異
+   * 永遠不會被這支變異測試捕捉到。
    */
-  const run = (file) => {
+  path.join(ROOT, 'tests', 'tracker-job-paths.cjs'),
+];
+
+/**
+ * 跑所有相關測試。
+ *
+ * 為什麼單元與整合都要跑：有些變異只在「整條流程真的串起來」時才露破綻。
+ * 例如「帳本讀 rows 而不是 picks」，單元測試裡根本沒有 tracker，
+ * 跑一萬次都不會紅。
+ */
+function runTest() {
+  const outs = [];
+  let ok = true;
+  for (const file of SUITES) {
     const r = spawnSync(process.execPath, [file], {
       cwd: ROOT,
       encoding: 'utf8',
       timeout: 240000,
       maxBuffer: 20 * 1024 * 1024,
     });
-    return {
-      ok: r.status === 0,
-      out: String(r.stdout || '') + String(r.stderr || ''),
-    };
-  };
-  const unit = run(TEST);
-  const integ = run(TEST_INTEGRATION);
-  return { ok: unit.ok && integ.ok, out: unit.out + '\n' + integ.out };
+    if (r.status !== 0) ok = false;
+    outs.push(String(r.stdout || '') + String(r.stderr || ''));
+  }
+  return { ok, out: outs.join('\n') };
 }
 
 function counts(out) {
@@ -69,252 +84,435 @@ function counts(out) {
 
 const mutations = [];
 
-/** 檔案層級的變異：整段字串替換（必須恰好命中一次，否則視為目標漂移） */
+/** 把 
+
+ 統一成 
+，讓變異目標不受檔案行尾風格影響 */
+const lf = (s) => String(s).replace(/\r\n/g, '\n');
+
+/**
+ * 檔案層級的變異：整段字串替換（必須恰好命中，否則視為目標漂移）
+ *
+ * ── 為什麼要先把行尾正規化 ──────────────────────────────
+ * 專案裡有些檔案是 CRLF（Windows 上編輯過的），有些是 LF。
+ * 變異目標若用 `\n` 寫死，對 CRLF 的檔案永遠匹配不到，
+ * 於是那一條變異會「套用失敗」而不是「未被捕捉」—— 兩者的
+ * 意義差很多：前者是測試工具壞了，後者是斷言無效。
+ * 混淆這兩者會讓人去改斷言（其實沒問題），而放過真正該修的
+ * 工具問題。
+ *
+ * 寫回時保留原始檔案的行尾風格，否則還原後整份檔案會顯示成
+ * 「全部改過」，讓 diff 變得無法閱讀。
+ */
 function fileMutation(label, file, from, to) {
   mutations.push({
     label,
     apply() {
       const orig = fs.readFileSync(file, 'utf8');
-      if (!orig.includes(from)) throw new Error(`找不到替換目標：${from.slice(0, 70)}`);
-      fs.writeFileSync(file, orig.replace(from, to), 'utf8');
+      const crlf = orig.includes('\r\n');
+      // 目標與替換都先正規化成 LF，再在 LF 化的原文上替換
+      const norm = crlf ? lf(orig) : orig;
+      const f = lf(from);
+      const t = lf(to);
+      if (!norm.includes(f)) throw new Error(`找不到替換目標：${f.slice(0, 70)}`);
+      const next = norm.replace(f, t);
+      // 還原成原本的行尾風格
+      const out = crlf ? next.replace(/\n/g, '\r\n') : next;
+      fs.writeFileSync(file, out, 'utf8');
       return () => fs.writeFileSync(file, orig, 'utf8');
     },
   });
 }
 
 /* ============================================================
-   1. 階段一：優勢版塊判定
+   1. Gate 的 fail-closed 與歸因
    ============================================================ */
 
-/* 降級規則失效：山頂領先者不再被降為觀察 */
+/* 流動性缺值改為放行（回到舊版的 fail-open） */
 fileMutation(
-  '移除「領先但接近弱化」的降級規則',
-  FLOW,
-  "      if (next === 'weakening' && conf === 'high') {",
-  "      if (false) {"
+  '缺均額時放行（fail-open 回歸）',
+  GATE,
+  "  if (adtv == null) {",
+  "  if (false) {"
 );
 
-/* 降級條件寫太寬：只要 next=weakening 就降（不看信心） */
+/* 缺值的股票被記成「數值太低」而不是「缺值」 */
 fileMutation(
-  '降級條件忽略信心程度（只要指向弱化就降）',
-  FLOW,
-  "      if (next === 'weakening' && conf === 'high') {",
-  "      if (next === 'weakening') {"
+  '流動性缺值歸因錯誤（noAdtv → adtv）',
+  GATE,
+  "    if (price != null) fail('noAdtv', '無法計算 20 日均額（缺均量）');",
+  "    if (price != null) fail('adtv', '無法計算 20 日均額（缺均量）');"
 );
 
-/* 象限門檻失效：任何象限都算優勢 */
+/* 缺值只記一次：改回「每個缺值關卡都記一筆」 */
 fileMutation(
-  'FAVORED_QUADRANTS 放寬為全部象限',
-  FLOW,
-  "const FAVORED_QUADRANTS = ['leading', 'improving'];",
-  "const FAVORED_QUADRANTS = ['leading', 'improving', 'weakening', 'lagging'];"
+  '缺量時重複記 avgVol（淘汰原因分佈被稀釋）',
+  GATE,
+  "  if (avgVol != null && avgVol < g.minAvgVol) {",
+  "  if ((avgVol == null ? 0 : avgVol) < g.minAvgVol) {"
 );
 
-/* 象限門檻收窄：只剩 leading（改善象限的佈局機會被砍掉） */
+/* G1 用 isFinite(null) 的舊寫法 → 缺值歸因成「根數不足」 */
 fileMutation(
-  'FAVORED_QUADRANTS 收窄為只有 leading',
-  FLOW,
-  "const FAVORED_QUADRANTS = ['leading', 'improving'];",
-  "const FAVORED_QUADRANTS = ['leading'];"
+  'K 線缺值歸因錯誤（noBars → bars）',
+  GATE,
+  "  const bars = num(row.bars);\n  if (bars == null) {\n    fail('noBars', '缺少 K 線根數');",
+  "  const bars = row.bars;\n  if (!isFinite(bars)) {\n    fail('bars', '缺少 K 線根數');"
 );
 
-/* weakening 一律迴避（觀察名單消失） */
+/* 價格門檻失效 */
 fileMutation(
-  'weakening 象限不再有「觀察」這個中間狀態',
-  FLOW,
-  "      if (next === 'lagging') {\n        verdict = VERDICT.AVOID;\n        reason = '弱化且下一步指向落後，趨勢明確轉差';\n      } else {\n        verdict = VERDICT.WATCH;",
-  "      if (true) {\n        verdict = VERDICT.AVOID;\n        reason = '弱化且下一步指向落後，趨勢明確轉差';\n      } else {\n        verdict = VERDICT.WATCH;"
+  '價格下限失效（$3 的股票也放行）',
+  GATE,
+  "  } else if (price < g.minPrice) {",
+  "  } else if (false) {"
 );
 
-/* lagging 轉改善的提前留意被移除 */
+/* 未完成 K 線放行（指標無法重現） */
 fileMutation(
-  'lagging 接近改善時不再給「觀察」',
-  FLOW,
-  "      if (next === 'improving' && conf === 'high') {",
-  "      if (false) {"
+  '未收盤 K 線不再排除',
+  GATE,
+  "  if (g.dropOpenBar && row.lastBarOpen === true) {",
+  "  if (false) {"
+);
+
+/* Stage 2 閘門整體失效 */
+fileMutation(
+  'Stage 2 趨勢結構不再是閘門',
+  GATE,
+  "  if (g.requireStage2) {",
+  "  if (false) {"
+);
+
+/* Stage 2 只剩一條：其餘六條失效 */
+fileMutation(
+  'Stage 2 只檢查 200 日均線（其餘條件失效）',
+  GATE,
+  "      if (!t.aboveMa150) missing.push('價格未站上 150 日均線');\n      if (!t.aboveMa200) missing.push('價格未站上 200 日均線');",
+  "      if (false) missing.push('價格未站上 150 日均線');\n      if (!t.aboveMa200) missing.push('價格未站上 200 日均線');"
 );
 
 /* ============================================================
-   2. topN 控制
+   2. 五因子評分
    ============================================================ */
 
+/* RS 權重歸零（分數只剩技術面） */
 fileMutation(
-  'DEFAULT_TOP_N 被改為 3（每日成本失控）',
-  FLOW,
-  'const DEFAULT_TOP_N = 2;',
-  'const DEFAULT_TOP_N = 3;'
+  'RS 相對強度權重歸零',
+  GATE,
+  "    push('rs', '相對強度', Math.max(0, Math.min(1, rsPct / 100)), WEIGHTS.rs,",
+  "    push('rs', '相對強度', 0, WEIGHTS.rs,"
 );
 
+/* 流動性缺值給中間分（假裝「它還不錯」） */
 fileMutation(
-  'MAX_TOP_N 上限被移除',
-  FLOW,
-  'return Math.max(1, Math.min(MAX_TOP_N, Math.floor(n)));',
-  'return Math.max(1, Math.floor(n));'
+  '流動性缺值給滿分（缺資料假裝很好）',
+  GATE,
+  "    push('liquidity', '流動性', 0, WEIGHTS.liquidity, '無法計算 20 日均額');",
+  "    push('liquidity', '流動性', 1, WEIGHTS.liquidity, '無法計算 20 日均額');"
 );
 
+/* RVOL 極端量不再扣分（事件日被當成最佳標的） */
 fileMutation(
-  'normTopN 不再擋 0 與負數',
-  FLOW,
-  'if (!isFinite(n) || n <= 0) return DEFAULT_TOP_N;',
-  'if (!isFinite(n)) return DEFAULT_TOP_N;'
+  '極端量不再衰減（事件日拿到滿分）',
+  GATE,
+  "  } else if (rvol > 5) {",
+  "  } else if (false) {"
+);
+
+/* 進場位置用帶正負的值而不是絕對值（跌破均線反而高分） */
+fileMutation(
+  '進場位置不取絕對值（跌破均線變高分）',
+  GATE,
+  "    const abs = Math.abs(distMa20Atr);",
+  "    const abs = distMa20Atr;"
 );
 
 /* ============================================================
-   3. 階段二：動態池建立
+   3. 版塊去重
    ============================================================ */
 
-/* 無版塊歸屬被併進「版塊未入選」（管線異常被掩蓋） */
+/* 去重完全失效 */
 fileMutation(
-  '把「無版塊歸屬」併入「版塊未入選」（掩蓋資料異常）',
-  FLOW,
-  '    if (!list || !list.length) {\n      excludedUnknown.push(sym);\n      continue;\n    }',
-  '    if (!list || !list.length) {\n      excludedNotFavored.push({ symbol: sym, sector: "" });\n      continue;\n    }'
+  '版塊去重不再排除同版塊（風險押兩次）',
+  GATE,
+  "    if (usedSectors.has(sec)) {",
+  "    if (false) {"
 );
 
-/* 版塊閘門失效：任何有歸屬的都收 */
+/* 去重過度觸發：任何非第一檔都跳過 */
 fileMutation(
-  '版塊閘門失效（不檢查主場是否在優勢版塊）',
-  FLOW,
-  '    if (!favoredKeys.has(sectorKey)) {\n      excludedNotFavored.push({ symbol: sym, sector: sectorKey });\n      continue;\n    }',
-  '    if (false) {\n      excludedNotFavored.push({ symbol: sym, sector: sectorKey });\n      continue;\n    }'
+  '去重過度觸發（永遠只回 1 檔）',
+  GATE,
+  "    if (usedSectors.has(sec)) {",
+  "    if (picked.length > 0 || usedSectors.has(sec)) {"
 );
 
-/* 主場判定改成取最後一個（權重最低） */
+/* conflict 永遠 false（使用者看不到去重發生過） */
 fileMutation(
-  '主場版塊改取權重最低者（次要歸屬優先）',
-  FLOW,
-  '    const home = list[0];',
-  '    const home = list[list.length - 1];'
+  'conflict 永遠 false（去重生效卻不報告）',
+  GATE,
+  "        conflict = true;\n        skipped.push(",
+  "        skipped.push("
 );
 
-/* 去重失效 */
+/* 名稱清單只算已用版塊，不算被跳過的 */
 fileMutation(
-  '母體去重失效（同一檔可重複入池）',
-  FLOW,
-  '    if (seen.has(sym)) continue;\n    seen.add(sym);',
-  '    seen.add(sym);'
+  '去重說明不再列出被跳過的股票',
+  GATE,
+  "    note = `已按版塊去重：${skipped.map((s) => `${s.symbol}（同屬 ${s.sector}）`).join('、')} 順延，`",
+  "    note = `已按版塊去重：順延，`"
 );
 
-/* 漏斗數字不自洽 */
+/* 沒有版塊的列被丟掉（覆蓋率不足時靜默減少名單） */
 fileMutation(
-  '漏斗 withSector 計算錯誤（未扣掉無歸屬）',
-  FLOW,
-  '      withSector: universe.length - excludedUnknown.length,',
-  '      withSector: universe.length,'
+  '無版塊的列被丟棄而不是保留',
+  GATE,
+  "    if (!sec) {\n      if (picked.length < n) picked.push(row);\n      continue;\n    }",
+  "    if (!sec) {\n      continue;\n    }"
 );
 
 /* ============================================================
-   4. cross 傳遞鏈（本次修掉的實際 bug）
+   4. rows / picks 兩份名單的契約
    ============================================================ */
 
-/* 回復成「挑欄位重建物件」→ cross 消失 */
+/* rows 被誤設為去重後的 picks（使用者在畫面只看得到 topN 檔） */
 fileMutation(
-  'rankSectors 不再傳遞 cross（降級規則變成死碼）',
-  AI,
-  '      cross: p.cross || null,',
-  '      cross: null,'
+  'rows 被誤設為 picks（排行榜被截成 topN）',
+  SCREENER,
+  "    rows: limited,",
+  "    rows: div.picked,"
 );
 
+/* picks 未經去重（等於 rows 的前 topN 檔） */
 fileMutation(
-  'rankSectors 不再傳遞 trail（資金流向退化为中性）',
-  AI,
-  '      trail: Array.isArray(p.trail) ? p.trail : null,',
-  '      trail: null,'
+  'picks 未去重（直接取前 topN）',
+  SCREENER,
+  "    picks: div.picked,",
+  "    picks: limited.slice(0, topN),"
+);
+
+/* 統計數字與實際名單脫節 */
+fileMutation(
+  'stats.returned 回報去重後長度（與 rows 不符）',
+  SCREENER,
+  "      returned: limited.length,",
+  "      returned: div.picked.length,"
 );
 
 /* ============================================================
-   4b. 平滑週期（本次修掉的 undefined bug）
+   5. 漏斗與版塊標籤
    ============================================================ */
 
+/* 漏斗不再統計淘汰原因 */
 fileMutation(
-  'period 退回讀取不存在的 rrg.DEFAULT_PERIOD（整條流程會 INSUFFICIENT_DATA）',
-  FLOW,
-  '  const period = rrg.normPeriod(opts.period, timeframe).value;',
-  '  const period = Number(opts.period) || rrg.DEFAULT_PERIOD;'
+  '漏斗 byCode 永遠空（無法看出卡在哪一關）',
+  SCREENER,
+  "      for (const c of (e.codes || [])) byCode[c] = (byCode[c] || 0) + 1;",
+  "      void e;"
 );
 
+/* 漏斗把「通過 Gate」與「總分及格」混成一個數字 */
 fileMutation(
-  'period 寫死為 14（月線應為 8）',
-  FLOW,
-  '  const period = rrg.normPeriod(opts.period, timeframe).value;',
-  '  const period = 14;'
+  'passedGate 誤用 survived（資格與評分混為一談）',
+  SCREENER,
+  "      passedGate: rows.length,",
+  "      passedGate: sorted.length,"
+);
+
+/* 存活率改用通過評分的檔數（校準方向被誤導） */
+fileMutation(
+  '存活率用 survived 當分子（校準方向被誤導）',
+  SCREENER,
+  "      survivalRate: total ? +((rows.length / total) * 100).toFixed(1) : null,",
+  "      survivalRate: total ? +((sorted.length / total) * 100).toFixed(1) : null,"
+);
+
+/* 版塊標籤注入失效（去重靜默失效） */
+fileMutation(
+  '版塊標籤注入失效（去重無從發生）',
+  SCREENER,
+  "      r.sectorSource = 'pool';",
+  "      r.sectorSource = 'pool'; r.sector = null;"
+);
+
+/* sectorUntagged 不再計數（覆蓋率破洞被掩蓋） */
+fileMutation(
+  'sectorUntagged 永遠 0（覆蓋率破洞被掩蓋）',
+  SCREENER,
+  "      sectorUntagged += 1;",
+  "      void 0;"
 );
 
 /* ============================================================
-   5. 階段三：排序與注入
+   6. 布林參數解析（本次修掉的實際 bug）
    ============================================================ */
 
-/* 第 1 鍵失效：版塊名次不參與排序 */
+/* 回到字串比對（程式內部傳 true 會變成 false） */
 fileMutation(
-  '四鍵排序的第 1 鍵（版塊名次）失效',
+  '布林參數回到字串比對（內部呼叫 true 被當成 false）',
   SCREENER,
-  '      const r = rankOf(a) - rankOf(b);\n      if (r !== 0) return r;',
-  '      const r = 0;\n      if (r !== 0) return r;'
+  "    if (typeof v === 'boolean') return v;",
+  "    if (typeof v === 'boolean') return v === 'true';"
 );
 
-/* 第 3 鍵方向寫反（ASC 變 DESC） */
+/* 無法辨識的字串被當成 false 而不是「不覆寫」 */
 fileMutation(
-  '第 3 鍵距買區方向寫反（越遠越優先）',
+  '無法辨識的布林字串被當成 false',
   SCREENER,
-  '      const d = ascOf(a.distAtr) - ascOf(b.distAtr);',
-  '      const d = ascOf(b.distAtr) - ascOf(a.distAtr);'
+  "    return null; // 無法辨識 → 不覆寫預設值",
+  "    return false;"
 );
 
-/* 空值不沉底：回到 isFinite(null)===true 的錯誤 */
+/* ============================================================
+   7. scheduler 漏斗日誌
+   ============================================================ */
+
+/* 漏斗不寫進 payload（隔天無從診斷） */
 fileMutation(
-  '空值檢查退回 isFinite（null 被當成 0，排到最前）',
-  SCREENER,
-  '    const numOrNull = (v) => (v == null || v === \'\' ? null : (Number.isFinite(+v) ? +v : null));',
-  '    const numOrNull = (v) => (isFinite(v) ? +v : null);'
+  'buildFunnelLog 回 null（漏斗日誌消失）',
+  SCHEDULER,
+  "  const f = stats && stats.funnel;\n  if (!f) return null;",
+  "  const f = stats && stats.funnel;\n  if (f) return null;"
 );
 
-/* 沒有 sectorMeta 時靜默假裝成功 */
+/* 日誌行漏掉淘汰原因（無法 grep） */
 fileMutation(
-  '缺 sectorMeta 時不退回、靜默假裝版塊排序生效',
-  SCREENER,
-  "  if (sectorMode && !(deps.sectorMeta && deps.sectorMeta.size)) {\n    effectiveSortBy = 'score';",
-  "  if (false) {\n    effectiveSortBy = 'score';"
+  '日誌行漏掉淘汰原因（無法 grep 統計）',
+  SCHEDULER,
+  "    + `${top ? `｜主因 ${top}` : ''}`",
+  "    + ''"
 );
 
-/* 集中度不再計算 */
+/* 失敗時回空字串（排程沒觸發與跑過失敗無法分辨） */
 fileMutation(
-  '版塊模式不再輸出集中度',
-  SCREENER,
-  "concentration: effectiveSortBy === 'sector' ? concentration(sorted) : null,",
-  'concentration: null,'
+  '篩選失敗時日誌無內容（無法分辨未觸發 vs 失敗）',
+  SCHEDULER,
+  "    return `[scheduler] ${key} 漏斗：無資料（${payload.ok ? 'screen 未回傳 stats' : 'screen 失敗'}）`",
+  "    return '';"
 );
 
-/* 集中度的「換排序變動數」永遠 0 */
+/* ============================================================
+   8. 帳本讀 picks（去重必須在帳本生效）
+   ============================================================ */
+
+/* 帳本改回只讀 rows（去重只在畫面生效） */
 fileMutation(
-  '集中度的 scoreSortChanged 永遠回 0',
-  SCREENER,
-  '  for (const s of a) if (!b.has(s)) changed += 1;',
-  '  /* 變異：不計算 */'
+  '帳本只讀 rows（去重不在帳本生效）',
+  TRACKER_JOB,
+  "        const candidates = (picks && picks.length) ? picks : rows;",
+  "        const candidates = rows;"
 );
 
-/* attachSector 少注入 sectorRank（前端「版塊名次」欄會空） */
+/* 移除 rows 的 fallback（歷史檔案全部變成空清單） */
 fileMutation(
-  'attachSector 不再注入 sectorRank',
-  SCREENER,
-  '    row.sectorRank = isFinite(m.rank) ? m.rank : null;',
-  '    row.sectorRank = null;'
+  '移除 rows fallback（歷史檔案無法回溯）',
+  TRACKER_JOB,
+  "        const candidates = (picks && picks.length) ? picks : rows;",
+  "        const candidates = (picks && picks.length) ? picks : null;"
 );
 
-/* attachSector 對未知代碼寫入假值 */
+/* picks 為空陣列時不退回 rows（該日從帳本消失） */
 fileMutation(
-  'attachSector 對查不到的代碼寫入假版塊',
-  SCREENER,
-  '    const m = meta.get(String(row.symbol || \'\').toUpperCase());\n    if (!m) continue;',
-  '    const m = meta.get(String(row.symbol || \'\').toUpperCase()) || { key: "UNKNOWN", rank: 99 };'
+  '空 picks 不退回 rows（該日從帳本消失）',
+  TRACKER_JOB,
+  "        const candidates = (picks && picks.length) ? picks : rows;",
+  "        const candidates = picks || rows;"
 );
 
-console.log('\n=== 變異測試：版塊輪動選股流程 ===\n');
+/* 處理過的日期不記錄 —— 兩個呼叫點都要失效才測得出來。
+   只關掉其中一個，另一條路徑仍會寫入 processedPickDates，
+   pendingDates() 看起來正常，於是「漏記」被掩蓋。 */
+/*
+ * ── 為什麼這裡只留一個變異 ────────────────────────────────
+ *
+ * markProcessed 有兩個呼叫點：① 空清單路徑、② addPicks 之後。
+ * 我原本兩個都做變異，但 ① 單獨失效時**沒有任何可觀察的行為改變**：
+ *
+ *   空清單路徑不寫 processedPickDates → 下輪 pendingDates() 仍會列出
+ *   該日期 → 再次讀到同一份空清單 → 走空清單分支 → inserted 0。
+ *   結果與「標記已處理」完全相同（都是 0 筆）。唯一的差別是每輪
+ *   多讀一次 JSON 檔，而那不是任何斷言該管的行為。
+ *
+ * 也就是說 ① 的 markProcessed 是一項**成本優化**（省掉重複讀檔），
+ * 而不是正確性保證。變異測試的價值在於證明「斷言抓得到真正的錯」；
+ * 對一個不改變結果的分支窮追不捨，只會讓這一支愈來愈慢，
+ * 而不會提高任何信心。
+ *
+ * ② 才是正確性所在：沒有它，非空的清單會每輪重複 addPicks，
+ * 而 addPicks 的同日去重只看 id —— 記錄被 update() 結案之後
+ * 就擋不住了。那個變異已被捕捉。
+ */fileMutation(
+  '不記錄 processedPickDates（addPicks 路徑）',
+  TRACKER_JOB,
+  "        tracker.markProcessed(key);\n        added.push(...out.inserted);",
+  "        added.push(...out.inserted);"
+);
+
+/* ============================================================
+   9. tracker-job 的路徑覆寫（測試隔離的前提）
+   ============================================================ */
+
+/*
+ * 這兩個變異重現的是「修復前的樣子」：把 resolveX() 換回寫死的常數。
+ *
+ * 為什麼值得兩條變異而不是一條：
+ *   兩者造成的症狀完全不同。picksDir 失守會讓帳本被歷史資料回填
+ *   （畫面多出十幾列）；stateFile 失守則是節流狀態共用（測試結果
+ *   取決於上一次跑的時間）。它們是兩個獨立的破口，修好一個不代表
+ *   另一個也在。
+ *
+ * 而且要分別捕捉才看得出「其中一個被改回去」——合併成一條的話，
+ * 只有兩者同時壞掉才會紅。
+ */
+fileMutation(
+  'picksDir 改回寫死常數（測試會被真實歷史回填）',
+  TRACKER_JOB,
+  '  const picksDir = opts.picksDir || resolvePicksDir();',
+  '  const picksDir = opts.picksDir || PICKS_DIR;'
+);
+
+fileMutation(
+  'stateFile 改回寫死常數（節流狀態跨測試共用）',
+  TRACKER_JOB,
+  '  const stateFile = opts.stateFile === undefined ? resolveStateFile() : opts.stateFile;',
+  '  const stateFile = opts.stateFile === undefined ? STATE_FILE : opts.stateFile;'
+);
+
+/* ============================================================
+   10. 決策路徑的斷路器
+   ============================================================ */
+/* 開關被改成 true（會走進已移除的實作） */
+fileMutation(
+  '決策路徑開關被打開（走進已移除的實作）',
+  FLOW,
+  'const DECISION_PATH_ENABLED = false;',
+  'const DECISION_PATH_ENABLED = true;'
+);
+
+/* 斷路器改回「回空清單假裝成功」 */
+fileMutation(
+  '斷路器回 ok:true 空清單（使用者以為今天沒標的）',
+  FLOW,
+  "    ok: false,\n    disabled: true,\n    stage: 'disabled',",
+  "    ok: true,\n    disabled: true,\n    stage: 'disabled',"
+);
+
+/* 移除遷移說明（舊呼叫端無從修改） */
+fileMutation(
+  '移除遷移對照（舊呼叫端無從修改）',
+  FLOW,
+  '    migration: {',
+  '    migration: null, _unused: {'
+);
+
+console.log('\n=== 變異測試：選股流程（Gate + 五因子 + 去重）===\n');
 
 const baseline = runTest();
 const baseCounts = counts(baseline.out);
 if (!baseline.ok) {
   console.log('✗ 基準測試未通過，無法進行變異測試');
-  console.log(baseline.out.split('\n').slice(-20).join('\n'));
+  console.log(baseline.out.split('\n').slice(-25).join('\n'));
   process.exit(1);
 }
 console.log(`基準：${baseCounts.pass} 通過 / ${baseCounts.fail} 失敗\n`);

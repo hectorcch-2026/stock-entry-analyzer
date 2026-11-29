@@ -17,6 +17,10 @@
 const assert = require('assert');
 const sectorFlow = require('../lib/sector-flow');
 const smAi = require('../lib/sector-macro-ai');
+// G 段測的是「screener 這一側的移除面」——sector 排序、attachSector、concentration
+// 都不該再存在。這裡刻意 require 整個 screener 而非只挑函式，
+// 因為「匯出清單裡沒有它」本身就是被斷言的行為。
+const screener = require('../lib/screener');
 
 let pass = 0;
 let fail = 0;
@@ -417,155 +421,28 @@ t('E3 rankSectors 保留 analysis 與 trail（資金流向需要）', () => {
 });
 
 /* ============================================================
-   F. 排序（階段三的四鍵排序，經 screener 匯出）
-   ============================================================ */
-
-const screener = require('../lib/screener');
-
-function row(symbol, sectorRank, score, distAtr, rrRatio) {
-  return { symbol, sectorRank, score, distAtr, rrRatio };
-}
-
-t('F1 第 1 鍵：版塊名次 ASC', () => {
-  const rows = [row('A', 3, 99, 0, 9), row('B', 1, 60, 2, 1), row('C', 2, 80, 1, 2)];
-  const out = screener.sortRows(rows, 'sector', 'desc');
-  assert.deepStrictEqual(out.map((r) => r.symbol), ['B', 'C', 'A']);
-});
-
-t('F2 第 2 鍵：同版塊內評分 DESC', () => {
-  const rows = [row('A', 1, 70, 0, 1), row('B', 1, 90, 0, 1), row('C', 1, 80, 0, 1)];
-  const out = screener.sortRows(rows, 'sector', 'desc');
-  assert.deepStrictEqual(out.map((r) => r.symbol), ['B', 'C', 'A']);
-});
-
-t('F3 第 3 鍵：距買區 ASC（負值＝已進買區，優先於 0）', () => {
-  const rows = [row('A', 1, 80, 1.5, 1), row('B', 1, 80, -0.4, 1), row('C', 1, 80, 0.5, 1)];
-  const out = screener.sortRows(rows, 'sector', 'desc');
-  assert.deepStrictEqual(out.map((r) => r.symbol), ['B', 'C', 'A']);
-});
-
-t('F4 第 4 鍵：盈虧比 DESC', () => {
-  const rows = [row('A', 1, 80, 0.5, 1.0), row('B', 1, 80, 0.5, 3.2), row('C', 1, 80, 0.5, 2.0)];
-  const out = screener.sortRows(rows, 'sector', 'desc');
-  assert.deepStrictEqual(out.map((r) => r.symbol), ['B', 'C', 'A']);
-});
-
-t('F5 缺值沉底，且不會被誤當成 0（0 是最理想值）', () => {
-  // 這是四鍵排序最容易寫錯的地方：null 若被當 0，會排到最前面，
-  // 讓「算不出距買區」的標的排在「正好在買區上緣」的標的前面。
-  const rows = [
-    row('NULLDIST', 1, 80, null, 2),
-    row('ZERO', 1, 80, 0, 2),
-    row('NULLSCORE', 1, null, 0, 2),
-  ];
-  const out = screener.sortRows(rows, 'sector', 'desc');
-  assert.strictEqual(out[0].symbol, 'ZERO', '缺值者不可排在有值者之前');
-  assert.ok(out.slice(1).some((r) => r.symbol === 'NULLDIST'));
-});
-
-t('F6 完全同分時以代碼定序（輸出穩定，可重現）', () => {
-  const rows = [row('ZZZ', 1, 80, 0, 2), row('AAA', 1, 80, 0, 2)];
-  const a = screener.sortRows(rows, 'sector', 'desc').map((r) => r.symbol);
-  const b = screener.sortRows(rows.slice().reverse(), 'sector', 'desc').map((r) => r.symbol);
-  assert.deepStrictEqual(a, b, '輸入順序不應影響輸出');
-  assert.deepStrictEqual(a, ['AAA', 'ZZZ']);
-});
-
-t('F7 sortBy=sector 是合法參數，且有中文標籤', () => {
-  assert.ok(screener.SORTABLE.has('sector'));
-  assert.strictEqual(screener.normalizeOptions({ sortBy: 'sector' }).ok, true);
-  assert.ok(screener.SORTABLE_LABEL.sector);
-});
-
 /* ============================================================
-   G. attachSector / concentration
-   ============================================================ */
+   F. 決策路徑停用（P0-6）
+   ============================================================
 
-t('G1 attachSector 注入版塊欄位', () => {
-  const meta = new Map([['AAPL', { key: 'XLK', label: '資訊科技', rank: 1, strengthScore: 92.4, quadrant: 'leading' }]]);
-  const rows = screener.attachSector([{ symbol: 'AAPL' }], meta);
-  assert.strictEqual(rows[0].sector, 'XLK');
-  assert.strictEqual(rows[0].sectorLabel, '資訊科技');
-  assert.strictEqual(rows[0].sectorRank, 1);
-  assert.strictEqual(rows[0].sectorStrength, 92.4);
-});
+   舊版 F/G/H 三節測的是「四鍵版塊排序、attachSector、concentration、
+   screen() 的版塊模式整合」。這四樣東西已全部移除，所以那些斷言
+   不是在測「程式對不對」，而是在測「程式還存不存在」——留著它們
+   只會得到一堆 is not a function。
 
-t('G2 attachSector 對查不到的代碼不寫入假值', () => {
-  const meta = new Map([['AAPL', { key: 'XLK', rank: 1 }]]);
-  const rows = screener.attachSector([{ symbol: 'GHOST' }], meta);
-  assert.strictEqual(rows[0].sector, undefined, '不該寫入 null 以外的猜測值');
-  assert.strictEqual(rows[0].sectorRank, undefined);
-});
+   但「移除」本身需要被釘住。理由：
+     移除一個決策路徑最危險的失敗模式是「有人把它接回去，而且沒有人發現」。
+     因為它不會報錯——它會安靜地產出一份看起來正常的清單，
+     只是有 408 檔股票從此不再被檢查。
 
-t('G3 attachSector 無 meta 時原樣回傳（不崩）', () => {
-  const rows = [{ symbol: 'AAPL' }];
-  assert.strictEqual(screener.attachSector(rows, null), rows);
-  assert.strictEqual(screener.attachSector(rows, undefined), rows);
-});
+   所以這一節測四件事：
+     ① 斷路器真的會斷（回傳結構化失敗，而不是空清單）
+     ② 斷路器不花任何上游請求（停用的意思是不做事，不是做完再丟）
+     ③ 純函式仍可用（規則知識沒有被一起刪掉）
+     ④ 已移除的排序鍵有墊場處理（舊呼叫端不會收到 400）
+*/
 
-t('G4 concentration 算出集中度與換排序的變動檔數', () => {
-  /*
-   * 刻意讓「版塊優先」與「評分優先」的前十名不同：
-   *   版塊優先前十 = 7 檔 XLK + 3 檔 XLI（名次 1、2）
-   *   評分優先前十 = 3 檔 XLF（99/98/97）+ 3 檔 XLI + 4 檔 XLK
-   * 兩者交集是 3 檔 XLI + 4 檔 XLK，所以版塊優先的前十有 3 檔被換掉。
-   *
-   * 若只用 10 列測，兩種排序的前十名必然相同（都是全部），
-   * 變動恆為 0 —— 那個斷言會假通過，證明不了任何事。
-   */
-  const rows = [];
-  for (let i = 0; i < 7; i++) rows.push({ symbol: `T${i}`, sector: 'XLK', sectorRank: 1, score: 60 + i, distAtr: 0, rrRatio: 1 });
-  for (let i = 0; i < 3; i++) rows.push({ symbol: `I${i}`, sector: 'XLI', sectorRank: 2, score: 95 - i, distAtr: 0, rrRatio: 1 });
-  for (let i = 0; i < 3; i++) rows.push({ symbol: `F${i}`, sector: 'XLF', sectorRank: 3, score: 99 - i, distAtr: 0, rrRatio: 1 });
-
-  const c = screener.concentration(rows);
-  assert.strictEqual(c.topN, 10);
-  assert.strictEqual(c.topSector.key, 'XLK');
-  assert.strictEqual(c.topSector.count, 7, '版塊優先的前十有 7 檔來自 XLK');
-  assert.strictEqual(c.scoreSortChanged, 3, '改按評分排序會換掉 3 檔');
-  assert.ok(/XLK/.test(c.note) && /變動/.test(c.note), 'note 必須可直接顯示給使用者');
-  assert.ok(/7 檔/.test(c.note) && /3 檔/.test(c.note), 'note 要帶真實數字，不能是模板字串');
-});
-
-t('G5 concentration 空輸入回 null', () => {
-  assert.strictEqual(screener.concentration([]), null);
-  assert.strictEqual(screener.concentration(null), null);
-});
-
-t('G6 concentration 均勻分佈時仍給出正確的最高集中版塊', () => {
-  const rows = [];
-  for (let i = 0; i < 5; i++) rows.push({ symbol: `A${i}`, sector: 'XLK', sectorRank: 1, score: 70, distAtr: 0, rrRatio: 1 });
-  for (let i = 0; i < 5; i++) rows.push({ symbol: `B${i}`, sector: 'XLI', sectorRank: 2, score: 70, distAtr: 0, rrRatio: 1 });
-  const c = screener.concentration(rows);
-  assert.strictEqual(c.topSector.count, 5);
-  assert.strictEqual(c.distribution.length, 2);
-});
-
-/* ============================================================
-   H. screen() 的版塊模式整合
-   ============================================================ */
-
-/** 造一個假的 analyzer，回傳固定的分析結果。 */
-function fakeAnalyzer(scoreMap) {
-  const calls = [];
-  return {
-    calls,
-    async analyze(sym) {
-      calls.push(sym);
-      const score = scoreMap[sym] != null ? scoreMap[sym] : 60;
-      return {
-        meta: { symbol: sym, name: sym, market: 'us', price: 100 },
-        score,
-        verdict: 'watch-buy',
-        snapshot: { price: 100, atr: 2, atrPct: 2, changePct: 1, volume: { vol20: 1e6 } },
-        buyZone: { lower: 96, upper: 98, stopLoss: 92, target: 110 },
-        backtest: { samples: 100, horizons: { 20: { winRate: 0.6 } } },
-        rationale: [],
-      };
-    },
-  };
-}
-
+/** async 版測試。舊版把 async 函式塞進同步的 t()，Promise 被丟棄 → 假綠。 */
 async function ta(name, fn) {
   try {
     await fn();
@@ -579,68 +456,148 @@ async function ta(name, fn) {
   }
 }
 
-(async () => {
-  await ta('H1 sortBy=sector 但無 sectorMeta → 明確退回評分排序並說明', async () => {
-    // 「看起來有用版塊、其實沒有」是最難察覺的失敗模式，必須留下痕跡。
-    const analyzer = fakeAnalyzer({ AAPL: 80, MSFT: 70 });
-    const out = await screener.screen(
-      { analyzer, symbols: ['AAPL', 'MSFT'] },
-      { sortBy: 'sector', market: 'all' },
-      { concurrency: 2, budgetMs: 5000 }
-    );
-    assert.strictEqual(out.ok, true);
-    assert.strictEqual(out.opts.sortBy, 'score', '必須退回 score，不能留在 sector');
-    assert.ok(out.stats.notes.some((n) => /退回/.test(n)), '必須在 notes 說明已退回');
+async function runRemovalTests() {
+  console.log('\n=== 決策路徑停用 ===\n');
+
+  await ta('F1 開關是 false（不是環境變數可覆寫的）', async () => {
+    assert.strictEqual(sectorFlow.DECISION_PATH_ENABLED, false);
+    /*
+     * 這裡刻意只斷言 false，不去讀 process.env。
+     *
+     * 為什麼：若哪天有人加了 `|| process.env.ENABLE_SECTOR_FLOW === '1'`，
+     * 那條斷言會在某台設了環境變數的機器上靜默通過、在 CI 上紅。
+     * 「看環境決定對錯」的測試沒有價值。開關是 const，改它必然要改
+     * 這一行，而改這一行就會看到這段說明。
+     */
   });
 
-  await ta('H2 有 sectorMeta 時，四鍵排序生效且欄位注入', async () => {
-    const analyzer = fakeAnalyzer({ AAPL: 90, CAT: 70 });
-    const meta = new Map([
-      ['AAPL', { key: 'XLK', label: '資訊科技', rank: 2, strengthScore: 80, quadrant: 'leading' }],
-      ['CAT', { key: 'XLI', label: '工業', rank: 1, strengthScore: 78, quadrant: 'leading' }],
-    ]);
-    const out = await screener.screen(
-      { analyzer, symbols: ['AAPL', 'CAT'], sectorMeta: meta },
-      { sortBy: 'sector', market: 'all' },
-      { concurrency: 2, budgetMs: 5000 }
-    );
-    assert.strictEqual(out.ok, true);
-    assert.deepStrictEqual(out.rows.map((r) => r.symbol), ['CAT', 'AAPL'],
-      '版塊名次 1 的 CAT 應排在評分較高的 AAPL 之前');
-    assert.strictEqual(out.rows[0].sector, 'XLI');
-    assert.strictEqual(out.rows[0].sectorRank, 1);
-    assert.strictEqual(out.stats.sortLabel, '版塊優先');
+  await ta('F2 buildSectorFlow 回傳結構化失敗，不是空清單', async () => {
+    const r = await sectorFlow.buildSectorFlow({}, {});
+    assert.strictEqual(r.ok, false, '停用的路徑不可以回 ok:true');
+    assert.strictEqual(r.code, sectorFlow.DISABLED_CODE);
+    assert.strictEqual(r.disabled, true);
+    assert.ok(r.message, '必須有可讀訊息');
+    assert.ok(r.hint, '必須告訴使用者該改用什麼');
+    assert.ok(r.migration && r.migration.screening, '必須附替代端點');
+    /*
+     * 關鍵：不可以回空陣列假裝成功。
+     * { ok: true, rows: [] } 會被前端畫成「今天沒有符合條件的股票」——
+     * 那是市場訊息，而這裡是程式狀態。兩者混淆是最糟的失敗模式。
+     */
+    assert.ok(!('rows' in r), '失敗結果不該帶 rows（會被誤當成「今天沒股票」）');
+    assert.ok(!('picks' in r), '失敗結果不該帶 picks');
   });
 
-  await ta('H3 版塊模式會產出集中度 stats', async () => {
-    const analyzer = fakeAnalyzer({ AAPL: 90, MSFT: 85, CAT: 70 });
-    const meta = new Map([
-      ['AAPL', { key: 'XLK', rank: 1 }],
-      ['MSFT', { key: 'XLK', rank: 1 }],
-      ['CAT', { key: 'XLI', rank: 2 }],
-    ]);
-    const out = await screener.screen(
-      { analyzer, symbols: ['AAPL', 'MSFT', 'CAT'], sectorMeta: meta },
-      { sortBy: 'sector', market: 'all' },
-      { concurrency: 2, budgetMs: 5000 }
-    );
-    assert.ok(out.stats.concentration, '版塊模式必須附集中度');
-    assert.strictEqual(out.stats.concentration.topSector.key, 'XLK');
+  await ta('F3 斷路器不碰上游（停用是不做事，不是做完再丟）', async () => {
+    /*
+     * 用「會爆炸的 deps」來證明。
+     *
+     * 若 buildSectorFlow 內部還有任何一行去呼叫 deps.datasource，
+     * 這裡就會拋錯。這比「量測耗時」可靠得多：耗時受快取、GC、
+     * 機器負載影響，而一個 throw 不會說謊。
+     */
+    const boom = new Proxy({}, {
+      get(_, prop) {
+        throw new Error(`停用的路徑不該存取 deps.${String(prop)}`);
+      },
+    });
+    const r = await sectorFlow.buildSectorFlow(boom, { topN: 2, timeframe: 'weekly' });
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.code, sectorFlow.DISABLED_CODE);
   });
 
-  await ta('H4 非版塊模式不算集中度（不產生恆為 0 的噪音）', async () => {
-    const analyzer = fakeAnalyzer({ AAPL: 90 });
-    const out = await screener.screen(
-      { analyzer, symbols: ['AAPL'] },
-      { market: 'all' },
-      { concurrency: 2, budgetMs: 5000 }
-    );
-    assert.strictEqual(out.stats.concentration, null);
+  await ta('F4 停用後仍保留純函式的判定知識（不是把規則一起刪掉）', async () => {
+    /*
+     * classifySectors / pickFavored / buildDynamicPool 不依賴任何外部模組，
+     * 只做陣列運算。留著它們的理由：若未來真的取得可靠的版塊資金流資料，
+     * 這些判定規則可以直接重用，不必重新推導「山頂領先者該降級」。
+     *
+     * 這條確保「移除決策路徑」不等於「清空整個模組」——兩者差很多：
+     * 前者是拿掉入口，後者是燒掉圖紙。
+     */
+    const ranked = [sec('XLK', { quadrant: 'leading', rank: 1 })];
+    const cls = sectorFlow.classifySectors(ranked);
+    assert.strictEqual(cls.length, 1);
+    assert.strictEqual(cls[0].verdict, sectorFlow.VERDICT.FAVORED);
+
+    const picked = sectorFlow.pickFavored(cls, 2);
+    assert.strictEqual(picked.favored.length, 1);
+    assert.strictEqual(picked.topN, 2);
   });
 
+  await ta('F5 normTopN 仍可用（純函式，供未來重用）', async () => {
+    assert.strictEqual(sectorFlow.normTopN(undefined), 2);
+    assert.strictEqual(sectorFlow.normTopN(99), sectorFlow.MAX_TOP_N);
+    assert.strictEqual(sectorFlow.normTopN(-1), 2);
+    assert.strictEqual(sectorFlow.normTopN(2.7), 2);
+  });
+
+  /* ============================================================
+     G. screener 的移除面：排序鍵退場與欄位語意
+     ============================================================ */
+
+  console.log('\n=== screener 移除面 ===\n');
+
+  await ta('G1 sortBy=sector 不再合法，但不會害舊呼叫端拿到 400', async () => {
+    /*
+     * 這兩件事必須同時成立：
+     *   ① SORTABLE 不含 sector  → 新程式碼不會再產生這個值
+     *   ② DEPRECATED_SORTS 接住 → 舊的請求不會 400
+     *
+     * 只做①：舊書籤 / 舊 service worker / 外部 cron 全部壞掉。
+     * 只做②：新程式碼仍可能寫出 sortBy='sector' 而沒有人警告。
+     */
+    assert.strictEqual(screener.SORTABLE.has('sector'), false, '不該還是合法排序鍵');
+    assert.ok(screener.DEPRECATED_SORTS.sector, '必須有墊場處理');
+
+    const old = screener.normalizeOptions({ sortBy: 'sector' });
+    assert.strictEqual(old.ok, true, '舊參數不該讓請求失敗');
+    assert.strictEqual(old.opts.sortBy, 'aiScore');
+    assert.strictEqual(old.opts.deprecatedSort.requested, 'sector');
+    assert.ok(/版塊/.test(old.opts.deprecatedSort.reason),
+      '說明必須提到版塊，否則使用者看不懂為什麼被換掉');
+  });
+
+  await ta('G2 真正非法的排序鍵仍然擋下（墊場表不是萬用後門）', async () => {
+    const bad = screener.normalizeOptions({ sortBy: 'sectorRank' });
+    assert.strictEqual(bad.ok, false, 'sectorRank 不在墊場表裡，必須擋');
+    assert.strictEqual(bad.code, 'BAD_PARAMS');
+  });
+
+  await ta('G3 attachSector 與 concentration 已從匯出移除', async () => {
+    /*
+     * 斷言「已移除」而不是「不存在」——兩者不同。
+     * typeof x === 'undefined' 對「從未存在」與「刻意刪除」都成立。
+     * 這裡寫明測試意圖是「我們刻意刪了它」：未來若有人加回來，
+     * 這條會紅，強迫他說明為什麼。
+     */
+    assert.strictEqual(typeof screener.attachSector, 'undefined',
+      'attachSector 的資料來源（sector-flow 動態池）已停用，不該復活');
+    assert.strictEqual(typeof screener.concentration, 'undefined',
+      'concentration 只在版塊優先排序下有意義，排序移除後它恆為 0');
+  });
+
+  await ta('G4 sortRows 只剩單欄位語意（四鍵分支已移除）', async () => {
+    const rows = [
+      { symbol: 'A', score: 70 },
+      { symbol: 'B', score: 90 },
+      { symbol: 'C', score: null },
+    ];
+    const desc = screener.sortRows(rows, 'score', 'desc').map((r) => r.symbol);
+    assert.deepStrictEqual(desc, ['B', 'A', 'C'], 'null 必須沉底，不是當成 0');
+
+    const asc = screener.sortRows(rows, 'score', 'asc').map((r) => r.symbol);
+    assert.deepStrictEqual(asc, ['A', 'B', 'C'], 'null 在 asc 也要沉底');
+  });
+}
+
+runRemovalTests().then(() => {
   console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===\n`);
   if (fail) {
-    failures.forEach((f) => console.log(`  ✗ ${f.name}\n      ${f.msg}`));
+    failures.forEach((f2) => console.log(`  ✗ ${f2.name}\n      ${f2.msg}`));
     process.exit(1);
   }
-})();
+}).catch((e) => {
+  console.error('測試崩潰：', e.message);
+  process.exit(1);
+});
