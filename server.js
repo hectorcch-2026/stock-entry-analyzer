@@ -39,6 +39,7 @@ const kline = require('./lib/kline');
 const screener = require('./lib/screener');
 const scheduler = require('./lib/scheduler');
 const pool = require('./lib/pool');
+const gics = require('./lib/gics');
 const credibility = require('./lib/credibility');
 const macro = require('./lib/macro');
 const interpret = require('./lib/interpret');
@@ -848,6 +849,53 @@ const server = http.createServer(async (req, res) => {
       }
 
       const payload = out.payload || null;
+      /*
+       * 舊快照回填（讀取時補齊，不改寫檔案）。
+       *
+       * ── 為什麼需要這一段 ──────────────────────────────────
+       * /api/picks 讀的是**當天的靜態快照**。GICS 版塊／子產業與中概股標記
+       * 是 2026-11 才加進 rows 的，所以在那之前產生的快照整批沒有這些欄位。
+       *
+       * 這造成兩個使用者看得到的問題：
+       *   1. 「所屬版塊」整欄空白 → 前端為避免表頭對不上而整欄隱藏，
+       *      使用者看到的是「這張表沒有版塊」，而不是「這批資料比較舊」。
+       *   2. 版塊去重的說明列消失（沒有 sector 就無法判斷衝突）。
+       *
+       * 補齊的資料**完全來自 pool-us-500.json**（本機檔案，零上游請求），
+       * 所以對舊快照補標籤是純查表的動作，不會因為上游限流而失敗。
+       *
+       * 刻意**不回寫快照檔**：快照是「當時的歷史紀錄」，改寫它等於
+       * 用今天的母體去粉飾昨天的結果。補齊只發生在回應這一層。
+       */
+      const backfill = (list) => (list || []).map((r) => {
+        if (r.sector || r.sectorKnown !== undefined) return r;
+        const p = pool.get(r.symbol);
+        if (p && p.sector) {
+          const sec = gics.sectorByGics(p.sector);
+          const withSector = Object.assign({}, r, {
+            sector: p.sector,
+            sectorLabel: sec ? sec.label : p.sector,
+            sectorGics: p.sector,
+            sectorKey: sec ? sec.key : null,
+            sectorSource: 'pool-backfill',
+            sectorKnown: true,
+          });
+          if (p.subIndustry) {
+            withSector.subIndustryEn = p.subIndustry;
+            withSector.subIndustry = gics.subIndustryZh(p.subIndustry);
+            withSector.subIndustryKey = gics.subKey(p.subIndustry);
+          }
+          if (p.chinaAdr) withSector.chinaAdr = true;
+          return withSector;
+        }
+        /* 查不到（港股、或代碼寫法不同）：明確標成「不在母體」，
+           而不是 null —— null 會讓前端無法區分「舊快照沒這個欄位」
+           與「這檔不在母體」，兩者的顯示方式應該不同。 */
+        return Object.assign({}, r, {
+          sector: null, sectorLabel: '〔不在母體〕', sectorKnown: false,
+        });
+      });
+
       return sendJSON(res, 200, {
         ok: true,
         key: out.key,
@@ -863,8 +911,8 @@ const server = http.createServer(async (req, res) => {
          *   picks = 推介名單（去重後，最多 topN 檔）→ 給帳本追蹤
          * 兩者都回，讓呼叫端各取所需；只回其中一份必然有一邊拿錯資料。
          */
-        rows: payload ? payload.rows : [],
-        picks: payload ? (payload.picks || []) : [],
+        rows: backfill(payload ? payload.rows : []),
+        picks: backfill(payload ? (payload.picks || []) : []),
         stats: payload ? payload.stats : null,
         history: scheduler.listRecent(10),
         poolSummary: pool.summary(),

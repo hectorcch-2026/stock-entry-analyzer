@@ -1405,6 +1405,44 @@ select.sf-input { cursor: pointer; }
 .screen-table tbody tr:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .screen-table td.num { text-align: right; font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
 
+/* ============================================================
+   數值欄的對齊契約
+   ------------------------------------------------------------
+   問題不是「有沒有靠右」，而是靠右之後**對齊的是整串文字**：
+   「1.5 ATR」與「11.5 ATR」右緣切齊了，但小數點差一位，
+   看起來仍然是歪的。加上單位（ATR／%／: 1／HKD）長度不一，
+   右緣更是參差。
+
+   解法：把「數字」與「單位」分成兩個獨立元素。
+     · 數字：等寬字 + tabular-nums，每個字元寬度相同 → 位數自動成行
+     · 單位：固定 min-width，對齊在最右側
+   這樣右緣對齊的是「單位」，而數字在單位左邊自然成一直線。
+
+   為什麼一定要 tabular-nums：
+     mono 字型只保證字元等寬，但數字在不同字型下的「視覺寬度」
+     仍可能因為比例字型的表格數字特性而不一致。明示 tabular-nums
+     讓瀏覽器強制使用等寬數字（即使字型 fallback 到別的）。
+   ============================================================ */
+.screen-table td.num,
+.screen-table th.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+/* 單位：固定寬度，成為這一欄的右緣基準。
+   寬度取最長的單位（ATR = 3 字元、HKD/USD = 3 字元、: 1 = 3 字元），
+   其餘單位靠右補齊。 */
+.screen-table td.num .u {
+  display: inline-block;
+  min-width: 3.1ch;
+  margin-left: 0.32em;
+  text-align: right;
+  color: var(--text-3);
+  font-size: 11px;
+}
+/* 「: 1」是比值形式，不是單位，但同樣要固定寬度才能讓數字成行。
+   兩邊空白用 padding 撐開，避免視覺上黏在數字後面。 */
+.screen-table td.num .u.ratio { min-width: 3.6ch; }
+
 .st-sym { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
 .st-code { font-weight: 700; font-size: 13px; font-family: var(--mono); }
 .st-name {
@@ -1413,9 +1451,13 @@ select.sf-input { cursor: pointer; }
 }
 .st-cur { font-size: 10.5px; color: var(--text-3); }
 
+/* 評分徽章：等寬數字 + 固定寬度，讓 7 分與 100 分在欄內也對齊。
+   numerals 用 tabular-nums 而不是靠 text-align:center —— 置中會讓
+   「73」與「7」的中心對齊、左右緣參差，看起來反而更亂。 */
 .st-score {
   display: inline-block; min-width: 30px; padding: 2px 7px;
   border-radius: 6px; font-weight: 700; text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 .sc-high { background: #e9f8f1; color: #0b7a44; }
 .sc-mid { background: var(--brand-soft); color: var(--brand); }
@@ -1535,6 +1577,15 @@ select.sf-input { cursor: pointer; }
 .st-sector-chip {
   display: inline-flex; align-items: center; gap: 5px;
   font-size: 11.5px; color: var(--text-2); white-space: nowrap;
+}
+/* 「不在母體」：這不是資料缺漏，是「這檔股票不在選股母體裡」。
+   用中性灰 + 虛線框，避免被讀成錯誤（紅色）或正常值（實線框）。 */
+.st-sector-chip.is-unknown {
+  color: var(--text-3);
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  padding: 0 5px;
+  font-size: 11px;
 }
 
 .screen-note {

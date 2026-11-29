@@ -8,6 +8,70 @@
   var $ = function (id) { return document.getElementById(id); };
   var fmt = SA.fmt, pct = SA.pct, esc = SA.esc, clsOf = SA.clsOf, fmtInt = SA.fmtInt;
 
+  /* ==================== 數值格式（單一來源） ====================
+   *
+   * 這張表的問題從來不是「有沒有靠右對齊」——CSS 早就寫了 text-align: right。
+   * 問題是**每一欄的數字長度不一樣**，於是即使靠右對齊，小數點與位數
+   * 仍然參差；再加上單位（ATR／%／: 1）混在數字裡，右緣對齊的是
+   * 「整串」而不是「數字」，看起來就像沒對齊。
+   *
+   * 統一規則：
+   *   · 每一欄固定小數位數（見下方各函式呼叫處）
+   *   · 單位一律用 unit() 包成獨立的 span，讓它成為固定的右緣
+   *   · 缺值一律「—」，不用空白（空白會被誤讀成 0）
+   *
+   * 為什麼要抽成函式而不是在樣板裡 toFixed：
+   *   同一個數字在表格、提示框、摘要都可能出現。分散寫 toFixed
+   *   早晚會有一處忘了改，於是「同一欄有些兩位的、有些三位的」。
+   */
+
+  /** 固定小數位數；非有限數回 '—' */
+  function numFixed(v, d) {
+    if (v == null || !isFinite(v)) return '—';
+    return Number(v).toFixed(d);
+  }
+
+  /** 整數顯示（評分是 0–100 的整數，不該出現 78.00 這種假精度） */
+  function num1(v) {
+    if (v == null || !isFinite(v)) return '—';
+    return String(Math.round(Number(v)));
+  }
+
+  /**
+   * 單位：獨立成一個 span，靠右對齊時當作固定右緣。
+   * 用 CSS 的固定 min-width 讓不同長度的單位（ATR / % / HKD）也能切齊。
+   */
+  function unit(u) {
+    return u ? '<span class="u">' + esc(u) + '</span>' : '';
+  }
+
+  /** 「12.34 ATR」／「—」，小數位數固定 */
+  function fixedWithUnit(v, d, u) {
+    if (v == null || !isFinite(v)) return '—';
+    return numFixed(v, d) + unit(u);
+  }
+
+  /**
+   * 漲跌：沿用 SA.pct（它已處理正負號），但固定一位小數。
+   * 不自己加「+」——SA.pct 內部已經加了，重複加會變成「++1.2%」。
+   */
+  function pctText(v) {
+    if (v == null || !isFinite(v)) return '—';
+    return pct(v, 1);
+  }
+
+  /**
+   * 盈虧比：「2.63 : 1」。
+   *
+   * 這裡刻意保留「: 1」——它不是單位，是**比值的形式**，
+   * 少了它「2.63」會被讀成倍數或分數。但把「: 1」包成 unit，
+   * 讓所有數值的小數點仍然對齊。
+   */
+  function ratioCell(v) {
+    if (v == null || !isFinite(v)) return '—';
+    return numFixed(v, 2) + unit(': 1');
+  }
+
   var state = {
     loading: false,
     lastQuery: null,      // 上次查詢參數（供「重試」與「放寬條件」使用）
@@ -378,9 +442,28 @@
    * 不再有「版塊名次」這種東西（名次屬於已停用的 RRG 前置流程）。
    * 所以兩欄變成一欄：只顯示所屬版塊，不顯示名次。
    */
+  /*
+   * 顯示／隱藏「所屬版塊」欄。
+   *
+   * ⚠ 這裡必須**同時**處理表頭與內容列。
+   *
+   * 舊版只設 `thead th` 的 hidden，`tbody td` 沒動。結果是：
+   *   表頭 11 欄（其中 1 欄 display:none）→ 實際排版 10 欄，
+   *   內容仍送出 11 個 <td> → 瀏覽器把多出來的那一欄塞在最後。
+   * 於是**每一個數值欄都對到隔壁的表頭**：現價的數字出現在「漲跌」底下，
+   * 漲跌出現在「技術評分」底下……整張表右移一欄，右側還多出一格空白。
+   *
+   * 這種錯位最惡劣的地方是它「看起來還能讀」——數字本身是對的，
+   * 只有標題與數字配錯，使用者會以為是資料算錯，而不是排版壞了。
+   *
+   * 現在欄位數由「表頭」與「內容」共同決定（見 renderResult 的
+   * hasSectorColumn），這裡只負責把兩邊一起切換。
+   */
   function setSectorColumns(on) {
-    var ths = document.querySelectorAll('#screenTableWrap thead .st-sector');
-    Array.prototype.forEach.call(ths, function (th) { th.hidden = !on; });
+    var nodes = document.querySelectorAll(
+      '#screenTableWrap thead .st-sector, #screenTableWrap tbody td.st-sector'
+    );
+    Array.prototype.forEach.call(nodes, function (n) { n.hidden = !on; });
   }
 
   /* ==================== 渲染結果 ==================== */
@@ -465,8 +548,23 @@
 
     // --- 表格 ---
     $('screenTableWrap').hidden = false;
-    var showSector = res.rows.some(function (r) { return !!r.sector; });
-    setSectorColumns(showSector);
+    /*
+     * 欄位是否顯示，必須由**這批資料**決定，而且表頭與內容要用同一個答案。
+     *
+     * 條件用 `sector || sectorKnown === false`：
+     *   · 有 sector          → 正常顯示版塊名
+     *   · sectorKnown===false → 顯示「〔不在母體〕」（不是空白）
+     *   · 兩者都沒有          → 這是**舊快照**（欄位根本不存在），整欄隱藏
+     *
+     * 為什麼要區分最後一種：/api/picks 的歷史快照可能整批沒有版塊欄位。
+     * 那時整欄都不該出現；若硬顯示，只會得到一整欄空白，
+     * 而空白欄正是「表頭與內容錯位」的溫床。
+     *
+     * 用 every() 而不是 some()：半套欄位（有些列有、有些列空）比整欄消失
+     * 更難讀，也更容易被誤認為資料錯誤。
+     */
+    var hasSectorColumn = res.rows.length > 0
+      && res.rows.every(function (r) { return !!r.sector || r.sectorKnown === false; });
 
     $('screenBody').innerHTML = res.rows.map(function (r) {
       var dirCls = r.distAtr == null ? '' : r.distAtr <= 0 ? 'in-zone' : r.distAtr <= 1 ? 'near' : '';
@@ -477,13 +575,15 @@
        * 之間排第幾」，而那個排名現在不影響任何決策。留著一欄名次等於
        * 給使用者一個「看起來重要、實際無用」的數字。
        *
-       * 沒值時輸出空儲存格（而不是「—」），因為整欄會被 setSectorColumns
-       * 隱藏，破折號只是多餘的視覺噪音。
+       * 沒值時輸出空儲存格（而不是「—」）：整欄會由 setSectorColumns
+       * 依 hasSectorColumn 決定是否顯示，破折號只是多餘的視覺噪音。
        */
       var sectorCell = '<td class="st-sector">'
         + (r.sector
-          ? '<span class="st-sector-chip"><span class="sf-sector-key">' + esc(r.sector) + '</span></span>'
-          : '')
+          ? '<span class="st-sector-chip"><span class="sf-sector-key">' + esc(r.sectorLabel || r.sector) + '</span></span>'
+          : (r.sectorKnown === false
+            ? '<span class="st-sector-chip is-unknown">' + esc(r.sectorLabel || '〔不在母體〕') + '</span>'
+            : ''))
         + '</td>';
       return '<tr class="sc-row" data-symbol="' + esc(r.symbol) + '" tabindex="0">'
         + '<td class="st-sym">'
@@ -491,17 +591,44 @@
         + '<span class="st-name">' + esc(r.name || '') + '</span>'
         + '</td>'
         + sectorCell
-        + '<td class="num"><span class="st-score ' + scoreCls(r.aiScore) + '">' + (r.aiScore == null ? '—' : r.aiScore) + '</span></td>'
-        + '<td class="num">' + fmt(r.price) + (r.currency ? ' <span class="st-cur">' + esc(r.currency) + '</span>' : '') + '</td>'
-        + '<td class="num ' + clsOf(r.changePct) + '">' + pct(r.changePct) + '</td>'
-        + '<td class="num"><span class="st-score ' + scoreCls(r.score) + '">' + (r.score == null ? '—' : r.score) + '</span></td>'
-        + '<td class="num ' + dirCls + '">' + (r.distAtr == null ? '—' : r.distAtr + ' ATR') + '</td>'
-        + '<td class="num">' + (r.atrPct == null ? '—' : r.atrPct.toFixed(1) + '%') + '</td>'
-        + '<td class="num">' + (r.rrRatio == null ? '—' : r.rrRatio + ' : 1') + '</td>'
+        /*
+         * ── 數值欄的統一規則（本表的核心）────────────────────
+         * 每一格都是「數字 + 固定單位」，且：
+         *   1. 同一欄的小數位數固定（不因數值大小變動）
+         *   2. 單位用 <span class="u"> 獨立包起來 → 靠右對齊時
+         *      單位會切齊在最右側，數字自然在左邊成行（見 styles.css）
+         *   3. 缺值一律輸出「—」，不要空白（空白會被讀成 0 或漏資料）
+         *
+         * 為什麼單位不直接接在字串尾巴：靠右對齊時，「1.5 ATR」與
+         * 「11.5 ATR」的小數點會因為整串長度不同而錯開；把單位抽出來
+         * 當成固定寬度的右緣，數字部分才會對齊。
+         */
+        + '<td class="num"><span class="st-score ' + scoreCls(r.aiScore) + '">'
+          + (r.aiScore == null ? '—' : num1(r.aiScore)) + '</span></td>'
+        + '<td class="num">' + fmt(r.price) + (r.currency ? unit(r.currency) : '') + '</td>'
+        + '<td class="num ' + clsOf(r.changePct) + '">' + pctText(r.changePct) + '</td>'
+        + '<td class="num"><span class="st-score ' + scoreCls(r.score) + '">'
+          + (r.score == null ? '—' : num1(r.score)) + '</span></td>'
+        + '<td class="num ' + dirCls + '">' + fixedWithUnit(r.distAtr, 2, 'ATR') + '</td>'
+        + '<td class="num">' + fixedWithUnit(r.atrPct, 1, '%') + '</td>'
+        + '<td class="num">' + ratioCell(r.rrRatio) + '</td>'
         + '<td class="st-verdict">' + verdictPill(r.verdict) + '</td>'
         + '<td class="st-act"><button type="button" class="row-btn" data-symbol="' + esc(r.symbol) + '">詳情 →</button></td>'
         + '</tr>';
     }).join('');
+
+    /*
+     * ⚠ 順序很重要：**先寫入 innerHTML，再切換欄位顯示**。
+     *
+     * 反過來（先 setSectorColumns 再寫 innerHTML）看起來更直覺，
+     * 但實際上完全無效：setSectorColumns 只能標記「當下已存在」的元素，
+     * 而內容列的 <td> 是下一步才被 innerHTML 建立出來的 ——
+     * 新生的 <td> 沒有 hidden 屬性，於是表頭消失了、內容還在，
+     * 整張表右移一欄。
+     *
+     * 這正是原本那個錯位的成因（當時只切表頭，內容永遠不切）。
+     */
+    setSectorColumns(hasSectorColumn);
 
     bindRowClicks();
 

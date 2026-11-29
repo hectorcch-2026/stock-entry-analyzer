@@ -74,7 +74,13 @@
 //          response 裡的 view.units，會直接把整張圖畫成 11 個版塊格子 ——
 //          使用者會說「熱力圖沒有變化」，而伺服器其實早就回傳子領域了。
 //          這正是先前「線上沒有變化」那類問題的同一個成因。
-const VERSION = 'v1.0.21';
+// v1.0.22：選股結果表格的欄位對齊與數值格式（screen.js / styles.css）
+//          · 修正表頭與內容錯開一欄（所屬版塊欄只切表頭、沒切內容）
+//          · 數值改為固定小數位 + 單位獨立成右緣，數字成一直線
+//          **必須升版**：舊 shell 供應的 screen.js 仍是錯位那一版。
+//          使用者不會看到錯誤訊息，只會覺得「數字對不上標題」——
+//          那是最難回報、也最容易被當成「原本就這樣」的一種問題。
+const VERSION = 'v1.0.22';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
