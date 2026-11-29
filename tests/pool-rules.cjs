@@ -2,13 +2,21 @@
 'use strict';
 
 /**
- * 標的池規則測試（美股限定、恰好 500 檔、排除中概股）
+ * 標的池規則測試（美股限定、恰好 500 檔、中概股**納入**、子產業齊備）
  *
- * 為什麼這些測試要「同時」驗證正向與負向：
+ * ── 2026-11 規則變更：中概股從「排除」改為「納入」─────────
+ * 這份測試的 A5/A6/C1/D1/D3/D5/D6 原本驗的是「中概股被擋掉」。
+ * 規則撤銷後它們全部必須反轉，否則會出現最糟的情況：
+ * **一組永遠紅的測試被註解掉，然後沒有人再相信這支測試。**
+ *
+ * 反轉不是把斷言刪掉，而是改成驗「新規則真的生效」：
+ *   舊：`assert(!pool.all().includes('BABA'))`  ← 證明排除有效
+ *   新：`assert(kept.includes('BABA'))`           ← 證明納入有效
+ * 兩者強度相同，都要求實作真的動了，只是一個驗「擋住」一個驗「放行」。
+ *
+ * 為什麼這些測試要「同時」驗正向與負向：
  *   像「恰好 500 檔」這種斷言，只要池子是空的、或任何錯誤讓它變成 500，
- *   都會通過。所以每一個正向斷言旁邊都要有「它不會意外通過」的證據：
- *   例如池子裡確實有 AAPL（證明不是空集合），也確實沒有 BABA
- *   （證明排除規則真的有作用，而不是資料本來就少）。
+ *   都會通過。所以每一個正向斷言旁邊都要有「它不會意外通過」的證據。
  */
 
 const assert = require('assert');
@@ -55,7 +63,10 @@ console.log('\n=== 標的池規則 ===\n');
 t('A1 快照檔存在且可解析', () => {
   assert.ok(fs.existsSync(pool.SNAPSHOT_FILE), '找不到 lib/pool-us-500.json');
   const snap = JSON.parse(fs.readFileSync(pool.SNAPSHOT_FILE, 'utf8'));
-  assert.strictEqual(snap.schemaVersion, 1);
+  /* schemaVersion 由 1 → 2：新增 subIndustry / chinaAdr / chinaBy 三個欄位。
+     升版號不是儀式 —— 它讓「舊快照被新程式讀到」變成明確錯誤，
+     而不是讓那些欄位安靜地是 undefined，然後子產業全部消失卻沒有徵兆。 */
+  assert.strictEqual(snap.schemaVersion, 2, '快照版本應為 2（含子產業與中概股標記）');
   assert.ok(Array.isArray(snap.symbols));
 });
 
@@ -76,16 +87,70 @@ t('A4 快照全部是美股格式（無 .HK）', () => {
   assert.strictEqual(hk.length, 0, `含港股：${hk.map((x) => x.symbol).join(',')}`);
 });
 
-t('A5 快照不含任何中概股代碼', () => {
+/*
+ * ── A5/A6 在 2026-11 被反轉 ──────────────────────────────
+ * 舊版：
+ *   A5「快照不含任何中概股代碼」 assert hit.length === 0
+ *   A6「快照不含名稱帶中國字樣的標的」 assert hit.length === 0
+ *
+ * 那兩條驗的是「排除規則有效」。規則撤銷後，如果只把它們刪掉，
+ * 就沒有東西在驗「中概股真的被納入了」——而「納入」正是新需求的核心。
+ *
+ * 所以改成驗**標記機制**，這比原本的斷言更難作假：
+ *   它不只看「有沒有被擋」（現在無論如何都不會擋，恆真），
+ *   而是看「被納入的每一檔，標記欄位是不是正確」。
+ *   若哪天有人把標記邏輯寫壞（例如 chinaAdr 永遠 false），這兩條會紅。
+ */
+t('A5 中概股代碼若在快照中就必須被標記（不排除，但要標對）', () => {
   const snap = JSON.parse(fs.readFileSync(pool.SNAPSHOT_FILE, 'utf8'));
-  const hit = snap.symbols.filter((x) => pool.CHINA_ADR.has(pool.normalizeTicker(x.symbol)));
-  assert.strictEqual(hit.length, 0, `仍有中概股：${hit.map((x) => x.symbol).join(',')}`);
+  const inPool = snap.symbols.filter((x) => pool.CHINA_ADR.has(pool.normalizeTicker(x.symbol)));
+  /* 現況：S&P 500 結構上不含中概股，實測 0 檔。這裡不寫死 0，
+     因為哪天換母體時中概股就該出現 —— 寫死 0 會讓那次變更直接紅，
+     而那不是 bug。改驗「有就必須標記」。 */
+  const notFlagged = inPool.filter((x) => !x.chinaAdr);
+  assert.strictEqual(notFlagged.length, 0,
+    `以下中概股未被標記：${notFlagged.map((x) => x.symbol).join(',')}`);
 });
 
-t('A6 快照不含名稱帶中國字樣的標的', () => {
+t('A6 名稱帶中國字樣的標的必須被標記（不排除，但要標對）', () => {
   const snap = JSON.parse(fs.readFileSync(pool.SNAPSHOT_FILE, 'utf8'));
   const hit = snap.symbols.filter((x) => pool.CHINA_NAME_RE.test(x.name || ''));
-  assert.strictEqual(hit.length, 0, `名稱命中：${hit.map((x) => x.symbol).join(',')}`);
+  const notFlagged = hit.filter((x) => !x.chinaAdr);
+  assert.strictEqual(notFlagged.length, 0,
+    `名稱命中但未標記：${notFlagged.map((x) => x.symbol).join(',')}`);
+});
+
+t('A10 快照每一列都有 GICS 子產業（熱力圖的可視單位不可缺）', () => {
+  const snap = JSON.parse(fs.readFileSync(pool.SNAPSHOT_FILE, 'utf8'));
+  const missing = snap.symbols.filter((x) => !x.subIndustry);
+  assert.strictEqual(missing.length, 0,
+    `${missing.length} 檔缺子產業：${missing.slice(0, 10).map((x) => x.symbol).join(',')}`);
+});
+
+t('A11 子產業數量為 126，且全部有中文標籤', () => {
+  const gics = require('../lib/gics');
+  const snap = JSON.parse(fs.readFileSync(pool.SNAPSHOT_FILE, 'utf8'));
+  const subs = [...new Set(snap.symbols.map((x) => x.subIndustry).filter(Boolean))];
+  assert.strictEqual(subs.length, 126, `實際 ${subs.length} 個子產業`);
+  const noZh = subs.filter((en) => !gics.hasZh(en));
+  assert.strictEqual(noZh.length, 0, `缺中文標籤：${noZh.join('、')}`);
+  /* 字典自我檢查：slug 不可重複、筆數正確、11 版塊 */
+  const probs = gics.audit();
+  assert.strictEqual(probs.length, 0, probs.join('；'));
+});
+
+t('A12 每個子產業都屬於它宣稱的版塊（欄位抓錯會在這裡紅）', () => {
+  const gics = require('../lib/gics');
+  const snap = JSON.parse(fs.readFileSync(pool.SNAPSHOT_FILE, 'utf8'));
+  const badSector = [...new Set(snap.symbols.map((x) => x.sector))]
+    .filter((s) => !gics.sectorByGics(s));
+  assert.strictEqual(badSector.length, 0, `未知版塊：${badSector.join('、')}`);
+  /* 抓錯欄位的典型症狀：subIndustry 的值其實是總部地點（含逗號與城市名）。
+     用「子產業必須在字典裡」來擋 —— 漏抓會得到空字串，抓錯欄位會得到
+     字典外的字串，兩種都會紅。 */
+  const unknownSub = [...new Set(snap.symbols.map((x) => x.subIndustry))]
+    .filter((en) => en && !gics.hasZh(en));
+  assert.strictEqual(unknownSub.length, 0, `字典外的子產業：${unknownSub.join('、')}`);
 });
 
 t('A7 同一公司第二類股只留一個（Alphabet 留 GOOGL）', () => {
@@ -153,12 +218,32 @@ t('B6 summary 回報 total=500、hk=0', () => {
   assert.strictEqual(s.us, 500);
 });
 
-t('B7 summary 標註中概股排除數（即使為 0 也要有欄位）', () => {
+t('B7 summary 標註中概股「納入」而非「排除」（欄位語意已反轉）', () => {
   const s = pool.summary();
-  assert.ok(s.excluded && s.excluded.chinaAdr, '缺少 excluded.chinaAdr');
-  assert.strictEqual(typeof s.excluded.chinaAdr.count, 'number');
-  assert.ok(typeof s.adjustedNote === 'string' && s.adjustedNote.length > 0);
-  assert.ok(/中概股/.test(s.adjustedNote), '調整說明須提到中概股');
+  /*
+   * 這條測試擋的是「欄位改名但語意沒改」這種半套修改。
+   * 舊欄位是 s.excluded.chinaAdr.count（被排掉幾檔）。
+   * 新欄位必須是 s.chinaAdr.count（納入幾檔），且 included 為 true。
+   *
+   * 為什麼一定要 included 這個旗標：
+   *   光看 count 無法分辨「納入 0 檔」與「排除 0 檔」——
+   *   兩者的數字一樣，語意相反。前端要決定顯示哪一句話，只能靠旗標。
+   */
+  assert.ok(s.chinaAdr, '缺少 chinaAdr 區塊');
+  assert.strictEqual(s.chinaAdr.included, true, '中概股應標示為「納入」');
+  assert.strictEqual(typeof s.chinaAdr.count, 'number');
+  assert.ok(typeof s.chinaAdr.note === 'string' && s.chinaAdr.note.length > 0);
+  /* 舊欄位必須真的消失，不能只是不再使用（留著會讓人以為它還有意義） */
+  assert.strictEqual(s.excluded.chinaAdr, undefined,
+    'excluded.chinaAdr 應該已移除（語意已改為 chinaAdr.included）');
+});
+
+t('B7b summary 回報子產業統計（熱力圖健康指標）', () => {
+  const s = pool.summary();
+  assert.ok(s.subIndustry, '缺少 subIndustry 區塊');
+  assert.strictEqual(s.subIndustry.count, 126, `實際 ${s.subIndustry.count} 個子產業`);
+  assert.strictEqual(s.subIndustry.available, true);
+  assert.ok(/GICS/.test(s.subIndustry.label), '標籤應說明是 GICS 子產業');
 });
 
 t('B8 summary 未處於 degraded 模式', () => {
@@ -167,10 +252,22 @@ t('B8 summary 未處於 degraded 模式', () => {
 
 /* ---------- 閘門本身 ---------- */
 
-t('C1 enforceUniverse 移除中概股', () => {
+/* ── C1 在 2026-11 被反轉 ──────────────────────────────────
+   舊版：`enforceUniverse(['AAPL','BABA','MSFT','PDD'])` → kept 只有 AAPL/MSFT
+   新版：BABA/PDD 必須被**保留**。這正是需求「不排除中概股」的直接驗證。
+
+   為什麼還要保留一條「去重」斷言在旁邊（C3/C4）：
+     閘門現在只剩兩件事（擋港股、去重）。若中概股那行被誤刪成
+     「整段刪掉」，C2（港股）會紅；若去重那行被誤刪，C3 會紅。
+     兩條一起看，才知道閘門還完整。 */
+t('C1 enforceUniverse 保留中概股（規則已撤銷，不可再排除）', () => {
   const r = pool.enforceUniverse(['AAPL', 'BABA', 'MSFT', 'PDD']);
-  assert.deepStrictEqual(r.kept, ['AAPL', 'MSFT']);
-  assert.deepStrictEqual(r.removed, ['BABA', 'PDD']);
+  assert.deepStrictEqual(r.kept, ['AAPL', 'BABA', 'MSFT', 'PDD'],
+    '中概股必須被保留，實際被擋掉了');
+  /* 舊的回傳欄位 removed 必須消失 —— 它代表「被排掉的中概股」，
+     留著一個恆為空的陣列，會讓人以為這條規則還在，只是沒命中。 */
+  assert.strictEqual(r.removed, undefined,
+    'removed 欄位應已移除（中概股不再被排除，留著會誤導）');
 });
 
 t('C2 enforceUniverse 移除港股', () => {
@@ -184,9 +281,12 @@ t('C3 enforceUniverse 去重（大小寫視為同一檔）', () => {
   assert.deepStrictEqual(r.kept, ['AAPL']);
 });
 
-t('C4 enforceUniverse 不把去重算成「排除中概股」', () => {
+t('C4 enforceUniverse 不把去重算成「排除」（去重不該有任何回報）', () => {
   const r = pool.enforceUniverse(['AAPL', 'AAPL']);
-  assert.strictEqual(r.removed.length, 0, '去重不應計入中概股排除數');
+  assert.deepStrictEqual(r.kept, ['AAPL']);
+  /* 去重是「同一檔出現兩次」，不是「排除某檔」。若它出現在 removedHK
+     裡，統計會顯示「已排除非美股 1 檔」，那是錯的。 */
+  assert.strictEqual(r.removedHK.length, 0, '去重不應計入非美股排除');
 });
 
 t('C5 enforceUniverse 保留港股點號（不可變成 0700-HK）', () => {
@@ -265,41 +365,83 @@ async function runScreen(symbols, query) {
 }
 
 (async () => {
-  await ta('D1 中概股不會被送去分析（連上游請求都不該發生）', async () => {
+  /* ── D1/D3/D4/D5/D6 在 2026-11 全部反轉 ──────────────────
+     這五條原本驗「中概股被擋在分析之外」。規則撤銷後它們必須改成
+     驗「中概股真的被送進分析並出現在結果裡」。
+
+     為什麼不能只是刪掉：
+       刪掉之後，「中概股會被納入」這件事就沒有任何測試在守。
+       而這正是本次需求最重要的一句話。 */
+
+  await ta('D1 中概股會被送去分析（不再於閘門被擋）', async () => {
     const { analyzed } = await runScreen(['AAPL', 'BABA', 'PDD']);
-    assert.deepStrictEqual(analyzed.sort(), ['AAPL']);
+    assert.deepStrictEqual(analyzed.sort(), ['AAPL', 'BABA', 'PDD'],
+      '中概股必須進入分析流程，實際被擋掉了');
   });
 
-  await ta('D2 港股不會被送去分析', async () => {
+  await ta('D2 港股仍不會被送去分析（這是另一條規則，不可一起刪）', async () => {
     const { analyzed } = await runScreen(['AAPL', '0700.HK', '9988.HK']);
     assert.deepStrictEqual(analyzed.sort(), ['AAPL']);
   });
 
-  await ta('D3 stats 回報中概股排除數與代碼', async () => {
+  await ta('D3 stats 回報中概股「納入」數與代碼', async () => {
     const { out } = await runScreen(['AAPL', 'BABA', 'NIO']);
-    assert.strictEqual(out.stats.chinaExcluded.count, 2);
-    assert.deepStrictEqual(out.stats.chinaExcluded.symbols.sort(), ['BABA', 'NIO']);
+    /*
+     * 這裡刻意用 rows 的中概股計數，而不是 requested pool 的 ——
+     * 需求要的是「保留其納入篩選與顯示結果」，所以使用者應該看到的是
+     * 「結果裡有幾檔中概股」，而不是「我送進來幾檔」。
+     *
+     * 三檔都通過 Gate（樁是完整合格股），所以結果裡應有 2 檔中概股。
+     */
+    assert.strictEqual(out.stats.chinaAdr.included, true, '應標示為納入');
+    assert.strictEqual(out.stats.chinaAdr.count, 2, `實際 ${out.stats.chinaAdr.count} 檔`);
+    assert.deepStrictEqual(out.stats.chinaAdr.symbols.sort(), ['BABA', 'NIO']);
+    /* 舊欄位必須消失，否則前端會繼續顯示「已排除中概股 0 檔」。 */
+    assert.strictEqual(out.stats.chinaExcluded, undefined, '舊欄位 chinaExcluded 應已移除');
   });
 
-  await ta('D4 stats 回報 requestedPool 與有效 pool 的差額', async () => {
+  await ta('D4 stats 仍回報非美股的排除數（母體規則未被破壞）', async () => {
     const { out } = await runScreen(['AAPL', 'BABA', '0700.HK', 'MSFT']);
     assert.strictEqual(out.stats.requestedPool, 4);
-    assert.strictEqual(out.stats.pool, 2);
-    assert.strictEqual(out.stats.chinaExcluded.count + out.stats.nonUsExcluded.count, 2);
+    /* 只剩港股被擋：4 進、1 出 → 有效母體 3 檔（含 BABA） */
+    assert.strictEqual(out.stats.pool, 3, `有效母體應為 3 檔，實際 ${out.stats.pool}`);
+    assert.strictEqual(out.stats.nonUsExcluded.count, 1);
+    assert.deepStrictEqual(out.stats.nonUsExcluded.symbols, ['0700.HK']);
   });
 
-  await ta('D5 notes 明講「已排除中概股」與檔數', async () => {
+  await ta('D5 notes 不再聲稱「已排除中概股」（那句話現在是假的）', async () => {
     const { out } = await runScreen(['AAPL', 'BABA']);
     const joined = out.stats.notes.join(' ');
-    assert.ok(/已排除中概股\s*1\s*檔/.test(joined), `notes 未說明：${joined}`);
+    assert.ok(!/已排除中概股/.test(joined), `notes 仍聲稱排除中概股：${joined}`);
+    /* 也不能出現「0 檔」那種「規則還在但沒命中」的說法 */
+    assert.ok(!/中概股\s*0\s*檔/.test(joined), `notes 出現中概股 0 檔：${joined}`);
   });
 
-  await ta('D6 全為中概股時回 0 檔而不是崩潰', async () => {
+  await ta('D6 全為中概股時正常產出結果（不再回空清單）', async () => {
+    /*
+     * 這是舊版 D6 的反轉。舊版驗「全中概股 → 0 檔、不崩潰」。
+     * 新版必須驗「全中概股 → 3 檔都通過」，否則就等於中概股仍被擋。
+     */
     const { out, analyzed } = await runScreen(['BABA', 'PDD', 'NIO']);
     assert.strictEqual(out.ok, true);
-    assert.strictEqual(out.rows.length, 0);
-    assert.strictEqual(analyzed.length, 0);
-    assert.strictEqual(out.stats.pool, 0);
+    assert.strictEqual(analyzed.length, 3, `三檔都該被分析，實際 ${analyzed.length}`);
+    assert.strictEqual(out.stats.pool, 3);
+    assert.strictEqual(out.stats.passed, 3, `三檔都該通過 Gate，實際 ${out.stats.passed}`);
+    assert.strictEqual(out.rows.length, 3, `排行榜應有 3 檔，實際 ${out.rows.length}`);
+  });
+
+  await ta('D6b 中概股與美股在同一次篩選中一視同仁（不得有隱性降權）', async () => {
+    /*
+     * 「納入」不等於「形式上放進來、實際上排在最後」。
+     * 這條驗的是：中概股與美股用完全相同的樁時，得到的 aiScore 必須相同，
+     * 排序只由分數（與同分時的均額、代碼）決定，不含任何「是不是中概股」
+     * 的判斷。若哪天有人在排序裡偷偷懲罰中概股，這裡會紅。
+     */
+    const { out } = await runScreen(['AAPL', 'BABA'], { topN: 2 });
+    const scores = out.rows.map((r) => r.aiScore);
+    assert.strictEqual(new Set(scores).size, 1,
+      `同品質的樁應得到同分，實際 ${JSON.stringify(out.rows.map((r) => [r.symbol, r.aiScore]))}`);
+    assert.ok(out.rows.some((r) => r.symbol === 'BABA'), '中概股必須出現在排行榜裡');
   });
 
   await ta('D7 正常美股仍可通過（證明排除沒有過度攔截）', async () => {
@@ -321,8 +463,8 @@ async function runScreen(symbols, query) {
      *   ② 三檔都通過 Gate → 是「資格」問題，不是「被誤判為中概股」
      *   ③ 排行榜 3 檔、推介名單 1 檔 → 去重只在推介名單生效，不影響瀏覽
      */
-    assert.strictEqual(analyzed.length, 3, '三檔都該被送去分析（排除規則不該誤傷）');
-    assert.strictEqual(out.stats.chinaExcluded.count, 0, '沒有中概股被誤判');
+    assert.strictEqual(analyzed.length, 3, '三檔都該被送去分析');
+    assert.strictEqual(out.stats.chinaAdr.count, 0, '這三檔都不是中概股');
     assert.strictEqual(out.stats.passed, 3, '三檔都該通過 Gate 進入評分');
 
     /*
@@ -432,18 +574,47 @@ async function runScreen(symbols, query) {
   await ta('D10 母體 500 檔全部通過閘門（不會被誤攔）', async () => {
     const r = pool.enforceUniverse(pool.all());
     assert.strictEqual(r.kept.length, 500, `閘門誤攔 ${500 - r.kept.length} 檔`);
-    assert.strictEqual(r.removed.length, 0);
     assert.strictEqual(r.removedHK.length, 0);
   });
 
-  await ta('D11 快照與 alias 的一致性：母體不含中概股別名', async () => {
-    // BABA/PDD 等仍在 alias 表裡（搜尋要用），但不可出現在母體
-    const alias = require('../lib/alias');
-    const aliasCodes = new Set(Object.values(alias.EN).map(pool.normalizeTicker));
-    const cnInAlias = ['BABA', 'PDD', 'NIO', 'BIDU'].filter((s) => aliasCodes.has(s));
-    assert.ok(cnInAlias.length > 0, '前提：別名表仍保留中概股（供搜尋）');
-    const inPool = cnInAlias.filter((s) => pool.all().includes(s));
-    assert.strictEqual(inPool.length, 0, `母體不應含 ${inPool.join(',')}`);
+  await ta('D11 中概股在別名表裡也必須能進母體（不再被身分擋下）', async () => {
+    /*
+     * 這條是舊版 D11 的反轉。
+     *
+     * 舊版驗「BABA/PDD 在 alias 表但不在母體」，用來證明排除規則生效。
+     * 新版要驗的剛好相反：代碼**能不能進母體**現在只取決於兩件事
+     * （是不是港股、有沒有重複），與「是不是中概股」無關。
+     *
+     * 為什麼還要透過 enforceUniverse 走一遍、而不是直接斷言
+     * 「pool.all() 應該包含 BABA」：
+     *   後者會紅，因為 S&P 500 母體本身就沒有中概股 —— 那是母體的事實，
+     *   不是規則的結果。硬要它包含 BABA，等於在要求一個錯的東西。
+     *   真正該驗的是「閘門不會因為它是中概股而擋」，所以直接把 BABA
+     *   餵進閘門，看它出不出得來。
+     */
+    const r = pool.enforceUniverse(['BABA', 'PDD', 'NIO', 'BIDU']);
+    assert.strictEqual(r.kept.length, 4, `中概股被閘門擋掉了：${JSON.stringify(r)}`);
+    assert.strictEqual(r.removedHK.length, 0, '中概股不該被算成非美股');
+  });
+
+  await ta('D12 子產業標籤會注入到篩選結果（熱力圖與表格共用同一份分類）', async () => {
+    /*
+     * 需求要求「資料結構支援板塊 → 主營業務子領域的層級關係」。
+     * 這條驗的是資料真的走到了結果列，而不是只存在於 pool 裡。
+     * 若哪天有人把 subIndustry 的注入拿掉，子產業欄位會全部變 null，
+     * 而篩選、排序、去重都照常運作 —— 也就是說，沒有這條測試時，
+     * 整個子領域功能可以靜默消失。
+     */
+    const { out } = await runScreen(['AAPL', 'JPM', 'XOM'], { topN: 3 });
+    for (const r of out.rows) {
+      assert.ok(r.subIndustry, `${r.symbol} 缺子產業中文標籤`);
+      assert.ok(r.subIndustryEn, `${r.symbol} 缺子產業英文原名`);
+      assert.ok(r.subIndustryKey, `${r.symbol} 缺子產業鍵`);
+      assert.ok(r.sectorKey, `${r.symbol} 缺版塊鍵（熱力圖要用它對應顏色）`);
+    }
+    /* 覆蓋率必須 100%：這三檔都在母體裡，沒有理由缺分類 */
+    assert.strictEqual(out.stats.sectorDiversify.subIndustryCoverageRate, 100,
+      `子產業覆蓋率 ${out.stats.sectorDiversify.subIndustryCoverageRate}%，應為 100%`);
   });
 
   console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===\n`);

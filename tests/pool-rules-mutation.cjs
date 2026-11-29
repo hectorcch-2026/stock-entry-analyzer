@@ -102,12 +102,16 @@ fileMutation(
   'const CHINA_NAME_RE = /(china|chinese|prc|beijing|shanghai|shenzhen|nio|cn)/i;'
 );
 
-/* ---- 6. summary 不再回報排除數 ---- */
+/* ---- 6. summary 的中概股語意退回「排除」 ----
+   2026-11 之後規則反轉：不再回報「排掉幾檔」，改成「納入幾檔」並用
+   included:true 明講語意。這條變異把旗標拿掉——前端於是無從得知
+   該顯示「已排除 0 檔」還是「含 0 檔」，最可能的結果是沿用舊文案，
+   把「母體本來就沒有」講成「我們把它們排掉了」。 */
 fileMutation(
-  'summary 移除 excluded.chinaAdr 欄位',
+  'summary 的 chinaAdr 拿掉 included 旗標（語意退回「排除」）',
   POOL,
-  'excluded: {\n      chinaAdr: {',
-  'excludedLegacy: {\n      chinaAdr: {'
+  'chinaAdr: {\n      included: true,',
+  'chinaAdr: {\n      includedLegacy: true,'
 );
 
 /* ---- 7. byMarket 讓 hk 回全池 ---- */
@@ -142,12 +146,15 @@ mutations.push({
   },
 });
 
-/* ---- 10. stats 不回報排除數 ---- */
+/* ---- 10. stats 的中概股計數失效 ----
+   同一件事在篩選結果層也要有斷言：D11 檢查 stats.chinaAdr.symbols
+   確實包含 BABA/NIO。把 count 固定成 0 模擬「標記沒接上」——
+   這是最典型的寫壞方式（旗標欄位在，但沒人算它）。 */
 fileMutation(
-  'stats 移除 chinaExcluded 欄位',
+  'stats.chinaAdr.count 被固定成 0（標記沒接上）',
   SCREENER,
-  'chinaExcluded: {\n        count: gate.removed.length,',
-  'chinaExcludedLegacy: {\n        count: gate.removed.length,'
+  'count: rows.filter((r) => r.chinaAdr).length,',
+  'count: 0,'
 );
 
 /* ---- 11. 預設 market 改回 all ---- */

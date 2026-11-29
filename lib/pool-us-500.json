@@ -1,2509 +1,4009 @@
 {
-  "schemaVersion": 1,
-  "generatedAt": "2026-11-28T00:33:37.930Z",
-  "source": "S&P 500 constituents (en.wikipedia.org)",
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T05:16:03.563Z",
+  "source": "S&P 500 constituents with GICS sub-industry (en.wikipedia.org)",
   "market": "us",
   "targetSize": 500,
   "symbols": [
     {
       "symbol": "A",
       "name": "Agilent Technologies",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AAPL",
       "name": "Apple Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ABBV",
       "name": "AbbVie",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ABNB",
       "name": "Airbnb",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Hotels, Resorts & Cruise Lines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ABT",
       "name": "Abbott Laboratories",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ACGL",
       "name": "Arch Capital Group",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ACN",
       "name": "Accenture",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "IT Consulting & Other Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ADBE",
       "name": "Adobe Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ADI",
       "name": "Analog Devices",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ADM",
       "name": "Archer Daniels Midland",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Agricultural Products & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ADP",
       "name": "Automatic Data Processing",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Human Resource & Employment Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ADSK",
       "name": "Autodesk",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AEE",
       "name": "Ameren",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AEP",
       "name": "American Electric Power",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AES",
       "name": "AES Corporation",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Independent Power Producers & Energy Traders",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AFL",
       "name": "Aflac",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Life & Health Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AIG",
       "name": "American International Group",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Multi-line Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AIZ",
       "name": "Assurant",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Multi-line Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AJG",
       "name": "Arthur J. Gallagher & Co.",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Insurance Brokers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AKAM",
       "name": "Akamai Technologies",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Internet Services & Infrastructure",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ALB",
       "name": "Albemarle Corporation",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Specialty Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ALGN",
       "name": "Align Technology",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Supplies",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ALL",
       "name": "Allstate",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ALLE",
       "name": "Allegion",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Building Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AMAT",
       "name": "Applied Materials",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductor Materials & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AMCR",
       "name": "Amcor",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Paper & Plastic Packaging Products & Materials",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AMD",
       "name": "Advanced Micro Devices",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AME",
       "name": "Ametek",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Electrical Components & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AMGN",
       "name": "Amgen",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AMP",
       "name": "Ameriprise Financial",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AMT",
       "name": "American Tower",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Telecom Tower REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AMZN",
       "name": "Amazon",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Broadline Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ANET",
       "name": "Arista Networks",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Communications Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AON",
       "name": "Aon plc",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Insurance Brokers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AOS",
       "name": "A. O. Smith",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Building Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "APA",
       "name": "APA Corporation",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "APD",
       "name": "Air Products",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Industrial Gases",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "APH",
       "name": "Amphenol",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "APO",
       "name": "Apollo Global Management",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "APP",
       "name": "AppLovin",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Advertising",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "APTV",
       "name": "Aptiv",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automotive Parts & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ARE",
       "name": "Alexandria Real Estate Equities",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Office REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ARES",
       "name": "Ares Management",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ATO",
       "name": "Atmos Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Gas Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AVGO",
       "name": "Broadcom",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AVY",
       "name": "Avery Dennison",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Paper & Plastic Packaging Products & Materials",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AWK",
       "name": "American Water Works",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Water Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AXON",
       "name": "Axon Enterprise",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AXP",
       "name": "American Express",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Consumer Finance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "AZO",
       "name": "AutoZone",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automotive Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BA",
       "name": "Boeing",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BAC",
       "name": "Bank of America",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BALL",
       "name": "Ball Corporation",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Metal, Glass & Plastic Containers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BAX",
       "name": "Baxter International",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BBY",
       "name": "Best Buy",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Computer & Electronics Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BDX",
       "name": "Becton Dickinson",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BE",
       "name": "Bloom Energy",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Electrical Components & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BEN",
       "name": "Franklin Resources",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BF-B",
       "name": "Brown–Forman",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Distillers & Vintners",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BG",
       "name": "Bunge Global",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Agricultural Products & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BIIB",
       "name": "Biogen",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BKNG",
       "name": "Booking Holdings",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Hotels, Resorts & Cruise Lines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BKR",
       "name": "Baker Hughes",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Equipment & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BLK",
       "name": "BlackRock",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BMY",
       "name": "Bristol Myers Squibb",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BNY",
       "name": "BNY Mellon",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BR",
       "name": "Broadridge Financial Solutions",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Data Processing & Outsourced Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BRK-B",
       "name": "Berkshire Hathaway",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Multi-Sector Holdings",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BRO",
       "name": "Brown & Brown",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Insurance Brokers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BSX",
       "name": "Boston Scientific",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BX",
       "name": "Blackstone Inc.",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "BXP",
       "name": "BXP, Inc.",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Office REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "C",
       "name": "Citigroup",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CAH",
       "name": "Cardinal Health",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CARR",
       "name": "Carrier Global",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Building Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CASY",
       "name": "Casey's",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Food Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CAT",
       "name": "Caterpillar Inc.",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Construction Machinery & Heavy Transportation Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CB",
       "name": "Chubb Limited",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CBOE",
       "name": "Cboe Global Markets",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CBRE",
       "name": "CBRE Group",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CCI",
       "name": "Crown Castle",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Telecom Tower REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CCL",
       "name": "Carnival Corporation",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Hotels, Resorts & Cruise Lines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CDNS",
       "name": "Cadence Design Systems",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CDW",
       "name": "CDW Corporation",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CEG",
       "name": "Constellation Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CF",
       "name": "CF Industries",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Fertilizers & Agricultural Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CFG",
       "name": "Citizens Financial Group",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Regional Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CHD",
       "name": "Church & Dwight",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Household Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CHRW",
       "name": "C.H. Robinson",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Air Freight & Logistics",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CHTR",
       "name": "Charter Communications",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Cable & Satellite",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CI",
       "name": "Cigna",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CIEN",
       "name": "Ciena",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Communications Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CINF",
       "name": "Cincinnati Financial",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CL",
       "name": "Colgate-Palmolive",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Household Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CLX",
       "name": "Clorox",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Household Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CMCSA",
       "name": "Comcast",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Cable & Satellite",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CME",
       "name": "CME Group",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CMG",
       "name": "Chipotle Mexican Grill",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Restaurants",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CMI",
       "name": "Cummins",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Construction Machinery & Heavy Transportation Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CMS",
       "name": "CMS Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CNC",
       "name": "Centene Corporation",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Managed Health Care",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CNP",
       "name": "CenterPoint Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "COF",
       "name": "Capital One",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Consumer Finance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "COHR",
       "name": "Coherent Corp.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "COIN",
       "name": "Coinbase",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "COO",
       "name": "Cooper Companies (The)",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Supplies",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "COP",
       "name": "ConocoPhillips",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "COR",
       "name": "Cencora",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "COST",
       "name": "Costco",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Consumer Staples Merchandise Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CPAY",
       "name": "Corpay",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CPRT",
       "name": "Copart",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Diversified Support Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CPT",
       "name": "Camden Property Trust",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Multi-Family Residential REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CRH",
       "name": "CRH plc",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Construction Materials",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CRL",
       "name": "Charles River Laboratories",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CRM",
       "name": "Salesforce",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CRWD",
       "name": "CrowdStrike",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Systems Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CSCO",
       "name": "Cisco",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Communications Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CSGP",
       "name": "CoStar Group",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CSX",
       "name": "CSX Corporation",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Rail Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CTAS",
       "name": "Cintas",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Diversified Support Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CTSH",
       "name": "Cognizant",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "IT Consulting & Other Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CVNA",
       "name": "Carvana",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automotive Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CVS",
       "name": "CVS Health",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "CVX",
       "name": "Chevron Corporation",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Integrated Oil & Gas",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "D",
       "name": "Dominion Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DAL",
       "name": "Delta Air Lines",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Passenger Airlines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DASH",
       "name": "DoorDash",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Specialized Consumer Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DD",
       "name": "DuPont",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Conglomerates",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DDOG",
       "name": "Datadog",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DE",
       "name": "Deere & Company",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Agricultural & Farm Machinery",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DECK",
       "name": "Deckers Brands",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Footwear",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DELL",
       "name": "Dell Technologies",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DG",
       "name": "Dollar General",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Consumer Staples Merchandise Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DGX",
       "name": "Quest Diagnostics",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DHI",
       "name": "D. R. Horton",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Homebuilding",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DHR",
       "name": "Danaher Corporation",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DIS",
       "name": "Walt Disney Company (The)",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Movies & Entertainment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DLR",
       "name": "Digital Realty",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Data Center REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DLTR",
       "name": "Dollar Tree",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Consumer Staples Merchandise Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DOC",
       "name": "Healthpeak Properties",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Health Care REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DOV",
       "name": "Dover Corporation",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DOW",
       "name": "Dow Inc.",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Commodity Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DPZ",
       "name": "Domino's",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Restaurants",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DRI",
       "name": "Darden Restaurants",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Restaurants",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DTE",
       "name": "DTE Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DUK",
       "name": "Duke Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DVA",
       "name": "DaVita",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DVN",
       "name": "Devon Energy",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "DXCM",
       "name": "Dexcom",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EBAY",
       "name": "eBay Inc.",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Broadline Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ECHO",
       "name": "EchoStar",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Wireless Telecommunication Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ECL",
       "name": "Ecolab",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Specialty Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ED",
       "name": "Consolidated Edison",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EFX",
       "name": "Equifax",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Research & Consulting Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EG",
       "name": "Everest Group",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Reinsurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EIX",
       "name": "Edison International",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EL",
       "name": "Estée Lauder Companies (The)",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Personal Care Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ELV",
       "name": "Elevance Health",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Managed Health Care",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EME",
       "name": "Emcor",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Construction & Engineering",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EMR",
       "name": "Emerson Electric",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Electrical Components & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EOG",
       "name": "EOG Resources",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EQIX",
       "name": "Equinix",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Data Center REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EQT",
       "name": "EQT Corporation",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ERIE",
       "name": "Erie Indemnity",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Insurance Brokers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ES",
       "name": "Eversource Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ESS",
       "name": "Essex Property Trust",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Multi-Family Residential REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ETN",
       "name": "Eaton Corporation",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Electrical Components & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ETR",
       "name": "Entergy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EVRG",
       "name": "Evergy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EW",
       "name": "Edwards Lifesciences",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EXC",
       "name": "Exelon",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EXE",
       "name": "Expand Energy",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EXPD",
       "name": "Expeditors International",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Air Freight & Logistics",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EXPE",
       "name": "Expedia Group",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Hotels, Resorts & Cruise Lines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "EXR",
       "name": "Extra Space Storage",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Self-Storage REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "F",
       "name": "Ford Motor Company",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FANG",
       "name": "Diamondback Energy",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FAST",
       "name": "Fastenal",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Trading Companies & Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FCX",
       "name": "Freeport-McMoRan",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Copper",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FDS",
       "name": "FactSet",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FDX",
       "name": "FedEx",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Air Freight & Logistics",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FDXF",
       "name": "FedEx Freight",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Cargo Ground Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FE",
       "name": "FirstEnergy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FERG",
       "name": "Ferguson Enterprises",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Trading Companies & Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FFIV",
       "name": "F5, Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Communications Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FICO",
       "name": "Fair Isaac",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FIS",
       "name": "Fidelity National Information Services",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FISV",
       "name": "Fiserv",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FITB",
       "name": "Fifth Third Bancorp",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Regional Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FIX",
       "name": "Comfort Systems USA",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Construction & Engineering",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FLEX",
       "name": "Flex Ltd.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Manufacturing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FOXA",
       "name": "Fox Corporation (Class A)",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Broadcasting",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FRT",
       "name": "Federal Realty Investment Trust",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Retail REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FSLR",
       "name": "First Solar",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FTNT",
       "name": "Fortinet",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Systems Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "FTV",
       "name": "Fortive",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GD",
       "name": "General Dynamics",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GDDY",
       "name": "GoDaddy",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Internet Services & Infrastructure",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GE",
       "name": "GE Aerospace",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GEHC",
       "name": "GE HealthCare",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GEN",
       "name": "Gen Digital",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Systems Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GEV",
       "name": "GE Vernova",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Heavy Electrical Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GILD",
       "name": "Gilead Sciences",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GIS",
       "name": "General Mills",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GL",
       "name": "Globe Life",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Life & Health Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GLW",
       "name": "Corning Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GM",
       "name": "General Motors",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GNRC",
       "name": "Generac",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Heavy Electrical Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GOOGL",
       "name": "Alphabet Inc. (Class A)",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GPC",
       "name": "Genuine Parts Company",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GPN",
       "name": "Global Payments",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GRMN",
       "name": "Garmin",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Consumer Electronics",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GS",
       "name": "Goldman Sachs",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Investment Banking & Brokerage",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "GWW",
       "name": "W. W. Grainger",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HAL",
       "name": "Halliburton",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Equipment & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HAS",
       "name": "Hasbro",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Leisure Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HBAN",
       "name": "Huntington Bancshares",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Regional Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HCA",
       "name": "HCA Healthcare",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Facilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HD",
       "name": "Home Depot (The)",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Home Improvement Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HIG",
       "name": "Hartford (The)",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HII",
       "name": "Huntington Ingalls Industries",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HLT",
       "name": "Hilton Worldwide",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Hotels, Resorts & Cruise Lines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HON",
       "name": "Honeywell Technologies",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Conglomerates",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HONA",
       "name": "Honeywell Aerospace",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HOOD",
       "name": "Robinhood Markets",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Investment Banking & Brokerage",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HPE",
       "name": "Hewlett Packard Enterprise",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HPQ",
       "name": "HP Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HRL",
       "name": "Hormel Foods",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HSIC",
       "name": "Henry Schein",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HST",
       "name": "Host Hotels & Resorts",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Hotel & Resort REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HSY",
       "name": "Hershey Company (The)",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HUBB",
       "name": "Hubbell Incorporated",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HUM",
       "name": "Humana",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Managed Health Care",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "HWM",
       "name": "Howmet Aerospace",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IBKR",
       "name": "Interactive Brokers",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Investment Banking & Brokerage",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IBM",
       "name": "IBM",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "IT Consulting & Other Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ICE",
       "name": "Intercontinental Exchange",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IDXX",
       "name": "Idexx Laboratories",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IEX",
       "name": "IDEX Corporation",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IFF",
       "name": "International Flavors & Fragrances",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Specialty Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ILMN",
       "name": "Illumina, Inc.",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "INCY",
       "name": "Incyte",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "INTC",
       "name": "Intel",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "INTU",
       "name": "Intuit",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "INVH",
       "name": "Invitation Homes",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Single-Family Residential REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IP",
       "name": "International Paper",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Paper & Plastic Packaging Products & Materials",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IQV",
       "name": "IQVIA",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IR",
       "name": "Ingersoll Rand",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IRM",
       "name": "Iron Mountain",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Other Specialized REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ISRG",
       "name": "Intuitive Surgical",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IT",
       "name": "Gartner",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "IT Consulting & Other Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ITW",
       "name": "Illinois Tool Works",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "IVZ",
       "name": "Invesco",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "J",
       "name": "Jacobs Solutions",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Construction & Engineering",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "JBHT",
       "name": "J.B. Hunt",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Cargo Ground Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "JBL",
       "name": "Jabil",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Manufacturing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "JCI",
       "name": "Johnson Controls",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Building Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "JKHY",
       "name": "Jack Henry & Associates",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "JNJ",
       "name": "Johnson & Johnson",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "JPM",
       "name": "JPMorgan Chase",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KDP",
       "name": "Keurig Dr Pepper",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Soft Drinks & Non-alcoholic Beverages",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KEY",
       "name": "KeyCorp",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Regional Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KEYS",
       "name": "Keysight Technologies",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Equipment & Instruments",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KHC",
       "name": "Kraft Heinz",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KIM",
       "name": "Kimco Realty",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Retail REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KKR",
       "name": "KKR & Co.",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KLAC",
       "name": "KLA Corporation",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductor Materials & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KMB",
       "name": "Kimberly-Clark",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Household Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KMI",
       "name": "Kinder Morgan",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Storage & Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KO",
       "name": "Coca-Cola Company (The)",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Soft Drinks & Non-alcoholic Beverages",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "KR",
       "name": "Kroger",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Food Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "L",
       "name": "Loews Corporation",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Multi-line Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LDOS",
       "name": "Leidos",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Diversified Support Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LEN",
       "name": "Lennar",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Homebuilding",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LH",
       "name": "Labcorp",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LHX",
       "name": "L3Harris",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LII",
       "name": "Lennox International",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Building Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LIN",
       "name": "Linde plc",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Industrial Gases",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LITE",
       "name": "Lumentum",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Communications Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LLY",
       "name": "Lilly (Eli)",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LMT",
       "name": "Lockheed Martin",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LNT",
       "name": "Alliant Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LOW",
       "name": "Lowe's",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Home Improvement Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LRCX",
       "name": "Lam Research",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductor Materials & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LULU",
       "name": "Lululemon Athletica",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel, Accessories & Luxury Goods",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LUV",
       "name": "Southwest Airlines",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Passenger Airlines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LVS",
       "name": "Las Vegas Sands",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Casinos & Gaming",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LYB",
       "name": "LyondellBasell",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Specialty Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "LYV",
       "name": "Live Nation Entertainment",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Movies & Entertainment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MA",
       "name": "Mastercard",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MAA",
       "name": "Mid-America Apartment Communities",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Multi-Family Residential REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MAR",
       "name": "Marriott International",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Hotels, Resorts & Cruise Lines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MAS",
       "name": "Masco",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Building Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MCD",
       "name": "McDonald's",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Restaurants",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MCHP",
       "name": "Microchip Technology",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MCK",
       "name": "McKesson",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MCO",
       "name": "Moody's Corporation",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MDLZ",
       "name": "Mondelez International",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MDT",
       "name": "Medtronic",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MET",
       "name": "MetLife",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Life & Health Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "META",
       "name": "Meta Platforms",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MGM",
       "name": "MGM Resorts",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Casinos & Gaming",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MKC",
       "name": "McCormick & Company",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MLM",
       "name": "Martin Marietta Materials",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Construction Materials",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MMM",
       "name": "3M",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Conglomerates",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MNST",
       "name": "Monster Beverage",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Soft Drinks & Non-alcoholic Beverages",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MO",
       "name": "Altria",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Tobacco",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MOS",
       "name": "Mosaic Company (The)",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Fertilizers & Agricultural Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MPC",
       "name": "Marathon Petroleum",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Refining & Marketing",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MPWR",
       "name": "Monolithic Power Systems",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MRK",
       "name": "Merck & Co.",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MRNA",
       "name": "Moderna",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MRSH",
       "name": "Marsh McLennan",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Insurance Brokers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MRVL",
       "name": "Marvell Technology",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MS",
       "name": "Morgan Stanley",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Investment Banking & Brokerage",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MSCI",
       "name": "MSCI",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MSFT",
       "name": "Microsoft",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Systems Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MSI",
       "name": "Motorola Solutions",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Communications Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MTB",
       "name": "M&T Bank",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Regional Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MTD",
       "name": "Mettler Toledo",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "MU",
       "name": "Micron Technology",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NCLH",
       "name": "Norwegian Cruise Line Holdings",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Hotels, Resorts & Cruise Lines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NDAQ",
       "name": "Nasdaq, Inc.",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NDSN",
       "name": "Nordson Corporation",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NEE",
       "name": "NextEra Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NEM",
       "name": "Newmont",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Gold",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NFLX",
       "name": "Netflix",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Movies & Entertainment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NI",
       "name": "NiSource",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NKE",
       "name": "Nike, Inc.",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel, Accessories & Luxury Goods",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NOC",
       "name": "Northrop Grumman",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NOW",
       "name": "ServiceNow",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Systems Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NRG",
       "name": "NRG Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Independent Power Producers & Energy Traders",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NSC",
       "name": "Norfolk Southern",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Rail Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NTAP",
       "name": "NetApp",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NTRS",
       "name": "Northern Trust",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NUE",
       "name": "Nucor",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Steel",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NVDA",
       "name": "Nvidia",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NVR",
       "name": "NVR, Inc.",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Homebuilding",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NWSA",
       "name": "News Corp (Class A)",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Publishing",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "NXPI",
       "name": "NXP Semiconductors",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "O",
       "name": "Realty Income",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Retail REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ODFL",
       "name": "Old Dominion",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Cargo Ground Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "OKE",
       "name": "Oneok",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Storage & Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "OKTA",
       "name": "Okta, Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "OMC",
       "name": "Omnicom Group",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Advertising",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ON",
       "name": "ON Semiconductor",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ORCL",
       "name": "Oracle Corporation",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ORLY",
       "name": "O'Reilly Automotive",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automotive Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "OTIS",
       "name": "Otis Worldwide",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "OXY",
       "name": "Occidental Petroleum",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "P",
       "name": "Everpure",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PANW",
       "name": "Palo Alto Networks",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Systems Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PAYX",
       "name": "Paychex",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Human Resource & Employment Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PCAR",
       "name": "Paccar",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Construction Machinery & Heavy Transportation Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PCG",
       "name": "PG&E Corporation",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PEG",
       "name": "Public Service Enterprise Group",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PEP",
       "name": "PepsiCo",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Soft Drinks & Non-alcoholic Beverages",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PFE",
       "name": "Pfizer",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PFG",
       "name": "Principal Financial Group",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Life & Health Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PG",
       "name": "Procter & Gamble",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Personal Care Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PGR",
       "name": "Progressive Corporation",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PH",
       "name": "Parker Hannifin",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PHM",
       "name": "PulteGroup",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Homebuilding",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PKG",
       "name": "Packaging Corporation of America",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Paper & Plastic Packaging Products & Materials",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PLD",
       "name": "Prologis",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Industrial REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PLTR",
       "name": "Palantir Technologies",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PM",
       "name": "Philip Morris International",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Tobacco",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PNC",
       "name": "PNC Financial Services",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PNR",
       "name": "Pentair",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PNW",
       "name": "Pinnacle West Capital",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PODD",
       "name": "Insulet Corporation",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PPG",
       "name": "PPG Industries",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Specialty Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PPL",
       "name": "PPL Corporation",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PRU",
       "name": "Prudential Financial",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Life & Health Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PSA",
       "name": "Public Storage",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Self-Storage REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PSX",
       "name": "Phillips 66",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Refining & Marketing",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PTC",
       "name": "PTC Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PWR",
       "name": "Quanta Services",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Construction & Engineering",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "PYPL",
       "name": "PayPal",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "Q",
       "name": "Qnity Electronics",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductor Materials & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "QCOM",
       "name": "Qualcomm",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RCL",
       "name": "Royal Caribbean Group",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Hotels, Resorts & Cruise Lines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RDDT",
       "name": "Reddit",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "REG",
       "name": "Regency Centers",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Retail REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "REGN",
       "name": "Regeneron Pharmaceuticals",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RF",
       "name": "Regions Financial Corporation",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Regional Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RJF",
       "name": "Raymond James Financial",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Investment Banking & Brokerage",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RL",
       "name": "Ralph Lauren Corporation",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel, Accessories & Luxury Goods",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RMD",
       "name": "ResMed",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ROK",
       "name": "Rockwell Automation",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Electrical Components & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ROL",
       "name": "Rollins, Inc.",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Environmental & Facilities Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ROP",
       "name": "Roper Technologies",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Equipment & Instruments",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ROST",
       "name": "Ross Stores",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RSG",
       "name": "Republic Services",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Environmental & Facilities Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RTX",
       "name": "RTX Corporation",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "RVTY",
       "name": "Revvity",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SBAC",
       "name": "SBA Communications",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Telecom Tower REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SBUX",
       "name": "Starbucks",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Restaurants",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SCHW",
       "name": "Charles Schwab Corporation",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Investment Banking & Brokerage",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SHW",
       "name": "Sherwin-Williams",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Specialty Chemicals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SJM",
       "name": "J.M. Smucker Company (The)",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SKYD",
       "name": "Skydance",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Movies & Entertainment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SLB",
       "name": "Schlumberger",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Equipment & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SMCI",
       "name": "Supermicro",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SNA",
       "name": "Snap-on",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SNDK",
       "name": "Sandisk",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SNPS",
       "name": "Synopsys",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SO",
       "name": "Southern Company",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SOLV",
       "name": "Solventum",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Technology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SPG",
       "name": "Simon Property Group",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Retail REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SPGI",
       "name": "S&P Global",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges & Data",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SRE",
       "name": "Sempra",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "STE",
       "name": "Steris",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "STLD",
       "name": "Steel Dynamics",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Steel",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "STT",
       "name": "State Street Corporation",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "STX",
       "name": "Seagate Technology",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "STZ",
       "name": "Constellation Brands",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Distillers & Vintners",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SW",
       "name": "Smurfit Westrock",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Paper & Plastic Packaging Products & Materials",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SWK",
       "name": "Stanley Black & Decker",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SWKS",
       "name": "Skyworks Solutions",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SYF",
       "name": "Synchrony Financial",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Consumer Finance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SYK",
       "name": "Stryker Corporation",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "SYY",
       "name": "Sysco",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Food Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "T",
       "name": "AT&T",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Integrated Telecommunication Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TDG",
       "name": "TransDigm Group",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TDY",
       "name": "Teledyne Technologies",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Equipment & Instruments",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TECH",
       "name": "Bio-Techne",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TEL",
       "name": "TE Connectivity",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Manufacturing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TER",
       "name": "Teradyne",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductor Materials & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TFC",
       "name": "Truist Financial",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TGT",
       "name": "Target Corporation",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Consumer Staples Merchandise Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TJX",
       "name": "TJX Companies",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TKO",
       "name": "TKO Group Holdings",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Movies & Entertainment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TMO",
       "name": "Thermo Fisher Scientific",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TMUS",
       "name": "T-Mobile US",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Wireless Telecommunication Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TPL",
       "name": "Texas Pacific Land Corporation",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration & Production",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TPR",
       "name": "Tapestry, Inc.",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel, Accessories & Luxury Goods",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TRGP",
       "name": "Targa Resources",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Storage & Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TRMB",
       "name": "Trimble Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TROW",
       "name": "T. Rowe Price",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Asset Management & Custody Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TRV",
       "name": "Travelers Companies (The)",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TSCO",
       "name": "Tractor Supply",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Other Specialty Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TSLA",
       "name": "Tesla, Inc.",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TSN",
       "name": "Tyson Foods",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TT",
       "name": "Trane Technologies",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Building Products",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TTWO",
       "name": "Take-Two Interactive",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Home Entertainment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TWLO",
       "name": "Twilio",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Systems Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TXN",
       "name": "Texas Instruments",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TXT",
       "name": "Textron",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Aerospace & Defense",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "TYL",
       "name": "Tyler Technologies",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "UAL",
       "name": "United Airlines Holdings",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Passenger Airlines",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "UBER",
       "name": "Uber",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Passenger Ground Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "UDR",
       "name": "UDR, Inc.",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Multi-Family Residential REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "UHS",
       "name": "Universal Health Services",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Facilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ULTA",
       "name": "Ulta Beauty",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Other Specialty Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "UNH",
       "name": "UnitedHealth Group",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Managed Health Care",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "UNP",
       "name": "Union Pacific Corporation",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Rail Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "UPS",
       "name": "United Parcel Service",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Air Freight & Logistics",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "URI",
       "name": "United Rentals",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Trading Companies & Distributors",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "USB",
       "name": "U.S. Bancorp",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "V",
       "name": "Visa Inc.",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VEEV",
       "name": "Veeva Systems",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Technology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VICI",
       "name": "Vici Properties",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Hotel & Resort REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VLO",
       "name": "Valero Energy",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Refining & Marketing",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VLTO",
       "name": "Veralto",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Environmental & Facilities Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VMC",
       "name": "Vulcan Materials Company",
-      "sector": "Materials"
+      "sector": "Materials",
+      "subIndustry": "Construction Materials",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VMRK",
       "name": "Vivmark Residential",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Multi-Family Residential REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VRSK",
       "name": "Verisk Analytics",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Research & Consulting Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VRSN",
       "name": "Verisign",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Internet Services & Infrastructure",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VRT",
       "name": "Vertiv",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Electrical Components & Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VRTX",
       "name": "Vertex Pharmaceuticals",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VST",
       "name": "Vistra Corp.",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VTR",
       "name": "Ventas",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Health Care REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VTRS",
       "name": "Viatris",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VYLR",
       "name": "Vylor",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Agricultural Products & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "VZ",
       "name": "Verizon",
-      "sector": "Communication Services"
+      "sector": "Communication Services",
+      "subIndustry": "Integrated Telecommunication Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WAB",
       "name": "Wabtec",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Construction Machinery & Heavy Transportation Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WAT",
       "name": "Waters Corporation",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Life Sciences Tools & Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WDAY",
       "name": "Workday, Inc.",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Application Software",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WDC",
       "name": "Western Digital",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware, Storage & Peripherals",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WEC",
       "name": "WEC Energy Group",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WELL",
       "name": "Welltower",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Health Care REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WFC",
       "name": "Wells Fargo",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WM",
       "name": "Waste Management",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Environmental & Facilities Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WMB",
       "name": "Williams Companies",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Storage & Transportation",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WMT",
       "name": "Walmart",
-      "sector": "Consumer Staples"
+      "sector": "Consumer Staples",
+      "subIndustry": "Consumer Staples Merchandise Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WRB",
       "name": "W. R. Berkley Corporation",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WSM",
       "name": "Williams-Sonoma, Inc.",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Homefurnishing Retail",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WST",
       "name": "West Pharmaceutical Services",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Supplies",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WTW",
       "name": "Willis Towers Watson",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Insurance Brokers",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WY",
       "name": "Weyerhaeuser",
-      "sector": "Real Estate"
+      "sector": "Real Estate",
+      "subIndustry": "Timber REITs",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "WYNN",
       "name": "Wynn Resorts",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Casinos & Gaming",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "XEL",
       "name": "Xcel Energy",
-      "sector": "Utilities"
+      "sector": "Utilities",
+      "subIndustry": "Multi-Utilities",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "XOM",
       "name": "ExxonMobil",
-      "sector": "Energy"
+      "sector": "Energy",
+      "subIndustry": "Integrated Oil & Gas",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "XYL",
       "name": "Xylem Inc.",
-      "sector": "Industrials"
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery & Supplies & Components",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "XYZ",
       "name": "Block, Inc.",
-      "sector": "Financials"
+      "sector": "Financials",
+      "subIndustry": "Transaction & Payment Processing Services",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "YUM",
       "name": "Yum! Brands",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Restaurants",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ZBH",
       "name": "Zimmer Biomet",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Health Care Equipment",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ZBRA",
       "name": "Zebra Technologies",
-      "sector": "Information Technology"
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Equipment & Instruments",
+      "chinaAdr": false,
+      "chinaBy": null
     },
     {
       "symbol": "ZTS",
       "name": "Zoetis",
-      "sector": "Health Care"
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals",
+      "chinaAdr": false,
+      "chinaBy": null
     }
   ],
   "exclusions": {
@@ -2521,8 +4021,79 @@
         "kept": "NWSA"
       }
     ],
+    "duplicate": []
+  },
+  "flagged": {
     "chinaAdr": [],
     "chinaName": [],
-    "duplicate": []
-  }
+    "note": "中概股僅標記，不排除；S&P 500 為美國註冊指數，實測命中 0 檔"
+  },
+  "sectorSummary": [
+    {
+      "key": "XLK",
+      "gics": "Information Technology",
+      "label": "資訊科技",
+      "count": 76
+    },
+    {
+      "key": "XLF",
+      "gics": "Financials",
+      "label": "金融",
+      "count": 76
+    },
+    {
+      "key": "XLV",
+      "gics": "Health Care",
+      "label": "醫療保健",
+      "count": 60
+    },
+    {
+      "key": "XLY",
+      "gics": "Consumer Discretionary",
+      "label": "非必需消費",
+      "count": 47
+    },
+    {
+      "key": "XLP",
+      "gics": "Consumer Staples",
+      "label": "必需消費",
+      "count": 33
+    },
+    {
+      "key": "XLE",
+      "gics": "Energy",
+      "label": "能源",
+      "count": 21
+    },
+    {
+      "key": "XLI",
+      "gics": "Industrials",
+      "label": "工業",
+      "count": 83
+    },
+    {
+      "key": "XLB",
+      "gics": "Materials",
+      "label": "原物料",
+      "count": 24
+    },
+    {
+      "key": "XLRE",
+      "gics": "Real Estate",
+      "label": "房地產",
+      "count": 30
+    },
+    {
+      "key": "XLU",
+      "gics": "Utilities",
+      "label": "公用事業",
+      "count": 31
+    },
+    {
+      "key": "XLC",
+      "gics": "Communication Services",
+      "label": "通訊服務",
+      "count": 19
+    }
+  ]
 }

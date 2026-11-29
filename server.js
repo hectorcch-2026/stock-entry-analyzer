@@ -629,25 +629,23 @@ const server = http.createServer(async (req, res) => {
       const resolved = await resolveSymbol(raw);
 
       /*
-       * 中概股一律不分析 —— 這是固定規則，不是可用參數。
+       * ══════════════════════════════════════════════════════
+       * 中概股不再回 403（2026-11 需求變更）
+       * ══════════════════════════════════════════════════════
+       * 舊版這裡有一道 `403 EXCLUDED_CHINA_ADR`：使用者直接查 BABA 會被擋，
+       * 理由是「若只擋選股母體、放行單檔查詢，那分析這條路就繞過了規則」。
        *
-       * 為什麼連「使用者自己輸入」都要擋：
-       *   需求把「排除中概股」定為篩選流程的固定規則，並要求選股、回測、
-       *   分析都遵守。若只擋選股母體、放行單檔查詢，那「分析」這條路就
-       *   繞過了規則 —— 使用者直接打 BABA 就能拿到完整分析與推介判斷，
-       *   等於規則形同虛設。要嘛全部遵守，要嘛就不是固定規則。
+       * 那道邏輯在當時是對的，但它成立的前提（「中概股是必須排除的」）
+       * 已經被撤銷了。留著它會產生一個比原本的 bug 更嚴重的問題：
+       *   · 母體不再排除中概股，但個股頁仍擋 → 同一檔股票在篩選結果
+       *     看得到、點進去看不到，使用者只會覺得系統壞了。
+       *   · 而且錯誤訊息會說「已依固定規則排除」，那句話現在是假的。
        *
-       * 為什麼「美股限定」反而不在這裡擋：
-       *   兩者的作用域不同。美股限定是**標的池的範圍**（決定「系統會主動
-       *   去篩哪些股票」）；個股查詢是使用者明確指名的單檔研究，而港股
-       *   詳細頁是既有功能（`#/detail/0700.HK`）。把兩者混為一談會讓
-       *   既有港股頁面直接壞掉，那不是需求要的「限制篩選範圍」。
+       * 所以整段移除，不是把條件改鬆。中概股現在與其他美股完全相同。
+       *
+       * ⚠ 港股仍然可以查（原本就允許）：美股限定是「母體範圍」，
+       *   個股查詢是使用者指名的研究，兩者作用域不同。
        */
-      if (pool.CHINA_ADR.has(pool.normalizeTicker(resolved.symbol))) {
-        return sendError(res, 403, 'EXCLUDED_CHINA_ADR',
-          `${resolved.symbol} 屬於在美上市中國概念股，已依固定規則排除`,
-          '標的池與分析流程皆不納入中概股；請改用其他標的');
-      }
 
       const data = await analyzer.analyze(resolved.symbol);
 
@@ -1011,6 +1009,11 @@ const server = http.createServer(async (req, res) => {
       const rowsWithWatch = rows.map((r) => ({
         ...r,
         watched: watchSet.has(String(r.symbol || '').toUpperCase()),
+        /* 依現價算出的止賺／止蝕幅度。
+           為什麼不存進帳本：這是每秒都在變的衍生值，寫進去等於
+           用今天的價格改寫「當時設定的目標」。帳本必須只增不改。
+           放在回應裡，每次開啟頁面都是最新的，歷史紀錄也不受污染。 */
+        risk: trackerStore.riskFromNow(r),
       }));
 
       return sendJSON(res, 200, {
@@ -1640,7 +1643,17 @@ const server = http.createServer(async (req, res) => {
      *   period     d1|w1|m1|y1（預設 m1）——決定預設顯示哪個週期，不影響回傳內容
      *   sectors    逗號分隔版塊代碼（預設全部 11 個）
      *   perSector  每版塊檔數 1–30（預設 10）
+     *   level      sub|sector（預設 sub）——可視單位是子領域還是版塊
+     *   expand     版塊代碼（例如 XLK）——只顯示該版塊的子領域
      *   refresh=1  略過快取
+     *
+     * ── 為什麼 level 與 expand 都由後端算，而不是前端自己分組 ────
+     *   子領域的面積權值必須與版塊面積用**同一個全域分母**，
+     *   否則前端自行切分會累積浮點誤差，出現「子領域比所屬版塊大」。
+     *   而且前端拿不到母體分類（那是後端資料）。
+     *   所以後端一次把兩種層級都算好放在同一份回應裡：
+     *   `groups[].subGroups[]` 是完整階層，`view.units[]` 是這一幀該畫的格子。
+     *   前端切層級時只要換一個陣列來畫，零請求、零誤差。
      */
     if (pathname === '/api/rrg/treemap' && req.method === 'GET') {
       // 版塊驗證：與 /api/rrg 共用同一套規則，避免兩邊各自為政
@@ -1675,6 +1688,27 @@ const server = http.createServer(async (req, res) => {
       const sectorMeta = {};
       for (const s of rrg.SECTORS) sectorMeta[s.key] = s;
 
+      /* level：可視單位層級。只接受這兩個值，其餘視為參數錯誤 ——
+         靜默回退成預設值會讓「我明明帶了 level=sector」變成
+         「怎麼看起來一樣」，那比 400 更難查。 */
+      const levelRaw = q.level == null || q.level === '' ? 'sub' : String(q.level).toLowerCase();
+      if (levelRaw !== 'sub' && levelRaw !== 'sector') {
+        return sendError(res, 400, 'BAD_LEVEL',
+          `不支援的層級「${q.level}」`,
+          '可用層級：sub（GICS 子領域，預設）、sector（版塊）');
+      }
+
+      /* expand：只顯示某個版塊的子領域。空字串 = 不展開。
+         這裡只做「是不是已知版塊」的檢查，未知版塊直接 400，
+         而不是安靜地回全部 —— 那會讓「點 XLZ 展開」顯示全部版塊，
+         使用者會以為展開功能壞了。 */
+      const expandRaw = q.expand == null || q.expand === '' ? null : String(q.expand).toUpperCase();
+      if (expandRaw && !sectorMeta[expandRaw]) {
+        return sendError(res, 400, 'BAD_EXPAND',
+          `不支援的版塊「${q.expand}」`,
+          `可用版塊：${rrg.SECTORS.map((s) => s.key).join(', ')}`);
+      }
+
       let data;
       try {
         data = await treemapService.getTreemap(datasource, {
@@ -1683,6 +1717,8 @@ const server = http.createServer(async (req, res) => {
           period: periodRaw,
           refresh: q.refresh === '1',
           sectorMeta,
+          level: levelRaw,
+          expand: expandRaw,
         });
       } catch (e) {
         return sendError(res, 503, e.code || 'TREEMAP_FAILED', e.message, e.hint);
@@ -1697,6 +1733,13 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 200, {
         ...data,
         periods,
+        /* 層級選項：由後端定義，前端照著畫按鈕。
+           寫在後端是為了讓「有哪些層級」與「view.level 實際回傳什麼」
+           永遠一致 —— 若兩處各寫一份，加第三層時一定漏改一邊。 */
+        levels: [
+          { key: 'sub', label: '子領域', full: '以 GICS 主營業務子領域為單位', hint: '每個版塊拆成多個子領域格子' },
+          { key: 'sector', label: '版塊', full: '以版塊為單位', hint: '整張圖只有 11 個格子' },
+        ],
         /* 圖例刻度：每個週期的分級門檻，讓前端能畫出「顏色 ↔ 漲跌幅」對照。
            由後端提供而不是前端寫死，確保圖例與實際著色永遠一致。 */
         legend: treemap.PERIODS.map((p) => ({
