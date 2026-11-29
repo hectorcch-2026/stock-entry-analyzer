@@ -1387,7 +1387,9 @@ select.sf-input { cursor: pointer; }
 .screen-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 720px; }
 .screen-table thead th {
   position: sticky; top: 0; z-index: 1;
-  padding: 8px 9px; font-size: 11.5px; font-weight: 600;
+  /* 12.5px：表頭是「這欄是什麼」的唯一線索。這張表有 11 欄、
+     數值欄高達 7 個，表頭若比內容小到需要湊近，整張表就失去可讀性。 */
+  padding: 8px 9px; font-size: 12.5px; font-weight: 600;
   color: var(--text-3); text-align: left; white-space: nowrap;
   background: var(--surface-2); border-bottom: 1.5px solid var(--border);
 }
@@ -1395,7 +1397,10 @@ select.sf-input { cursor: pointer; }
 .screen-table th.st-sort { cursor: pointer; user-select: none; }
 .screen-table th.st-sort:hover { color: var(--brand); }
 .screen-table th.st-sort.sorted { color: var(--brand); font-weight: 700; }
-.sort-ind { font-size: 9px; margin-left: 2px; }
+/* 排序箭頭：9px 是為了讓它不搶過表頭文字，但 9px 的 ▼ 在螢幕上幾乎
+   只剩一個灰點，看不出指向上或下。改用 12.5px + 降色來做「次要」，
+   而不是用縮小字級——小到不可辨識就不是次要，是失效。 */
+.sort-ind { font-size: 12.5px; margin-left: 3px; opacity: .75; }
 
 .screen-table tbody td {
   padding: 9px; border-bottom: 1px solid var(--border); vertical-align: middle;
@@ -1437,7 +1442,11 @@ select.sf-input { cursor: pointer; }
   margin-left: 0.32em;
   text-align: right;
   color: var(--text-3);
-  font-size: 11px;
+  /* 12.5px 是本專案的可讀下限。這裡原本寫 11px，是把單位做得比數字小、
+     藉此拉出層次；但 11px 在 390px 的行動端實測偏細，而且單位是判斷
+     「這是百分比還是 ATR」的必要資訊，不是裝飾，不該低於下限。
+     改用顏色（--text-3）而非字級來區分層次。 */
+  font-size: 12.5px;
 }
 /* 「: 1」是比值形式，不是單位，但同樣要固定寬度才能讓數字成行。
    兩邊空白用 padding 撐開，避免視覺上黏在數字後面。 */
@@ -1446,10 +1455,14 @@ select.sf-input { cursor: pointer; }
 .st-sym { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
 .st-code { font-weight: 700; font-size: 13px; font-family: var(--mono); }
 .st-name {
-  font-size: 11.5px; color: var(--text-3);
+  /* 12.5px：公司名是「這列是哪一檔」的第二識別，僅次於代碼。
+     原本 11.5px 是為了讓 60 列更緊湊，但代碼已用 13px 粗體承擔掃視，
+     公司名退到 11.5px 只會讓人湊近看——省下的高度不值。 */
+  font-size: 12.5px; color: var(--text-3);
   max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.st-cur { font-size: 10.5px; color: var(--text-3); }
+/* .st-cur 已無任何引用（screen.js 不再輸出該節點），移除以免又是一個
+   低於可讀下限卻沒人使用的字級宣告。 */
 
 /* 評分徽章：等寬數字 + 固定寬度，讓 7 分與 100 分在欄內也對齊。
    numerals 用 tabular-nums 而不是靠 text-align:center —— 置中會讓
@@ -1469,7 +1482,9 @@ select.sf-input { cursor: pointer; }
 
 .verdict-pill {
   display: inline-block; padding: 2px 8px; border-radius: 999px;
-  font-size: 11px; font-weight: 600; white-space: nowrap;
+  /* 12.5px：這是整列唯一的「結論」，使用者常只看這一欄決定要不要細看。
+     11px 讓它比旁邊的數字還小，輕重關係是反的。 */
+  font-size: 12.5px; font-weight: 600; white-space: nowrap;
 }
 .vp-pos { background: var(--up-soft); color: var(--up); }
 .vp-neg { background: var(--down-soft); color: #0b7a44; }
@@ -1477,7 +1492,7 @@ select.sf-input { cursor: pointer; }
 
 .st-act { text-align: right; }
 .row-btn {
-  padding: 5px 11px; font-size: 12px; font-weight: 600; font-family: inherit;
+  padding: 5px 11px; font-size: 12.5px; font-weight: 600; font-family: inherit;
   color: var(--brand); background: var(--brand-soft);
   border: 1px solid #c7d7fd; border-radius: 7px; cursor: pointer; white-space: nowrap;
 }
@@ -1498,7 +1513,7 @@ select.sf-input { cursor: pointer; }
   display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap;
   margin: 0 0 9px; font-size: 13.5px; font-weight: 700; color: var(--text);
 }
-.sf-block-sub { font-size: 11.5px; font-weight: 500; color: var(--text-3); }
+.sf-block-sub { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
 .sf-verdict-line {
   margin: 0 0 10px; font-size: 12.5px; color: var(--text-2); line-height: 1.75;
 }
@@ -1515,17 +1530,17 @@ select.sf-input { cursor: pointer; }
 /* 版塊代碼與中文名：代碼固定等寬、中文不換行，兩欄對齊才掃得快 */
 .sf-sector-cell { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .sf-sector-key {
-  font-family: var(--mono); font-weight: 700; font-size: 12px;
+  font-family: var(--mono); font-weight: 700; font-size: 12.5px;
   padding: 1px 6px; border-radius: 5px;
   background: var(--surface-2); color: var(--text);
 }
 .sf-sector-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
-.sf-sector-name { font-size: 12px; color: var(--text-2); }
+.sf-sector-name { font-size: 12.5px; color: var(--text-2); }
 
 /* 判定標籤：優勢／觀察／迴避 */
 .sf-verdict {
   display: inline-block; padding: 2px 8px; border-radius: 999px;
-  font-size: 11px; font-weight: 700; white-space: nowrap;
+  font-size: 12.5px; font-weight: 700; white-space: nowrap;
 }
 .sfv-favored { background: #e9f8f1; color: #0b7a44; }
 .sfv-watch { background: #fdf6e3; color: #8a6212; }
@@ -1549,11 +1564,11 @@ select.sf-input { cursor: pointer; }
 .funnel-label { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
 .funnel-row.is-total .funnel-label,
 .funnel-row.is-result .funnel-label { color: var(--text); }
-.funnel-marker { font-family: var(--mono); color: var(--text-3); font-size: 11px; }
+.funnel-marker { font-family: var(--mono); color: var(--text-3); font-size: 12.5px; }
 .funnel-count {
   font-family: var(--mono); font-size: 13px; font-weight: 700; white-space: nowrap;
 }
-.funnel-count .fc-note { font-family: inherit; font-weight: 500; font-size: 11px; color: var(--text-3); }
+.funnel-count .fc-note { font-family: inherit; font-weight: 500; font-size: 12.5px; color: var(--text-3); }
 
 .sf-coverage {
   margin: 9px 0 0; font-size: 12px; color: var(--text-2); line-height: 1.7;
@@ -1576,7 +1591,7 @@ select.sf-input { cursor: pointer; }
 .screen-table td.st-sector-rank { width: 74px; }
 .st-sector-chip {
   display: inline-flex; align-items: center; gap: 5px;
-  font-size: 11.5px; color: var(--text-2); white-space: nowrap;
+  font-size: 12.5px; color: var(--text-2); white-space: nowrap;
 }
 /* 「不在母體」：這不是資料缺漏，是「這檔股票不在選股母體裡」。
    用中性灰 + 虛線框，避免被讀成錯誤（紅色）或正常值（實線框）。 */
@@ -1585,7 +1600,7 @@ select.sf-input { cursor: pointer; }
   border: 1px dashed var(--border);
   border-radius: 5px;
   padding: 0 5px;
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .screen-note {

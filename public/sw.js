@@ -80,7 +80,13 @@
 //          **必須升版**：舊 shell 供應的 screen.js 仍是錯位那一版。
 //          使用者不會看到錯誤訊息，只會覺得「數字對不上標題」——
 //          那是最難回報、也最容易被當成「原本就這樣」的一種問題。
-const VERSION = 'v1.0.22';
+// v1.0.23：選股表格的字級下限（styles.css）
+//          · 表頭、公司名、單位、判定標籤、版塊標籤、排序箭頭
+//            一律拉到 12.5px；移除死代碼 .st-cur
+//          為什麼必須升版：這條 12.5px 下限原本只覆蓋 #viewTracker，
+//          選股表格不在 .tab-panel 裡、也不是 tracker，兩邊都沒掃到，
+//          所以 11–11.5px 一路留著沒被發現。舊 CSS 仍會供應小字。
+const VERSION = 'v1.0.23';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

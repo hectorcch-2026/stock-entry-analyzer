@@ -170,6 +170,40 @@ t('A9 不使用 SA.pct 以外的自製正負號（避免 ++1.2%）', () => {
     'pctText 自行加「+」——SA.pct 已經加了，會變成 ++1.2%');
 });
 
+/*
+ * A10：選股表格的字級下限。
+ *
+ * 為什麼這條要進測試：本專案的 12.5px 下限原本只由 e2e-tracker 對
+ * #viewTracker 執行，選股表格完全不在它的掃描範圍內。而選股表格也
+ * 不在 .tab-panel 裡——行動端那段「把 .tab-panel .screen-table thead th
+ * 提到 12.5px」的覆寫對它無效。兩邊都漏，於是 11–11.5px 一直沒被發現。
+ *
+ * 這裡不掃整份 CSS（檔案裡仍有大量刻意的小字，例如角標、圖表刻度），
+ * 只鎖定選股表格實際會渲染的那幾個類別。
+ */
+t('A10 選股表格的可讀文字一律 ≥ 12.5px', () => {
+  // 注意：CSS 用 CRLF，錨點一律用 \r?\n
+  const rules = [
+    ['.screen-table thead th', /\.screen-table thead th\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.screen-table td.num', /\.screen-table td\.num\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.screen-table td.num .u', /\.screen-table td\.num \.u\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.st-name', /\.st-name\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.verdict-pill', /\.verdict-pill\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.st-sector-chip', /\.st-sector-chip\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.st-sector-chip.is-unknown', /\.st-sector-chip\.is-unknown\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.row-btn', /\.row-btn\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.sf-sector-key', /\.sf-sector-key\s*\{[^}]*font-size:\s*([\d.]+)px/],
+    ['.verdict-pill / .sort-ind', /\.sort-ind\s*\{[^}]*font-size:\s*([\d.]+)px/],
+  ];
+  const bad = [];
+  for (const [name, re] of rules) {
+    const m = CSS.match(re);
+    if (!m) { bad.push(name + '（找不到規則）'); continue; }
+    if (Number(m[1]) < 12.5) bad.push(`${name} = ${m[1]}px`);
+  }
+  assert.strictEqual(bad.length, 0, '低於 12.5px：' + bad.join('、'));
+});
+
 /* ============================================================
    B 執行期量測：真的開瀏覽器
    ============================================================ */
