@@ -426,6 +426,56 @@
     pred: '區間預測不可用',
   };
 
+  /**
+   * 市場環境（regime）區塊。
+   *
+   * ── 為什麼它與漏斗分開渲染 ────────────────────────────────
+   * renderFunnel 開頭有一段 `if (!f || !f.universe) { hide; return; }`。
+   * 若把 regime 併進那個函式，一旦漏斗資料缺失（例如預算用盡、
+   * 只跑了 0 檔），regime 也會跟著消失——但 regime 是**獨立於**
+   * 篩選結果的資訊，它不該被篩選結果的有無綁住。
+   *
+   * ── 為什麼 unknown 也要顯示 ────────────────────────────
+   * 「無法判定」是一個結論，不是「沒有資訊」。使用者看到一片空白，
+   * 會以為功能不存在；看到「無法判定 + 原因」，才知道是資料問題
+   * 而且知道去哪裡查。沉默是最糟的失敗模式。
+   */
+  function renderRegime(st) {
+    var wrap = $('screenRegimeWrap');
+    if (!wrap) return;
+    var r = st && st.marketRegime;
+    if (!r || !r.key) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+
+    var pill = $('screenRegimePill');
+    if (pill) {
+      pill.className = 'regime-pill is-' + (r.tone || 'muted');
+      pill.textContent = r.label || r.key;
+    }
+
+    var sub = $('screenRegimeSub');
+    if (sub) {
+      /*
+       * 明講「未參與篩選」。這句話必須出現，否則使用者會合理假設
+       * 這個狀態把某些股票擋掉了——而它完全沒有。
+       * 「這個資訊沒有作用」本身就是需要被說明的資訊。
+       */
+      sub.textContent = (r.benchmark ? r.benchmark + ' · ' : '') + '僅供參考，未參與篩選';
+    }
+
+    var detail = $('screenRegimeDetail');
+    if (detail) detail.textContent = r.detail || '';
+
+    var hint = $('screenRegimeHint');
+    if (hint) {
+      hint.textContent = r.hint || '';
+      hint.className = 'sf-coverage' + (r.tone === 'warn' || r.tone === 'bad' ? ' is-warn' : '');
+    }
+  }
+
   function renderFunnel(st) {
     var wrap = $('screenFunnelWrap');
     var box = $('screenFunnel');
@@ -574,6 +624,9 @@
     $('screenEmpty').hidden = true;
     $('screenReasons').hidden = true;
     $('screenNote').hidden = true;
+
+    // 市場環境：獨立於漏斗，資料缺失時仍可能顯示「無法判定」
+    renderRegime(st);
 
     // Gate 漏斗：每一關淘汰幾檔（取代原本的版塊兩張表）
     renderFunnel(st);

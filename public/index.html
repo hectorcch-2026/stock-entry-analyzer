@@ -864,6 +864,27 @@
           不足的有 94 檔」，那是可查證的資料狀態。後者才能引導行動。
       -->
       <div class="sector-flow-wrap" id="screenFunnelWrap" hidden>
+        <!--
+          市場狀態（regime）。
+          刻意放在漏斗「之前」，因為它描述的是整個環境，而漏斗描述
+          的是本輪的處理結果——先看環境，再看結果，順序才符合因果。
+
+          這裡不加 hidden，由 JS 決定顯示或隱藏，理由是它的可見性
+          取決於資料是否可用（unknown 時仍要顯示，因為「不知道」
+          本身是使用者需要知道的資訊）。
+        -->
+        <div class="sf-block" id="screenRegimeWrap" hidden>
+          <h3 class="sf-block-title">
+            市場環境
+            <span class="sf-block-sub" id="screenRegimeSub"></span>
+          </h3>
+          <div class="regime-line">
+            <span class="regime-pill" id="screenRegimePill"></span>
+            <span class="regime-detail" id="screenRegimeDetail"></span>
+          </div>
+          <p class="sf-coverage" id="screenRegimeHint"></p>
+        </div>
+
         <div class="sf-block">
           <h3 class="sf-block-title">
             資格漏斗
