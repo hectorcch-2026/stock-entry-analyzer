@@ -403,6 +403,17 @@
     noAdr: '無法計算平均振幅',
     adr: '平均振幅低於 2.5%',
     atrPct: 'ATR% 超過 8%',
+    /*
+     * atrDegenerate 是上一輪（v1.0.24）新增的代碼，但這裡漏了標籤。
+     * 後果是漏斗上直接印出英文字串 `atrDegenerate`，而它旁邊每一列
+     * 都是中文說明——使用者會以為那是某種內部錯誤。
+     *
+     * 這一類「後端加了代碼、前端忘了標籤」的縫隙不會報錯，
+     * 只會安靜地顯示一個看不懂的字。所以任何新增 fail() 代碼都應
+     * 同步檢查這張表。
+     */
+    atrDegenerate: 'ATR 近乎為零（退化）',
+    zoneCollapsed: '買區結構坍塌',
     noStage: '缺少均線資料',
     stage2: '不在第二階段上升趨勢',
     avgVol: '均量低於 100 萬股',
@@ -478,6 +489,34 @@
       var bits = [];
       if (f.survivalRate != null) {
         bits.push('存活率 ' + f.survivalRate + '%（' + f.passedGate + ' / ' + f.universe + '）');
+      }
+      /*
+       * ── 為什麼同時報「兩種分母」，而且不判定哪個對 ──────────
+       *
+       * RS 百分位的分母有兩種算法，兩者都算得出來，差別只在語意：
+       *   全母體（目前採用）：跟「所有分析成功的標的」比
+       *   僅過 Gate（舊算法）：跟「已通過硬門檻的同儕」比
+       *
+       * 前者不會因門檻鬆緊而變動，分數有絕對意義；
+       * 後者語意上更貼近「跟同儕比」，但會讓調整 A 條件影響 B 的判定。
+       *
+       * 後端已經算好兩個值，這裡就照實並列，並把關鍵的那一個數字
+       * ——「有多少檔因為這個選擇而跨過及格線」——單獨說出來，
+       * 因為那才是使用者判斷「該不該在意」的依據。
+       * 平均位移 20 個百分位若沒有改變任何一檔的結論，那就不重要；
+       * 位移只有 3 個百分位但翻轉了 5 檔，那才該在意。
+       */
+      var rs = st.relativeStrength;
+      if (rs && rs.comparison && rs.comparison.sampleSize) {
+        var c = rs.comparison;
+        var shift = (c.meanShift >= 0 ? '+' : '') + c.meanShift;
+        var part = 'RS 分母：全母體 ' + rs.universe + ' 檔'
+          + '（舊算法僅過 Gate ' + rs.gateOnlyUniverse + ' 檔）'
+          + '，百分位平均位移 ' + shift;
+        if (c.crossedMinScore != null) {
+          part += '，因此跨過 ' + st.minAiScore + ' 分線的有 ' + c.crossedMinScore + ' 檔';
+        }
+        bits.push(part);
       }
       if (f.note) bits.push(f.note);
       else if (f.healthy === true) bits.push('門檻運作正常（存活率落在 10%–90% 之間）');
