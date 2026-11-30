@@ -57,6 +57,7 @@ const newsSides = require('./lib/news-sides');
 const newsKeywords = require('./lib/news-keywords');
 const newsViewpoints = require('./lib/news-viewpoints');
 const sectorMacroAi = require('./lib/sector-macro-ai');
+const research = require('./lib/agents/orchestrator');
 const macroCharts = require('./lib/macro-charts');
 const ratesForecast = require('./lib/rates-forecast');
 const picksTracker = require('./lib/picks-tracker');
@@ -2191,6 +2192,86 @@ const server = http.createServer(async (req, res) => {
         coverage: matrix.coverage || [],
         failures: m.failures || [],
       });
+    }
+
+    /*
+     * GET /api/research?symbol=AAPL&question=…&mode=auto
+     *               &agents=3&dataCalls=4&budgetMs=120000&refresh=1
+     *
+     * 多智能體研究（移植自 TauricResearch/TradingAgents 的委派模型）。
+     *
+     * ── 為什麼是「單檔」而不是「整份名單」──────────────────────
+     *
+     * 一次研究會派 2–3 個研究員，每個各自打 quote / statements / news。
+     * 若開放給整份 30–40 檔的名單，就是幾百次上游請求 —— 這正是先前
+     * 觸發 Yahoo 403 的規模。所以這個端點一次只處理一個標的，
+     * 由使用者從結果列點進來（一次點一檔），成本可預期且可控。
+     *
+     * ── 參數為什麼要限縮 ──────────────────────────────────────
+     *
+     * agents / dataCalls 直接決定外部請求量，必須有上限：
+     *   agents    1–4（預設 3）
+     *   dataCalls 1–8（預設 4）
+     *   budgetMs  20–240 秒（預設 120）
+     * 不設上限的話，一個 curl 就能讓伺服器替它打上百次上游。
+     */
+    if (pathname === '/api/research' && req.method === 'GET') {
+      const symbol = String(q.symbol || '').trim().toUpperCase();
+      if (!symbol) {
+        return sendError(res, 400, 'NO_SYMBOL', '缺少 symbol 參數',
+          '用法：/api/research?symbol=AAPL');
+      }
+      if (!/^[A-Z0-9.\-^]{1,24}$/.test(symbol)) {
+        return sendError(res, 400, 'BAD_SYMBOL', `不支援的代號「${symbol}」`,
+          '只接受英數代號（例如 AAPL、0700.HK、^GSPC）');
+      }
+
+      const modeRaw = String(q.mode || 'auto').toLowerCase();
+      if (!['auto', 'llm', 'rule'].includes(modeRaw)) {
+        return sendError(res, 400, 'BAD_MODE', `不支援的 mode「${q.mode}」`,
+          '可用：auto（預設）、llm（強制）、rule（只用規則層）');
+      }
+
+      const num = (raw, def, lo, hi) => {
+        const n = Number(raw);
+        if (!Number.isFinite(n)) return def;
+        return Math.max(lo, Math.min(hi, Math.round(n)));
+      };
+      const limits = {
+        subagents: num(q.agents, 3, 1, 4),
+        dataCalls: num(q.dataCalls, 4, 1, 8),
+        turnMs: num(q.budgetMs, 120000, 20000, 240000),
+      };
+
+      if (q.refresh === '1') research.resetCache();
+
+      try {
+        const out = await research.research({
+          symbol,
+          question: q.question ? String(q.question).slice(0, 500) : undefined,
+          mode: modeRaw,
+          limits,
+        });
+
+        /*
+         * 200 一律回，即使 mode 是 'rule'。
+         * 「LLM 不可用」不是錯誤狀態 —— 規則層資料本身是有效的回應，
+         * 只是內容較少。用 5xx 表示會讓前端把可用的資料當成失敗丟掉。
+         */
+        return sendJSON(res, 200, out);
+      } catch (e) {
+        if (e && e.code === 'NO_SYMBOL') {
+          return sendError(res, 400, 'NO_SYMBOL', e.message, '請帶上 symbol 參數');
+        }
+        /*
+         * Agent 定義壞掉（AgentFileError）是**設定錯誤**，不是使用者輸入錯誤，
+         * 所以回 500 並把檔名與行號吐出來 —— 那個訊息是修復的唯一線索。
+         */
+        if (e && e.name === 'AgentFileError') {
+          return sendError(res, 500, 'AGENT_CONFIG', '研究員定義檔有誤', e.message);
+        }
+        return sendError(res, 502, 'RESEARCH_FAILED', '研究流程失敗', e.message);
+      }
     }
 
     if (pathname === '/api/notify' && req.method === 'POST') {

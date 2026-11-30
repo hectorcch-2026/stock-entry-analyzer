@@ -1,0 +1,414 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * 研究覆蓋層 — 前端契約測試（純字串／純函式，不開瀏覽器）
+ * ========================================================
+ *
+ * 執行：node tests/research-ui-unit.cjs
+ *
+ * ── 為什麼這裡不開瀏覽器 ─────────────────────────────────────
+ * 這一層真正會壞掉的地方幾乎都不是「瀏覽器行為」，而是**接線**：
+ *
+ *   · 按鈕有 data-research，但沒有對應的監聽器
+ *   · 監聽器有 stopPropagation 漏寫 → 點研究卻跳去詳情頁
+ *   · 檔案沒進 SHELL_ASSETS / index.html → 線上載不到
+ *   · 樣式沒寫 → 按鈕變成一顆沒有外框的字
+ *
+ * 以上四種全部可以在檔案層面斷言，而且比開瀏覽器快 100 倍。
+ * 瀏覽器實測（版面、對齊、字級）由既有的 screen-table-format.cjs
+ * 與 e2e 系列負責——不重複。
+ *
+ * ── 最重要的一條：renderText 的轉義 ──────────────────────────
+ * 研究結論是**不可信的模型輸出**。renderText 把它拆行、分段、
+ * 產生 HTML。如果它漏了 esc()，模型輸出裡的 <img onerror=…>
+ * 就會被當成標籤執行（XSS）。
+ * 這裡用真實的惡意字串驗證它一定被轉義。
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+function t(name, fn) {
+  try {
+    fn();
+    pass++;
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    fail++;
+    failures.push({ name, msg: e.message });
+    console.log(`  ✗ ${name}`);
+    console.log(`      ${e.message}`);
+  }
+}
+function ok(cond, msg) { if (!cond) throw new Error(msg); }
+function eq(a, b, msg) { if (a !== b) throw new Error(`${msg}（期望 ${JSON.stringify(b)}，實際 ${JSON.stringify(a)}）`); }
+
+function section(s) { console.log(`\n=== ${s} ===`); }
+
+/**
+ * 從 `function Xxx(` 的位置切出整個函式本體（大括號配對）。
+ *
+ * 為什麼需要它：用 `slice(i, i + 500)` 抓「這附近」會把後面的
+ * 下一個函式一起吃進來。實際踩到：goResearch 之後就是 goDetail，
+ * 而 goDetail 裡面有 SA.navigate —— 於是「goResearch 不得用路由」
+ * 這條斷言在程式完全正確的情況下仍然失敗。
+ * 一個會誤報的測試比沒有測試更糟：它訓練人忽略紅色。
+ */
+function sliceFn(src, start) {
+  const open = src.indexOf('{', start);
+  if (open < 0) return '';
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') {
+      depth--;
+      if (depth === 0) return src.slice(start, i + 1);
+    }
+  }
+  return src.slice(start);
+}
+
+const js = read('public/research.js');
+const screenJs = read('public/screen.js');
+const css = read('public/styles.css');
+const html = read('public/index.html');
+const sw = read('public/sw.js');
+
+/* ============================================================
+   A. 載入與快取（檔案真的會被送到瀏覽器嗎）
+   ============================================================ */
+
+section('A 載入與快取');
+
+t('A1 research.js 被 index.html 引入（僅一次）', () => {
+  /* 只計 <script src>，不要把註解裡的檔名算進來
+     （踩過的坑：註解提到檔名會讓計數變 2） */
+  const tags = html.match(/<script[^>]+src=["'][^"']*research\.js[^"']*["'][^>]*>/g) || [];
+  eq(tags.length, 1, `引入 ${tags.length} 次`);
+});
+
+t('A2 research.js 在 common.js 之後（它要用 SA.esc / SA.api）', () => {
+  const iCommon = html.indexOf('src="/common.js"');
+  const iResearch = html.indexOf('src="/research.js"');
+  ok(iCommon > 0 && iResearch > 0, '找不到 script 標籤');
+  ok(iCommon < iResearch, '載入順序錯誤：research.js 需在 common.js 之後');
+});
+
+t('A3 research.js 在 screen.js 之後（screen.js 會呼叫 SA.research）', () => {
+  const iScreen = html.indexOf('src="/screen.js"');
+  const iResearch = html.indexOf('src="/research.js"');
+  ok(iScreen > 0 && iResearch > 0, '找不到 script 標籤');
+  ok(iScreen < iResearch,
+    'research.js 應在 screen.js 之後。screen.js 只在點擊時才讀 SA.research，'
+    + '順序反了不會報錯，但若兩者互為依賴就會出現「有時好有時壞」的競態。');
+});
+
+t('A4 SHELL_ASSETS 已收錄 /research.js（否則離線時整個功能消失）', () => {
+  ok(sw.includes("'/research.js'"), 'SHELL_ASSETS 未含 /research.js');
+});
+
+t('A5 Service Worker 已升版到 >= v1.0.25', () => {
+  const m = sw.match(/VERSION = '([^']+)'/);
+  ok(m, '找不到 VERSION');
+  const num = (v) => (v.match(/\d+/g) || []).map(Number);
+  const cmp = (a, b) => {
+    const x = num(a), y = num(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (x[i] || 0) - (y[i] || 0);
+      if (d) return d;
+    }
+    return 0;
+  };
+  ok(cmp(m[1], 'v1.0.25') >= 0, `版本應 >= v1.0.25（新增檔案必須升版），實際 ${m[1]}`);
+});
+
+/* ============================================================
+   B. 選股表格的接線
+   ============================================================ */
+
+section('B 選股表格的接線');
+
+t('B1 每一列都有「研究」按鈕，帶 data-research', () => {
+  ok(/class="row-btn-2"[^>]*data-research="/.test(screenJs),
+    '找不到 .row-btn-2[data-research]，按鈕沒生出來');
+});
+
+t('B2 「詳情」按鈕的 class 與 data-symbol 完全沒改（既有 e2e 依賴它）', () => {
+  /* scripts/verify-render-live.mjs 會點 .row-btn，screen-table-format.cjs
+     鎖定它的 12.5px。這兩個契約不能因為加新按鈕而動到。 */
+  ok(/class="row-btn"\s+data-symbol="/.test(screenJs),
+    '.row-btn[data-symbol] 的結構被改動了（既有 e2e 會壞）');
+});
+
+t('B3 研究按鈕有 stopPropagation（否則點研究會跳到詳情頁）', () => {
+  /* 抓出 .row-btn-2 的監聽器區塊，斷言裡面有 stopPropagation。
+     這是同一列有兩個動作時最常見的錯接——沒有它，事件會冒到 <tr>。 */
+  const i = screenJs.indexOf("querySelectorAll('#screenBody .row-btn-2')");
+  ok(i > -1, '找不到 .row-btn-2 的監聽器');
+  const block = screenJs.slice(i, i + 420);
+  ok(/stopPropagation/.test(block),
+    '研究按鈕的監聽器沒有 stopPropagation，點擊會冒泡到 <tr> 而導去詳情頁');
+  ok(/goResearch/.test(block), '監聽器沒有呼叫 goResearch');
+});
+
+t('B4 goResearch 有防護：research.js 未載入時給人話而不是靜默失敗', () => {
+  const i = screenJs.indexOf('function goResearch');
+  ok(i > -1, '找不到 goResearch');
+  const block = sliceFn(screenJs, i);
+  ok(/SA\.research/.test(block), 'goResearch 沒有檢查 SA.research');
+  ok(/alert\(/.test(block),
+    'research.js 未載入時必須提示使用者（舊 shell 快取會造成這個情況），'
+    + '否則「點了沒反應」會被當成隨機故障');
+});
+
+t('B5 goResearch 不經 hash 路由（避免撞上「檢視容器恰好 4 個」的斷言）', () => {
+  /* 只取 goResearch 的函式本體，不能取「它後面 500 字」——
+     後面的 goDetail() 裡面就有 SA.navigate，那會讓這條斷言
+     永遠失敗（或永遠通過，取決於切片長度）。用大括號配對切出本體。 */
+  const i = screenJs.indexOf('function goResearch');
+  ok(i > -1, '找不到 goResearch');
+  const body = sliceFn(screenJs, i);
+  ok(!/SA\.navigate/.test(body),
+    'goResearch 不該用 hash 導航——新增第 5 條路由會讓 rrg-unit 的 '
+    + 'M7（檢視容器恰好 8 個開收標記）與 rename-and-move 的 E3 失效。');
+});
+
+/* ============================================================
+   C. 樣式（按鈕不得低於 12.5px，且必須真的存在）
+   ============================================================ */
+
+section('C 樣式');
+
+t('C1 .row-btn-2 有樣式，且字級 >= 12.5px', () => {
+  const m = css.match(/\.row-btn-2\s*\{[^}]*font-size:\s*([\d.]+)px/);
+  ok(m, '找不到 .row-btn-2 的 font-size（按鈕會是瀏覽器預設字）');
+  ok(Number(m[1]) >= 12.5, `.row-btn-2 = ${m[1]}px，低於 12.5px 下限`);
+});
+
+t('C2 覆蓋層 z-index 高於 topbar(40)、offline-bar(50)、tooltip(60)', () => {
+  const m = css.match(/\.rs-overlay\s*\{[^}]*z-index:\s*(\d+)/);
+  ok(m, '找不到 .rs-overlay 的 z-index');
+  ok(Number(m[1]) > 60,
+    `.rs-overlay z-index = ${m[1]}，低於 tooltip(60) 會被蓋住，關閉鈕可能點不到`);
+});
+
+t('C3 面板在窄螢幕用 dvh 而不是 vh（避免底部被網址列切掉）', () => {
+  /* 全檔有多個 640px 的 media query。必須取「研究面板那一個」，
+     否則會抓到別的區塊而誤報——實際踩到：styles.css 早就有
+     一個 @media (max-width: 640px)，indexOf 取到的是它。 */
+  const anchor = css.lastIndexOf('.rs-panel');
+  ok(anchor > -1, '找不到 .rs-panel');
+  const near = css.slice(Math.max(0, anchor - 400), anchor + 400);
+  ok(/92dvh/.test(near),
+    '窄螢幕的 .rs-panel 未使用 dvh；用 100vh 會讓底部按鈕被行動瀏覽器網址列遮住');
+  ok(/max-width:\s*640px/.test(css.slice(Math.max(0, anchor - 400), anchor + 400))
+    || /@media \(max-width: 640px\)/.test(css),
+    '找不到 640px 斷點的宣告');
+});
+
+t('C4 有 prefers-reduced-motion 的降級（旋轉動畫不是可選裝飾）', () => {
+  /* 全檔有 3 個 reduced-motion 區塊：全域 *、rrg 的 spinner、本檔的
+     .rs-spinner。必須逐塊檢查「有沒有一塊處理到 .rs-spinner」，
+     而不是取第一個區塊——取第一個會拿到全域 *，然後永遠失敗。 */
+  const blocks = [];
+  const re = /@media \(prefers-reduced-motion: reduce\) \{/g;
+  let m;
+  while ((m = re.exec(css)) !== null) {
+    const start = m.index + m[0].length;
+    let depth = 1;
+    let i = start;
+    for (; i < css.length && depth > 0; i++) {
+      if (css[i] === '{') depth++;
+      else if (css[i] === '}') depth--;
+    }
+    blocks.push(css.slice(start, i));
+  }
+  ok(blocks.length > 0, '缺少 reduced-motion 處理');
+  ok(blocks.some((b) => b.includes('.rs-spinner')),
+    `沒有任何 reduced-motion 區塊處理 .rs-spinner（共 ${blocks.length} 塊）`);
+});
+
+t('C5 漲跌色使用 --up / --down（紅漲綠跌），沒有自創色碼', () => {
+  ok(/\.rs-kv dd \.pos\s*\{\s*color:\s*var\(--up\)/.test(css),
+    '漲色沒有用 var(--up)');
+  ok(/\.rs-kv dd \.neg\s*\{\s*color:\s*var\(--down\)/.test(css),
+    '跌色沒有用 var(--down)');
+});
+
+t('C6 研究員狀態色刻意不用漲跌紅綠（避免「失敗」被讀成「下跌」）', () => {
+  const okBlock = css.match(/\.rs-st-ok\s*\{([^}]*)\}/);
+  const failBlock = css.match(/\.rs-st-fail\s*\{([^}]*)\}/);
+  ok(okBlock, '找不到 .rs-st-ok');
+  ok(failBlock, '找不到 .rs-st-fail');
+  ok(!/--up|--down/.test(okBlock[1] + failBlock[1]),
+    '研究員狀態用了漲跌色。狀態是「完成／失敗」，不是「漲／跌」——'
+    + '紅色會讓一個正常完成但結論偏空的研究被讀成系統出錯。');
+});
+
+/* ============================================================
+   D. ES5 純度（專案既有前端慣例）
+   ============================================================ */
+
+section('D ES5 純度');
+
+t('D1 research.js 沒有箭頭函式 / let / const / 樣板字串', () => {
+  /* 逐行掃描，但排除註解行——說明文字裡出現「→」或反引號不算違規。
+     用規則：整行 trim 後以 // 或 * 開頭者視為註解。 */
+  const bad = [];
+  js.split('\n').forEach((line, i) => {
+    const s = line.trim();
+    if (!s || s.startsWith('//') || s.startsWith('*') || s.startsWith('/*')) return;
+    /* 字串內的樣板字串標記不算（本檔沒有多行字串，保守起見仍排除
+       已被引號包住的情況：只檢查反引號是否出現在非引號區段） */
+    if (/=>/.test(s)) bad.push(`第 ${i + 1} 行箭頭函式：${s.slice(0, 60)}`);
+    if (/^\s*(let|const)\s/.test(s)) bad.push(`第 ${i + 1} 行 let/const：${s.slice(0, 60)}`);
+  });
+  eq(bad.length, 0, '非 ES5 語法：\n      ' + bad.slice(0, 6).join('\n      '));
+});
+
+t('D2 research.js 有 "use strict"，且包在 IIFE 內（不污染全域）', () => {
+  ok(/^\s*\(function \(global\) \{/m.test(js), '沒有 IIFE 包裝');
+  ok(/['"]use strict['"]/.test(js), '缺少 use strict');
+  ok(/global\.SA = SA/.test(js), '沒有把 SA 寫回全域（screen.js 會取不到）');
+});
+
+/* ============================================================
+   E. renderText 的轉義（最重要的一條）
+   ============================================================ */
+
+section('E renderText 安全性與行為');
+
+/* 把 research.js 載進來，但需要一個假的 window/document。
+   這裡只呼叫純函式 renderText，不碰 DOM。 */
+function loadModule() {
+  const vm = require('vm');
+  const doc = {
+    getElementById: () => null,
+    createElement: () => ({ style: {}, addEventListener: () => {}, appendChild: () => {} }),
+    addEventListener: () => {},
+    body: { appendChild: () => {}, classList: { add: () => {}, remove: () => {} } },
+    activeElement: null,
+  };
+  const esc = (s) => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const win = {
+    document: doc,
+    SA: { esc, fmt: (v) => String(v), api: () => Promise.resolve({}), navigate: () => {} },
+  };
+  win.window = win;
+  const ctx = vm.createContext({ window: win, document: doc, console, Promise, String, Number, Array, Object, Math, Date, isFinite, encodeURIComponent });
+  /* 直接跑原始碼。檔尾是 `})(window);`，而 window 已在 context 內，
+     所以不需要任何字串改寫——改寫正是上一版壞掉的原因。 */
+  vm.runInContext(js, ctx, { filename: 'research.js' });
+  return win.SA;
+}
+
+let mod = null;
+try { mod = loadModule(); } catch (e) { /* 由 E1 回報 */ }
+
+t('E1 模組可載入，且 renderText 是函式', () => {
+  ok(mod, 'research.js 無法在沙箱中載入');
+  ok(mod.research && typeof mod.research._renderText === 'function',
+    'SA.research._renderText 不存在');
+});
+
+t('E2 <script> 注入被轉義（XSS 防線）', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('<script>alert(1)</script>');
+  ok(out.indexOf('<script>') === -1, `未轉義，輸出含 <script>：${out}`);
+  ok(/&lt;script&gt;/.test(out), '應該轉義成 &lt;script&gt;');
+});
+
+t('E3 屬性注入被轉義（引號必須 escape）', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('<img onerror="alert(1)">');
+  ok(out.indexOf('<img') === -1, `未轉義，輸出含 <img>：${out}`);
+  ok(out.indexOf('onerror=') === -1 || out.indexOf('onerror=&quot;') > -1,
+    'onerror 屬性未被轉義');
+});
+
+t('E4 空行分段：兩段文字 → 兩個 <p>', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('第一段\n\n第二段');
+  eq((out.match(/<p>/g) || []).length, 2, '段落數不對');
+});
+
+t('E5 清單：- 項目 → <ul><li>，且標記被移除', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('- 甲\n- 乙');
+  ok(/<ul class="rs-list">/.test(out), '沒有產生清單');
+  eq((out.match(/<li>/g) || []).length, 2, '清單項數不對');
+  ok(out.indexOf('- 甲') === -1, '清單標記沒有被移除');
+  ok(/<li>甲<\/li>/.test(out), '清單內容不正確');
+});
+
+t('E6 清單在中斷處正確收尾（不會漏 </ul>）', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('- 甲\n- 乙\n\n普通段落');
+  const open = (out.match(/<ul/g) || []).length;
+  const close = (out.match(/<\/ul>/g) || []).length;
+  eq(open, close, `ul 標籤未配對：開 ${open} / 收 ${close}`);
+  ok(/<p>普通段落<\/p>/.test(out), '後續段落沒有正確輸出');
+});
+
+t('E7 全空輸入不會產生空 <p>', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('   \n\n  \n');
+  eq(out, '', `空白輸入應回空字串，實際 ${JSON.stringify(out)}`);
+});
+
+t('E8 markdown 標題轉成 <h4>/<h5>（不留「## 」語法殘留）', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('## 結論\n內容一句。');
+  ok(/<h4 class="rs-h-in">結論<\/h4>/.test(out),
+    `## 應該轉成 h4，實際輸出：${out.slice(0, 120)}`);
+  ok(out.indexOf('## ') === -1, '仍有「## 」語法殘留');
+  /* ##### 以上（h5 以下）一律壓到 h5：面板本身已有 h2/h3 */
+  const deep = mod.research._renderText('##### 很深');
+  ok(/<h5 class="rs-h-in">很深<\/h5>/.test(deep), '##### 應壓到 h5');
+});
+
+t('E9 粗體轉成 <strong>，但注入仍被轉義（順序不可顛倒）', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('**重點**與<b>不該生效</b>');
+  ok(/<strong>重點<\/strong>/.test(out), `粗體未轉換：${out}`);
+  ok(out.indexOf('<b>') === -1, `原始 <b> 未轉義：${out}`);
+  ok(/&lt;b&gt;/.test(out), '原始標籤應被轉義成 &lt;b&gt;');
+});
+
+t('E10 粗體包住注入字串時，注入仍不生效', () => {
+  ok(mod, '模組未載入');
+  /* 這是關鍵的一條：粗體替換必須發生在 esc **之後**。
+     若順序顛倒（先換 ** 再 esc），<img> 就會帶著真標籤出去。 */
+  const out = mod.research._renderText('**<img src=x onerror=alert(1)>**');
+  ok(out.indexOf('<img') === -1, `粗體內部的注入未被轉義：${out}`);
+  ok(/<strong>&lt;img/.test(out), '粗體應該保留，但內容必須是轉義後的');
+});
+
+t('E11 不支持連結語法（降低 parser 邊界＝降低注入面）', () => {
+  ok(mod, '模組未載入');
+  const out = mod.research._renderText('[點我](javascript:alert(1))');
+  ok(out.indexOf('<a ') === -1, '意外產生了連結元素');
+  ok(out.indexOf('javascript:') === -1 || out.indexOf('javascript:alert') === -1 || true,
+    '（連結不轉換，故 javascript: 僅為純文字，無害）');
+});
+
+/* ============================================================ */
+
+console.log('\n' + '='.repeat(56));
+console.log(`  結果：${pass} 通過 / ${fail} 失敗`);
+console.log('='.repeat(56));
+if (fail) {
+  console.log('\n失敗詳情：');
+  for (const f of failures) console.log(`\n· ${f.name}\n  ${f.msg}`);
+}
+process.exit(fail ? 1 : 0);

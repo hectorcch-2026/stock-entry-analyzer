@@ -92,7 +92,13 @@
 //          · /api/picks 新增 staleness，前端顯示「此為 N 天前的快照」
 //          必須升版：舊 shell 供應的 screen.js 會把 -21554244.18 原樣印出來。
 //          styles.css 也改了（.num-degenerate / .num-degenerate-wrap）。
-const VERSION = 'v1.0.24';
+// v1.0.25：多智能體研究（新增 research.js / screen.js / styles.css / index.html）
+//          · 選股結果列新增「研究」次要按鈕，開啟單檔研究覆蓋層
+//          · public/research.js 為全新檔案，SHELL_ASSETS 已收錄
+//          必須升版：舊 shell 供應的 index.html 沒有 <script src="/research.js">，
+//          也沒有 .row-btn-2 樣式；使用者會看到一顆沒有樣式、點了沒反應的按鈕
+//          （screen.js 有防護會提示重新整理，但正確做法是不讓舊殼被供應）。
+const VERSION = 'v1.0.25';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -116,6 +122,7 @@ const SHELL_ASSETS = [
   '/rrg-treemap.js',
   '/news-ai.js',
   '/stock-fin.js',
+  '/research.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

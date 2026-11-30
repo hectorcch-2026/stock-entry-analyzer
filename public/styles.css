@@ -1524,13 +1524,30 @@ select.sf-input { cursor: pointer; }
 .vp-neg { background: var(--down-soft); color: #0b7a44; }
 .vp-neu { background: var(--surface-2); color: var(--text-2); }
 
-.st-act { text-align: right; }
+.st-act { text-align: right; white-space: nowrap; }
 .row-btn {
   padding: 5px 11px; font-size: 12.5px; font-weight: 600; font-family: inherit;
   color: var(--brand); background: var(--brand-soft);
   border: 1px solid #c7d7fd; border-radius: 7px; cursor: pointer; white-space: nowrap;
 }
 .row-btn:hover { background: #e2ebff; }
+
+/* 「研究」——次要動作。
+   刻意做得比 .row-btn 輕（白底、灰框），因為它要 20–60 秒且會
+   消耗外部 LLM 配額；視覺上與「詳情 →」等重會讓使用者以為兩個
+   都是毫秒級的免費操作。
+   字級仍維持 12.5px：它是可讀文字，不是裝飾圖示。 */
+.row-btn-2 {
+  margin-left: 6px;
+  padding: 5px 9px; font-size: 12.5px; font-weight: 600; font-family: inherit;
+  color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 7px;
+  cursor: pointer; white-space: nowrap;
+}
+.row-btn-2:hover { background: var(--surface-2); color: var(--text); border-color: var(--text-3); }
+.row-btn-2:focus-visible, .row-btn:focus-visible {
+  outline: 2px solid var(--brand); outline-offset: 2px;
+}
 
 /* ============================================================
    版塊輪動選股流程（三階段漏斗）
@@ -5189,4 +5206,441 @@ div.fomc-next {
 
 @media (max-width: 860px) {
   .rec-basis-body { grid-template-columns: 1fr; gap: 14px; }
+}
+
+/* ============================================================
+   多智能體研究 — 覆蓋層
+   ------------------------------------------------------------
+   為什麼是 fixed 覆蓋層而非新頁面：見 public/research.js 檔頭。
+   簡單說，本專案已有測試把「檢視容器恰好 4 個」與「每個導航都
+   接到 showView 處理過的容器」釘死；新增第 5 條路由必須同時
+   改那兩支測試，而引入新能力時修改既有測試的約束是最不該做的。
+
+   z-index 取 100：高於 topbar(40)、offline-bar(50) 與
+   rrg tooltip(60)。覆蓋層若被 topbar 蓋住，關閉鈕會點不到。
+   ============================================================ */
+
+.rs-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(16, 24, 40, .48);
+  /* 背景鎖住捲動（見 research.js 的 body.rs-locked）。這裡也要寫，
+     因為 iOS Safari 對 body overflow 的處理與桌面不同。 */
+  overscroll-behavior: contain;
+}
+
+/* 開啟研究面板時鎖住背景捲動。
+   不用 body { overflow: hidden } 是因為那會讓桌面版捲軸消失、
+   整頁寬度跳動 15px，背後表格會左右位移一下。 */
+body.rs-locked { overflow: hidden; }
+
+.rs-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 780px;
+  max-height: calc(100vh - 48px);
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 64px -12px rgba(16, 24, 40, .32);
+  /* 內容超出時只讓「內文」捲動，標題與底部按鈕固定——
+     否則使用者要滾到最底才找得到「關閉」。 */
+  overflow: hidden;
+}
+
+/* ---------------- 標題列 ---------------- */
+
+.rs-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px 13px;
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+.rs-head-main { min-width: 0; }
+.rs-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  color: var(--text);
+}
+.rs-sub {
+  margin: 3px 0 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--brand);
+}
+.rs-close {
+  flex: 0 0 auto;
+  width: 30px; height: 30px;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+  font-size: 15px;
+  font-family: inherit;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  /* 觸控目標不得小於 30px，否則手機上很難點中 */
+}
+.rs-close:hover { background: var(--border); color: var(--text); }
+
+/* ---------------- 內容 ---------------- */
+
+.rs-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 18px;
+  /* 12.5px 是本專案「可讀文字下限」：研究結論是本面板的正文，
+     比表格數值更需要可讀性，因此用 13.5px。 */
+  font-size: 13.5px;
+  line-height: 1.72;
+  color: var(--text-2);
+}
+
+.rs-block { margin: 0 0 18px; }
+.rs-block:last-child { margin-bottom: 0; }
+
+.rs-h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 9px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  color: var(--text);
+}
+.rs-h3-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* ---------------- 模式標示 ---------------- */
+
+.rs-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
+.rs-badge {
+  padding: 2px 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+/* 「已彙整」用品牌藍，「未經彙整」用警示橘。
+   刻意**不**用漲跌紅綠：那是「內容立場」的顏色，不是「完成度」的顏色。
+   一份結論偏空但已完整彙整的研究，用綠色標記會被讀成系統出錯。 */
+.rs-badge-ok { background: var(--brand-soft); color: var(--brand); }
+.rs-badge-warn { background: var(--warn-soft); color: var(--warn); }
+
+.rs-meta-text {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.rs-meta-time { font-size: 12.5px; color: var(--text-3); }
+
+.rs-note {
+  margin: 0 0 12px;
+  padding: 8px 11px;
+  font-size: 12.8px;
+  line-height: 1.66;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--warn);
+}
+
+/* ---------------- 行情快照 ---------------- */
+
+.rs-kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.rs-kv > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  background: var(--surface);
+}
+.rs-kv dt { margin: 0; font-size: 12.5px; color: var(--text-3); }
+.rs-kv dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+/* 紅漲綠跌（華人市場慣例），由 research.js 掛 pos/neg class */
+.rs-kv dd .pos, .rs-report .pos, .rs-kv dd .neg, .rs-report .neg { font-weight: 700; }
+.rs-kv dd .pos { color: var(--up); }
+.rs-kv dd .neg { color: var(--down); }
+.rs-kv dd .flat { color: var(--text-2); }
+
+/* ---------------- 研究結論正文 ---------------- */
+
+.rs-report { color: var(--text-2); }
+.rs-report p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.78; }
+.rs-report p:last-child { margin-bottom: 0; }
+.rs-list {
+  margin: 0 0 11px;
+  padding-left: 20px;
+  display: grid;
+  gap: 5px;
+}
+.rs-list li { font-size: 13.5px; line-height: 1.7; }
+.rs-report strong { color: var(--text); font-weight: 700; }
+
+/* 報告內的標題（模型輸出的 ## / ###）。
+   視覺上刻意比 .rs-h3（區塊標題）小一級：區塊標題是**我們的**結構，
+   模型輸出的標題是**內容**，兩者混成同一級會讓畫面失去層級。
+   用 h4/h5 而非 h2/h3，同時也讓螢幕閱讀器的階層正確。 */
+.rs-h-in {
+  margin: 14px 0 7px;
+  color: var(--text);
+  letter-spacing: .2px;
+}
+h4.rs-h-in { font-size: 13.5px; font-weight: 700; }
+h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.rs-h-in:first-child { margin-top: 0; }
+
+/* ---------------- 規則層 / 錯誤 ---------------- */
+
+.rs-block-warn {
+  padding: 12px 14px;
+  background: var(--warn-soft);
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--warn);
+}
+.rs-rule-disc { margin: 0; font-size: 12.8px; line-height: 1.68; color: var(--warn); }
+.rs-rule-err {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.rs-error { padding: 8px 0; }
+.rs-error-title {
+  margin: 0 0 7px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+.rs-error-msg {
+  margin: 0 0 7px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.rs-error-hint {
+  margin: 0 0 6px;
+  font-size: 12.8px;
+  line-height: 1.68;
+  color: var(--text-3);
+}
+
+/* ---------------- 研究員紀錄 ---------------- */
+
+.rs-runs { display: grid; gap: 8px; }
+.rs-run {
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.rs-run-head {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.rs-run-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.rs-run-st {
+  padding: 1px 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 5px;
+}
+/* 狀態色與漲跌無關：完成＝品牌藍、截斷＝警示橘、失敗＝灰。
+   失敗不用紅色——紅色在本站代表「下跌」，而一個研究員失敗
+   不代表空方訊號。 */
+.rs-st-ok { background: var(--brand-soft); color: var(--brand); }
+.rs-st-part { background: var(--warn-soft); color: var(--warn); }
+.rs-st-fail { background: var(--surface-2); color: var(--text-3); border: 1px solid var(--border); }
+.rs-run-ms {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.rs-run-tools {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.rs-run-err {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  color: var(--warn);
+}
+
+/* ---------------- 統計 ---------------- */
+
+.rs-block-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 9px 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+.rs-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12.5px;
+}
+.rs-stat-k { color: var(--text-3); }
+.rs-stat-v {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- 載入中 ---------------- */
+
+.rs-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 26px 16px;
+}
+.rs-spinner {
+  width: 26px; height: 26px;
+  margin-bottom: 14px;
+  border: 2.6px solid var(--border);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: rs-spin .8s linear infinite;
+}
+@keyframes rs-spin { to { transform: rotate(360deg); } }
+/* 尊重系統的「減少動態效果」偏好。
+   前庭功能敏感的使用者會因為持續旋轉而不適；這不是可選的裝飾。 */
+@media (prefers-reduced-motion: reduce) {
+  .rs-spinner { animation: none; border-top-color: var(--border-strong); }
+  .rs-overlay { transition: none; }
+}
+.rs-loading-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+.rs-loading-note {
+  margin: 0 0 6px;
+  max-width: 400px;
+  font-size: 13px;
+  line-height: 1.72;
+  color: var(--text-2);
+}
+.rs-loading-sub {
+  margin: 0;
+  max-width: 400px;
+  font-size: 12.5px;
+  line-height: 1.66;
+  color: var(--text-3);
+}
+
+/* ---------------- 底部按鈕列 ---------------- */
+
+.rs-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  flex: 0 0 auto;
+}
+.rs-btn {
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rs-btn:hover { background: var(--surface-2); color: var(--text); }
+.rs-btn-primary {
+  color: #fff;
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.rs-btn-primary:hover { background: #1a44c2; color: #fff; }
+
+.rs-btn:focus-visible, .rs-close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* ---------------- 窄螢幕 ---------------- */
+
+@media (max-width: 640px) {
+  .rs-overlay {
+    padding: 0;
+    align-items: flex-end;   /* 手機上從底部彈出，符合單手操作 */
+  }
+  .rs-panel {
+    max-width: none;
+    /* 100dvh 而非 100vh：行動瀏覽器的網址列會伸縮，
+       100vh 會讓面板底部被切掉一條。dvh 才對應「實際可見高度」。 */
+    max-height: 92dvh;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .rs-body { padding: 14px 15px; }
+  .rs-head { padding: 14px 15px 11px; }
+  .rs-foot { padding: 11px 15px; }
+  /* 底部按鈕在窄螢幕上平分整行，避免「關閉」被擠到換行後才出現 */
+  .rs-foot .rs-btn { flex: 1 1 0; text-align: center; }
+  .rs-kv { grid-template-columns: 1fr 1fr; }
 }

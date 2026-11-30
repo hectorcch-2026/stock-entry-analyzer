@@ -912,7 +912,21 @@
          */
         + '<td class="num st-plan">' + planCell(r) + '</td>'
         + '<td class="st-verdict">' + verdictPill(r.verdict) + '</td>'
-        + '<td class="st-act"><button type="button" class="row-btn" data-symbol="' + esc(r.symbol) + '">詳情 →</button></td>'
+        + '<td class="st-act">'
+        /*
+         * 兩個動作，主次分明：
+         *   · 「詳情 →」是既有主動作（完整技術分析），維持原樣與原 class，
+         *     因為 scripts/verify-render-live.mjs 會點 `.row-btn`，
+         *     而 tests/screen-table-format.cjs 鎖定它的 12.5px 字級。
+         *   · 「研究」是新增的次要動作（多智能體研究，單檔）。
+         *
+         * 為什麼研究不是主動作：它要 20–60 秒且呼叫外部 LLM，
+         * 而「看技術分析」是毫秒級且已有完整資料。把慢的那個做成
+         * 主按鈕，等於讓最常見的操作變慢。
+         */
+        + '<button type="button" class="row-btn" data-symbol="' + esc(r.symbol) + '">詳情 →</button>'
+        + '<button type="button" class="row-btn-2" data-research="' + esc(r.symbol) + '">研究</button>'
+        + '</td>'
         + '</tr>';
     }).join('');
 
@@ -1056,12 +1070,43 @@
         goDetail(b.dataset.symbol);
       });
     });
+    /*
+     * 「研究」按鈕：必須 stopPropagation，否則事件會冒到 <tr>，
+     * 於是使用者點「研究」卻被導去詳情頁——研究面板根本沒開。
+     * 這是同一列有兩個動作時最常見的錯誤接法。
+     */
+    Array.prototype.forEach.call(document.querySelectorAll('#screenBody .row-btn-2'), function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        goResearch(b.dataset.research);
+      });
+    });
     Array.prototype.forEach.call(document.querySelectorAll('#screenBody .sc-row'), function (tr) {
       tr.addEventListener('click', function () { goDetail(tr.dataset.symbol); });
       tr.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goDetail(tr.dataset.symbol); }
       });
     });
+  }
+
+  /**
+   * 進入多智能體研究（單檔）。
+   *
+   * 為什麼不透過 hash 路由：見 public/research.js 檔頭——新增路由會
+   * 撞上兩支既有測試對「檢視容器恰好 4 個」與「導航必須接上 showView」
+   * 的斷言。這裡直接呼叫覆蓋層，不動路由。
+   *
+   * 為什麼要防 research.js 沒載入：它是獨立檔案，若快取還是舊 shell
+   * （sw.js 未升版）就可能不存在。那時要給一句人話，而不是讓
+   * 「點擊沒反應」在使用者眼中變成隨機故障。
+   */
+  function goResearch(symbol) {
+    if (!symbol) return;
+    if (!SA.research || typeof SA.research.open !== 'function') {
+      window.alert('研究功能尚未載入，請重新整理頁面（Ctrl/Cmd + Shift + R）。');
+      return;
+    }
+    SA.research.open(symbol);
   }
 
   function goDetail(symbol) {
