@@ -277,6 +277,34 @@ npm run test:offline     EXITCODE=0
 | `spec.llm || llm` → `llm` | B8、B9 |
 | `getNews({symbol})` → `getNews(symbol, …)` | A4 |
 
+### 線上部署驗證（只用唯讀端點）
+
+部署後以**不會觸發任何工作或通知**的端點確認，共四項：
+
+```bash
+B=https://stock-entry-analyzer.onrender.com
+
+curl -s "$B/api/health"                    # 200  271 B
+curl -s -o /dev/null -w '%{http_code}\n' "$B/research.js"    # 200  22891 B
+curl -s "$B/" | grep -c 'research\.js'    # 1
+curl -s "$B/sw.js" | grep -oE "VERSION = '[^']+'"           # v1.0.25
+curl -s "$B/api/research?symbol=AAPL&mode=rule&agents=1&dataCalls=1"
+```
+
+| 檢查 | 結果 |
+|---|---|
+| `/api/health` | 200，`llm.configured: true`、`telegram: true` |
+| `/research.js` | 200，`text/javascript`，22.9 KB |
+| `/` 的 `<script src>` 清單 | `research.js` 出現 **1 次**，且是**最後一個**（排在 `stock-fin.js` 之後） |
+| `sw.js` 的 `VERSION` | 已是 `v1.0.25` → R1 的換版確實生效 |
+| `/api/research?mode=rule` | 200，**8 ms**，`llmUsage: null`，`subagentsStarted: 0` |
+
+最後一項是關鍵：`ruleLayer.quote` 回傳完整資料（AAPL 355.83、score 63.9、`verdict: 偏多，等回檔`、`riskReward: 1.74`），而 `research` 是**空陣列**、`answer` 是**空字串**。
+
+這正是設計要的行為——**規則層有資料就給資料，模型沒跑就不假造一段報告**。如果 `mode=rule` 也回一份看起來合理的文字，那就代表某處偷偷呼叫了 LLM，而使用者無從分辨。
+
+> 依專案既有約定，部署驗證**絕不使用** `?notify=1` 或 `?run=1`——那會真的發 Telegram 訊息或觸發排程，把「確認部署」變成「製造副作用」。
+
 ---
 
 ## 七、介面與使用
