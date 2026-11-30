@@ -80,6 +80,21 @@ function mkRow(over = {}) {
     zoneUpper: 98,
     zoneStop: 92,
     zoneTarget: 108,
+    /*
+     * VCP 收窄與逼近新高速度 —— 2026-11 取代 pctAbove52wLow /
+     * pctFrom52wHigh 的新趨勢因子材料。
+     *
+     * 為什麼基準要給「理想值」（tightening 1、收斂 +8）：
+     *   H2 是「滿分情境接近 100」的測試，它需要一個所有因子都拿滿的
+     *   基準列。若這裡給 null，趨勢因子的 15 分會拿不到，H2 就無法
+     *   驗證「權重總和 100 且能真的達到」。
+     *   各因子缺值的行為由 H6/H7 單獨測試。
+     */
+    vcpTightening: 1,
+    vcpPairs: 3,
+    vcpFallback: false,
+    vcpRangePct: 8,
+    highConvPct: 8,
     stage2: {
       aboveMa50: true, aboveMa150: true, aboveMa200: true,
       ma150AboveMa200: true, ma50AboveLong: true, ma200Rising: true,
@@ -267,18 +282,87 @@ t('H4 極端量（RVOL > 5）反而扣分，但不會歸零', () => {
   assert.ok(volOf(8) <= volOf(5), 'RVOL 越大不該越高分');
 });
 
-t('H5 進場位置取絕對值（貼近均線才是好位置，上下皆然）', () => {
+t('H5 進場位置不再對稱：貼近均線最高，跌破均線與追高都不好', () => {
   /*
-   * 為什麼用絕對值：太遠代表追高（風險大），太負代表已跌破（趨勢可能壞了）。
-   * 理想是「貼著均線」。若實作漏了 Math.abs，跌破均線反而會拿到
-   * 比貼近均線更高的分數 —— 那是把「趨勢壞了」當成「好買點」。
+   * ── 為什麼這條從「絕對值」改成「不對稱」 ──────────────────
+   *
+   * 舊版斷言 entryOf(0.2) === entryOf(-0.2)，理由是「上下兩側同距離
+   * 應該同分」。但那個對稱性是**錯的**，而且是本系統的一個策略矛盾：
+   *
+   *   站上均線 0.2 ATR  → 貼著支撐的強勢股（好）
+   *   跌破均線 0.2 ATR  → 剛剛失守的股票（壞）
+   *
+   * 兩者的後續期望值不同，同分等於放棄區分。舊版之所以那樣寫，
+   * 是因為它把「距均線的絕對距離」當成「追高程度」，但那混淆了
+   * 「上方偏離」與「下方偏離」——前者是追高風險，後者是趨勢轉壞。
+   *
+   * 新規則（見 gate.js 的說明）：
+   *   · |dist| ≤ 1.5 ATR  → 0.75–1.0（回檔型最佳）
+   *   · 1.5–3 ATR        → 0.5–0.75（突破型可接受，不再直接歸零）
+   *   · 3–5 ATR          → 0.2–0.5（追高）
+   *   · > 5 ATR          → 0
+   *   · 跌破均線          → 上限 0.3（趨勢可能已壞）
+   *
+   * 這也修正了「最強勢的股票被扣分」的問題：一檔剛從整理突破、
+   * 離 20 日線 2 ATR 的股票，在舊公式下拿 0 分，現在拿約 0.67。
    */
   const entryOf = (d) => gate.score(mkRow({ distMa20Atr: d }), { rsPct: 50 })
     .detail.find((x) => x.key === 'entry').score;
 
-  assert.strictEqual(entryOf(0.2), entryOf(-0.2),
-    '同樣距離的上下兩側應得同分（絕對值）');
-  assert.ok(entryOf(0.2) > entryOf(2.5), '貼近均線應高於遠離均線');
+  assert.ok(entryOf(0.2) > entryOf(-0.2),
+    `站上均線應高於跌破均線（前者是強勢，後者是轉壞）：${entryOf(0.2)} vs ${entryOf(-0.2)}`);
+  assert.ok(entryOf(0.2) > entryOf(2.5), '貼近均線應高於偏離均線');
+  assert.ok(entryOf(2.0) > 0,
+    `偏離 2 ATR 不該歸零（剛突破的股票離均線 2 ATR 是正常的）：實際 ${entryOf(2.0)}`);
+  assert.ok(entryOf(-1) <= 4.5,
+    `跌破均線 1 ATR 應被壓低（上限 0.3 × 15 = 4.5）：實際 ${entryOf(-1)}`);
+  assert.ok(entryOf(-4) < entryOf(-1), '跌破越多應該越低分');
+  assert.ok(entryOf(6) === 0, '偏離 6 ATR 應為 0 分（明顯追高）');
+});
+
+t('H6 趨勢因子用 VCP 收窄，不再用 52 週區間（會分歧）', () => {
+  /*
+   * 為什麼要有這一條：舊趨勢因子用 pctAbove52wLow / pctFrom52wHigh，
+   * 而通過 Stage 2 的股票幾乎必然同時滿足這兩條（實測 25 檔平均
+   * 14.4/15、標準差 1.08、得分率 96%）—— 它對「哪檔更好」毫無區辨力。
+   *
+   * 新因子用 VCP 收窄（回檔是否逐次變淺）與逼近新高速度，
+   * 兩者都必然分歧。這條測試釘住「同樣通過 Stage 2、但 VCP 不同的
+   * 兩檔股票，趨勢分數必須不同」。
+   */
+  const trendOf = (over) => gate.score(mkRow(over), { rsPct: 50 })
+    .detail.find((d) => d.key === 'trend').score;
+
+  const tight = trendOf({ vcpTightening: 1, highConvPct: 8 });
+  const loose = trendOf({ vcpTightening: 0, highConvPct: -8 });
+
+  assert.strictEqual(tight, 15, `理想 VCP 應拿滿 15 分，實際 ${tight}`);
+  assert.strictEqual(loose, 0, `無收窄且遠離新高應拿 0 分，實際 ${loose}`);
+  assert.ok(tight - loose >= 10,
+    `VCP 差異應造成明顯分數差異（≥10 分），實際 ${tight - loose}`);
+
+  /*
+   * 關鍵回歸保護：舊版的兩個 52 週欄位**不得**再影響趨勢分數。
+   * 若有人把舊公式加回來，這條會紅。
+   */
+  const withOld = trendOf({ pctFrom52wHigh: 4, pctAbove52wLow: 45, vcpTightening: 0, highConvPct: -8 });
+  assert.strictEqual(withOld, 0,
+    '52 週區間欄位不應再影響趨勢分數（53 週高低已被 Gate 的 G9 涵蓋）');
+});
+
+t('H7 趨勢因子缺值時給 0 分，不是給中間分', () => {
+  /*
+   * 缺資料代表無從判斷。給中間分等於假裝「它還不錯」，
+   * 那會讓資料缺漏的股票排在有完整資料的股票前面。
+   * 這與本檔其他因子的缺值策略一致。
+   */
+  const trendOf = (over) => gate.score(mkRow(over), { rsPct: 50 })
+    .detail.find((d) => d.key === 'trend').score;
+
+  assert.strictEqual(trendOf({ vcpTightening: null, highConvPct: null }), 0,
+    '兩項都缺值應為 0 分');
+  assert.ok(trendOf({ vcpTightening: null, highConvPct: 8 }) > 0,
+    '只有 VCP 缺值時，逼近新高仍應給分');
 });
 
 console.log('\n=== 選項解析：布林參數 ===\n');

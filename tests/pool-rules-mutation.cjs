@@ -183,6 +183,33 @@ fileMutation(
 
 console.log('\n=== 變異測試：標的池規則 ===\n');
 
+/*
+ * ── 進行中標記（跨行程的還原保證）───────────────────────────
+ *
+ * `finally { restore() }` 擋得住拋錯，擋不住**行程被殺**。
+ * 實際發生過：整包測試跑在 600 秒上限下被 SIGTERM 砍掉，
+ * 當時某個檔案正處於「改壞」狀態，而下一輪把壞檔當成原始檔
+ * 還原回去，於是把錯誤固化進工作區。
+ *
+ * 所以動手前先寫一個標記，正常收尾才刪。若下次啟動時標記還在，
+ * 就代表上一輪沒有正常結束，原始碼不可信 —— 直接拒絕執行，
+ * 而不是在不可信的基準上做變異（那會產生一整批假結果）。
+ */
+const fsM = require('fs');
+const pathM = require('path');
+const MARK = pathM.join(__dirname, '.mutation-inflight');
+if (fsM.existsSync(MARK)) {
+  console.log('✗ 發現殘留的進行中標記 tests/.mutation-inflight');
+  console.log('  上一輪變異測試沒有正常結束，原始碼可能停在改壞的狀態。');
+  console.log('  請先確認：git diff lib/ public/');
+  process.exit(1);
+}
+fsM.writeFileSync(MARK, `pool-rules-mutation started ${new Date().toISOString()}\n`, 'utf8');
+const clearMark = () => { try { fsM.unlinkSync(MARK); } catch {} };
+process.on('exit', clearMark);
+process.on('SIGINT', () => { clearMark(); process.exit(130); });
+process.on('SIGTERM', () => { clearMark(); process.exit(143); });
+
 const baseline = runTest();
 const baseCounts = counts(baseline.out);
 if (!baseline.ok) {

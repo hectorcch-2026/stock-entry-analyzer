@@ -323,6 +323,17 @@ console.log('\n=== 篩選器強制排除 ===\n');
  * 所以樁必須代表一支「在真實世界裡真的會通過 Gate 的股票」：
  * 500 根 K 線、無缺值、$100 股價、2,000 萬股均量（ADTV = $2B）、
  * 3% 平均振幅、ATR 2%、完整多頭排列。
+ *
+ * ── 2026-11 補上 vcp / convergence ────────────────────────
+ * 這一輪把「趨勢品質」從兩個 52 週靜態指標換成 VCP 收窄 + 高點收斂。
+ * 那兩個新欄位由 analyzer 的 snapshot 產出（vcpPattern 只要 30 根
+ * K 線就能算），所以**任何** 500 根 K 線的真實分析結果都一定有值。
+ *
+ * 樁若沒有這兩個欄位，就不是「一支合格的股票」，而是「一支資料
+ * 殘缺的股票」——趨勢因子會拿 0 分，總分掉到 55 分左右而過不了
+ * MIN_SCORE。那時 D6/D7 會紅，看起來像「中概股排除規則壞了」，
+ * 但實際上排除規則完全正常，只是樁不像真實資料。
+ * 這正是上面那段註解警告過的同一種假象，只是換了一個欄位。
  */
 function mkAnalysis(sym) {
   return {
@@ -344,6 +355,14 @@ function mkAnalysis(sym) {
         ma50: 98, ma150: 95, ma200: 92,
         pctFrom52wHigh: 4, pctAbove52wLow: 45,
       },
+      /* 回檔逐次收窄（20% → 12% → 7%）＝ 理想的 VCP 收縮 */
+      vcp: {
+        tightening: 1, pairs: 3, contractingPairs: 2,
+        firstDepth: 20, lastDepth: 7.06, fallback: false,
+        depths: [20, 12, 7.06], rangePct: 8,
+      },
+      /* 距 52 週高點的距離在 20 根內縮小 8 個百分點 → 動能仍在增強 */
+      convergence: { now: 4, prev: 12, delta: 8 },
     },
     buyZone: { lower: 95, upper: 98, stopLoss: 90, target: 110 },
     backtest: { horizons: { 20: { winRate: 0.6 } }, samples: 50 },

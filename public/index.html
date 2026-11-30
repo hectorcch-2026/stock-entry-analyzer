@@ -820,12 +820,26 @@
         </div>
 
         <!--
-          版塊輪動前置已移除。
-          版塊資訊（GICS sector）現在是**後置去重標籤**，不是可選的篩選階段：
-          所有股票都先過 Gate 再按五因子評分排序，只在最後一步避免
-          「兩檔押同一個風險」。因此沒有開關——它不是選項，是流程的一部分。
-          詳見 docs/選股邏輯重構_流動性與動能路線.md。
+          風險控制：帳戶規模與單筆風險預算。
+
+          這兩欄**不影響篩選結果**，只用來把「停損」換算成「買幾股」。
+          放在這裡而不是另一頁，是因為使用者看到名單的當下就要決定買多少；
+          離開這一頁去查計算器，實際上就是不會算。
+
+          ⚠ 語意必須寫清楚：單筆風險是「帳戶最大虧損百分比」，
+          不是「部位佔帳戶百分比」。兩者差 7 倍（見 lib/gate.js 的說明），
+          而畫面上兩句話都讀得通，所以標籤不能只寫「風險 %」。
         -->
+        <div class="sf-flow-row">
+          <label class="sf-inline">
+            <span class="sf-k">帳戶規模（USD）</span>
+            <input id="fEquity" class="sf-input" type="number" min="1000" max="1000000000" step="1000" value="100000" inputmode="numeric">
+          </label>
+          <label class="sf-inline">
+            <span class="sf-k">單筆最大虧損（帳戶 %）</span>
+            <input id="fRiskPct" class="sf-input" type="number" min="0.1" max="10" step="0.1" value="1" inputmode="decimal">
+          </label>
+        </div>
 
         <div class="sf-actions">
           <button type="submit" id="screenBtn" class="primary-btn" formnovalidate>
@@ -926,6 +940,13 @@
               <th class="num st-sort" data-sort="distAtr">距買區 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="atrPct">波動 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="rrRatio">盈虧比 <span class="sort-ind"></span></th>
+              <!--
+                交易計畫欄：建議股數（主）+ 目標價（次）。
+                刻意不下 data-sort —— 股數不是一個可以排序的「好壞」指標
+                （它取決於帳戶規模與停損距離，不是標的品質）。
+                給它排序會讓使用者以為「股數多 = 好」，那是錯的。
+              -->
+              <th class="num st-plan" title="建議股數依帳戶規模與停損距離換算；懸停任一列可看出場規則">部位 / 目標</th>
               <th class="st-verdict">技術面</th>
               <th class="st-act"></th>
             </tr>

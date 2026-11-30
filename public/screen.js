@@ -122,6 +122,87 @@
     return numFixed(v, 2) + unit(': 1');
   }
 
+  /**
+   * 交易計畫格：建議股數（主）+ 目標價（次）。
+   *
+   * ── 為什麼要有這一格 ────────────────────────────────────
+   *
+   * 系統原本只有「停損」，沒有「買多少」。同樣是 7% 停損，
+   * 買 10% 與 50% 部位，帳戶風險差 5 倍——而畫面上完全看不出差別。
+   *
+   * ⚠ 兩層顯示的理由：
+   *   主行放股數，是因為那是下單要填的數字，最需要一眼看到。
+   *   次行放目標價與來源，因為使用者會問「這個目標怎麼來的」——
+   *   targetSource='atr' 代表是 ATR 推估（壓力位太近被跳過），
+   *   'resistance' 代表採用了更遠的實際壓力位。
+   *
+   * 為什麼缺值要顯示「—」而不是空白：
+   *   空白會被讀成「0 股」，那是完全相反的結論。
+   */
+  function planCell(r) {
+    /*
+     * r 可能是 null / undefined：舊快照、或後端某次改動少了欄位時，
+     * 這裡會直接 `r.position` 而拋 TypeError。
+     *
+     * 拋錯的後果不是「這一格空白」，而是**整個 renderResult 中斷**——
+     * 表格維持上一次的內容或全空，而錯誤只出現在 console。
+     * 使用者看到的是「按了篩選沒反應」，看不到任何原因。
+     * 一格畫不出來是小事，整張表畫不出來是大事，所以這裡先收斂成 {}。
+     */
+    r = r || {};
+    var pos = r.position;
+    var tgt = r.zoneTarget;
+    var src = r.targetSource;
+
+    var main;
+    if (pos && pos.shares > 0) {
+      main = '<span class="st-shares">' + pos.shares + '</span>' + unit('股');
+    } else if (pos && pos.shares === 0) {
+      main = '<span class="st-shares is-zero" title="風險預算不足以買進 1 股">0</span>' + unit('股');
+    } else {
+      main = '—';
+    }
+
+    var sub = '';
+    if (tgt != null && isFinite(tgt)) {
+      var srcTxt = src === 'resistance' ? '壓力位' : src === 'atr' ? 'ATR×3' : '';
+      sub = '<span class="st-tgt">' + fmt(tgt) + (srcTxt ? ' ' + srcTxt : '') + '</span>';
+    }
+
+    /*
+     * tooltip 放完整算式與出場規則。這些資訊太長，塞進表格會讓
+     * 每一列高度不一致（表格會變成鋸齒狀，難掃視）。
+     * 放 title 讓需要的人懸停查看，不需要的人看到乾淨的兩行。
+     */
+    var tip = [];
+    if (pos) {
+      tip.push('部位 ' + pos.shares + ' 股 × ' + fmt(r.zoneUpper || r.price)
+        + ' ≈ $' + (pos.positionValue || 0).toLocaleString('en-US')
+        + '（帳戶 ' + pos.positionPct + '%）');
+      tip.push('每股風險 $' + pos.riskPerShare + '，實際風險 ' + pos.actualRiskPct + '%');
+      /*
+       * 0 股的原因要同時放進**外層** tooltip。
+       *
+       * 原本只寫在內層 .st-shares.is-zero 的 title 上，但使用者真正
+       * 懸停的面積是整格（外層 .st-plan-wrap 有 cursor:help），
+       * 外層有自己的 title 時，內層的 title 根本不會顯示——
+       * 於是「0 股」旁邊完全沒有解釋，只能被讀成負面評價。
+       */
+      if (pos.shares === 0 && pos.note) tip.push(pos.note);
+      if (pos.capped) tip.push('已受部位上限壓縮');
+    }
+    if (r.exitPlan && r.exitPlan.length) {
+      for (var i = 0; i < r.exitPlan.length; i += 1) {
+        tip.push('【' + r.exitPlan[i].label + '】' + r.exitPlan[i].trigger + ' → ' + r.exitPlan[i].action);
+      }
+    }
+
+    return '<span class="st-plan-wrap"' + (tip.length ? ' title="' + esc(tip.join('\n')) + '"' : '') + '>'
+      + '<span class="st-plan-main">' + main + '</span>'
+      + sub
+      + '</span>';
+  }
+
   var state = {
     loading: false,
     lastQuery: null,      // 上次查詢參數（供「重試」與「放寬條件」使用）
@@ -159,6 +240,14 @@
       maxAtrPct: num('fMaxAtrPct', 12),
       limit: num('fLimit', 30),
       requirePred: $('fRequirePred') ? $('fRequirePred').checked : false,
+      /*
+       * 帳戶規模與單筆風險：**不影響篩選**，只影響「建議股數」。
+       * 送進 query 是為了讓後端能算出部位 —— 這是在後端算而不是
+       * 前端算，因為停損距離要用 zoneStop，而那個值來自分析結果，
+       * 前端只是把它搬過來，重算一次會出現兩個可能不一致的答案。
+       */
+      equity: num('fEquity', 100000),
+      riskPct: num('fRiskPct', 1),
       sortBy: state.sortBy,
       sortDir: state.sortDir,
     };
@@ -173,6 +262,8 @@
     if ($('fMaxAtrPct')) $('fMaxAtrPct').value = o.maxAtrPct;
     if ($('fLimit')) $('fLimit').value = o.limit;
     if ($('fRequirePred')) $('fRequirePred').checked = !!o.requirePred;
+    if ($('fEquity') && o.equity != null) $('fEquity').value = o.equity;
+    if ($('fRiskPct') && o.riskPct != null) $('fRiskPct').value = o.riskPct;
   }
 
   function toQuery(o) {
@@ -462,16 +553,45 @@
        * 明講「未參與篩選」。這句話必須出現，否則使用者會合理假設
        * 這個狀態把某些股票擋掉了——而它完全沒有。
        * 「這個資訊沒有作用」本身就是需要被說明的資訊。
+       *
+       * 2026-11 起語意升級：它仍然不影響通過名單，但開始影響
+       * **建議倉位**（regimeAdvice）。所以這裡不能只說「僅供參考」，
+       * 要說清楚它作用的範圍是「部位大小」，不是「名單」。
        */
-      sub.textContent = (r.benchmark ? r.benchmark + ' · ' : '') + '僅供參考，未參與篩選';
+      var adv = st && st.regimeAdvice;
+      var scope = adv && adv.multiplier != null
+        ? '不影響名單，只用於建議倉位'
+        : '僅供參考，未參與篩選';
+      sub.textContent = (r.benchmark ? r.benchmark + ' · ' : '') + scope;
     }
 
     var detail = $('screenRegimeDetail');
     if (detail) detail.textContent = r.detail || '';
 
+    /*
+     * ── 建議風險倍率 ────────────────────────────────────────
+     *
+     * 這是「標註」升級成「調整建議」的落點。它不改名單，
+     * 但把「現在該用多少倉位」講出來，讓環境判斷真的有用。
+     *
+     * 為什麼要顯示倍率而不是只顯示「減半」：
+     *   使用者要的是可執行的數字（單筆風險 0.5%），不是形容詞。
+     *   「減半」還要自己換算一次，而換算正是出錯的地方。
+     */
     var hint = $('screenRegimeHint');
     if (hint) {
-      hint.textContent = r.hint || '';
+      var adv2 = st && st.regimeAdvice;
+      var parts = [];
+      if (r.hint) parts.push(r.hint);
+      if (adv2 && adv2.multiplier != null) {
+        var pctTxt = adv2.effectiveRiskPct != null
+          ? '建議單筆風險 ' + adv2.effectiveRiskPct + '%'
+            + '（基準 ' + adv2.baseRiskPct + '% × ' + adv2.multiplier + '）'
+          : '';
+        parts.push(adv2.label + (pctTxt ? '：' + pctTxt : ''));
+        if (adv2.reason) parts.push(adv2.reason);
+      }
+      hint.textContent = parts.join('｜');
       hint.className = 'sf-coverage' + (r.tone === 'warn' || r.tone === 'bad' ? ' is-warn' : '');
     }
   }
@@ -776,6 +896,21 @@
         + '<td class="num ' + dirCls + '">' + distAtrCell(r.distAtr) + '</td>'
         + '<td class="num">' + fixedWithUnit(r.atrPct, 1, '%') + '</td>'
         + '<td class="num">' + ratioCell(r.rrRatio) + '</td>'
+        /*
+         * ── 交易計畫欄（部位 + 目標）────────────────────────────
+         *
+         * 這一欄回答「買多少、看多遠」，是 2026-11 補上的風險控制。
+         *
+         * 為什麼部位與目標放在同一格而不是兩欄：
+         *   表格已有 9 欄，再加兩欄在 1024px 以下會擠到無法閱讀。
+         *   而這兩者本來就是同一件事的兩面（部位大小取決於停損距離，
+         *   目標決定盈虧比），放一起用兩行呈現，比拆成兩欄更省寬度。
+         *
+         * 為什麼顯示「股數」而不是「金額」：
+         *   股數是可執行的（下單要填股數），金額還要再除一次股價。
+         *   金額放在 tooltip 裡，需要時再看。
+         */
+        + '<td class="num st-plan">' + planCell(r) + '</td>'
         + '<td class="st-verdict">' + verdictPill(r.verdict) + '</td>'
         + '<td class="st-act"><button type="button" class="row-btn" data-symbol="' + esc(r.symbol) + '">詳情 →</button></td>'
         + '</tr>';

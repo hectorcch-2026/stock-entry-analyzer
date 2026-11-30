@@ -316,8 +316,104 @@ t('B4 renderRegime 不可被漏斗的提前 return 影響', () => {
   assert.ok(iCall < iFunnel, 'renderRegime 應在 renderFunnel 之前呼叫');
 });
 
-console.log('\n=== C 樣式 ===\n');
+console.log('\n=== B2 建議倉位（regimeAdvice）===\n');
 
+t('B5 有 regimeAdvice 時，副標改說「只用於建議倉位」', () => {
+  /*
+   * ── 為什麼這句話非改不可 ─────────────────────────────────
+   *
+   * 舊文案是「僅供參考，未參與篩選」。2026-11 之後 regime 開始影響
+   * **建議股數**（regimeAdvice → positionSize 的 riskPct）。
+   * 若文案還停在「僅供參考」，那句話就不再是保守的描述，而是**錯的**：
+   * 它明明影響了部位大小。
+   *
+   * 但也不能改口成「會影響篩選」——它確實不否決任何標的。
+   * 所以正確的表述是同時講清楚作用範圍：不影響名單、只影響倉位。
+   * 這兩件事必須都在，缺一句就會誤導到相反的方向。
+   */
+  const { getEl, sandbox } = boot();
+  sandbox.__renderTest.renderRegime({
+    marketRegime: {
+      key: 'caution', label: '轉弱', tone: 'warn',
+      benchmark: 'SPY', detail: '指數 600.00', hint: '均線走平',
+    },
+    regimeAdvice: {
+      multiplier: 0.5, riskPct: 0.5, label: '減半部位',
+      reason: '指數雖在均線之上，但均線走平或下彎',
+      baseRiskPct: 1, effectiveRiskPct: 0.5,
+    },
+  });
+  const sub = getEl('screenRegimeSub').textContent;
+  assert.ok(/不影響名單/.test(sub), `副標應明講不影響名單，實得「${sub}」`);
+  assert.ok(/只用於建議倉位/.test(sub), `副標應明講作用於倉位，實得「${sub}」`);
+  assert.ok(!/僅供參考/.test(sub),
+    `有 regimeAdvice 時不得再說「僅供參考」——它確實影響了股數，實得「${sub}」`);
+});
+
+t('B6 建議風險必須給出可執行的數字（含基準 × 倍率）', () => {
+  /*
+   * 「減半」還要自己換算成 0.5% —— 而換算正是出錯的地方。
+   * 使用者要的是「這筆該用多少 %」，不是形容詞。
+   * 同時要揭露基準與倍率，否則那個 0.5% 是憑空出現的。
+   */
+  const { getEl, sandbox } = boot();
+  sandbox.__renderTest.renderRegime({
+    marketRegime: { key: 'caution', label: '轉弱', tone: 'warn', detail: 'x', hint: 'y' },
+    regimeAdvice: {
+      multiplier: 0.5, riskPct: 0.5, label: '減半部位',
+      reason: '均線走平', baseRiskPct: 1, effectiveRiskPct: 0.5,
+    },
+  });
+  const hint = getEl('screenRegimeHint').textContent;
+  assert.ok(/建議單筆風險 0\.5%/.test(hint), `應給出 0.5% 這個可執行數字，實得「${hint}」`);
+  assert.ok(/基準 1%/.test(hint), `應揭露基準，實得「${hint}」`);
+  assert.ok(/× 0\.5/.test(hint), `應揭露倍率，實得「${hint}」`);
+  assert.ok(/均線走平/.test(hint), `應說明原因，實得「${hint}」`);
+});
+
+t('B7 unknown 的建議必須是「不調整」，不得是 0%', () => {
+  /*
+   * 這是本區塊第二重要的行為（第一重要的是 unknown 不隱藏）。
+   *
+   * 缺資料 → 倍率 0 → 建議風險 0% → 股數 0。
+   * 使用者會讀成「系統叫你今天不要買」。但真相是「我們的資料源掛了」，
+   * 那是我們的問題，不是市場的判斷。把上游失敗偽裝成市場結論，
+   * 是最不該出現的一種錯誤。
+   */
+  const { getEl, sandbox } = boot();
+  const adv = require(path.join(ROOT, 'lib', 'gate.js')).regimeAdvice({ key: 'unknown' }, 1);
+  assert.strictEqual(adv.multiplier, 1, `unknown 的倍率應為 1，實得 ${adv.multiplier}`);
+  assert.strictEqual(adv.riskPct, 1, `unknown 的建議風險應維持基準 1%，實得 ${adv.riskPct}`);
+
+  sandbox.__renderTest.renderRegime({
+    marketRegime: { key: 'unknown', label: '無法判定', tone: 'muted', detail: 'SPY 取數失敗', hint: '' },
+    regimeAdvice: { ...adv, baseRiskPct: 1, effectiveRiskPct: 1 },
+  });
+  const hint = getEl('screenRegimeHint').textContent;
+  assert.ok(/建議單筆風險 1%/.test(hint), `unknown 時不應把風險降到 0，實得「${hint}」`);
+  assert.ok(!/建議單筆風險 0%/.test(hint), 'unknown 不得建議 0% 風險');
+  assert.strictEqual(getEl('screenRegimeWrap').hidden, false, 'unknown 仍須顯示');
+});
+
+t('B8 沒有 regimeAdvice（舊快照 / 舊 API）時要退回「僅供參考」', () => {
+  /*
+   * 舊快照裡沒有這個欄位。若強制顯示「建議單筆風險 X%」，
+   * 那個 X 會是 undefined 或 NaN —— 畫面上出現「建議單筆風險 undefined%」，
+   * 比什麼都不說更糟。
+   * 所以兩個欄位都缺時，必須完整退回舊文案，一個字都不能殘留。
+   */
+  const { getEl, sandbox } = boot();
+  sandbox.__renderTest.renderRegime({
+    marketRegime: { key: 'bull', label: '多頭', tone: 'good', benchmark: 'SPY', detail: 'x', hint: 'y' },
+  });
+  const sub = getEl('screenRegimeSub').textContent;
+  const hint = getEl('screenRegimeHint').textContent;
+  assert.ok(/僅供參考，未參與篩選/.test(sub), `缺 regimeAdvice 時應退回舊文案，實得「${sub}」`);
+  assert.ok(!/建議單筆風險/.test(hint), `缺 regimeAdvice 時不得出現建議風險，實得「${hint}」`);
+  assert.ok(!/undefined|NaN/.test(sub + hint), `畫面出現 undefined/NaN：「${sub}｜${hint}」`);
+});
+
+console.log('\n=== C 樣式 ===\n');
 t('C1 四種 tone 的樣式類別都有定義（且必須是完整選擇器）', () => {
   /*
    * tone 值是資料驅動的（來自 lib/regime.js 的 REGIMES）。

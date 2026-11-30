@@ -1688,6 +1688,58 @@ select.sf-input { cursor: pointer; }
   font-size: 12.5px;
 }
 
+/* ---------------- 交易計畫欄（部位 + 目標） ----------------
+   2026-11 新增：補上「停損有了但買多少沒有」這個洞。
+
+   為什麼是兩行而不是一欄一數字：
+     表格已有 9 欄，再加兩欄在 1024px 以下會擠到無法閱讀。
+     而部位與目標本來是同一件事的兩面（停損距離決定股數、
+     目標決定盈虧比），疊成兩行比拆成兩欄省一半寬度。
+
+   為什麼主行是股數：
+     那是下單要填的數字，最需要一眼看到。金額放 tooltip，
+     因為金額可以從股數 × 價格推回來，但反過來不行。 */
+.screen-table th.st-plan,
+.screen-table td.st-plan {
+  min-width: 84px;
+  white-space: nowrap;
+}
+
+.st-plan-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  line-height: 1.35;
+  /* 有 tooltip 的儲存格要給一個「這裡有更多東西」的暗示，
+     否則使用者永遠不會知道懸停可以看到出場規則 */
+  cursor: help;
+}
+
+.st-plan-main {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* 股數是本欄最重要的數字，用中等字重與品牌色讓它跳出來。
+   注意：不加粗到 700 —— 整張表的數字都用 400/500，
+   突然一個 700 會讓那一格變成視覺焦點，而部位只是輔助資訊。 */
+.st-shares {
+  font-weight: 500;
+  color: var(--brand);
+}
+
+/* 0 股是「風險預算不足」，不是「這檔不好」。
+   用灰色而不是紅色，因為它不該被讀成負面評價。 */
+.st-shares.is-zero { color: var(--text-3); }
+
+.st-tgt {
+  font-size: 12.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
 .screen-note {
   margin: 12px 0 0; font-size: 12px; color: var(--text-2); line-height: 1.7;
   background: var(--surface-2); border-radius: 7px; padding: 9px 11px;

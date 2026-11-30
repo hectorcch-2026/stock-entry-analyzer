@@ -78,6 +78,18 @@ async function ta(name, fn) {
  * @param {string} sym
  * @param {object} over 覆寫欄位（用來刻意製造不合格或高分／低分的股票）
  * @param {number} over.ret63 3 個月報酬 → 決定 RS 百分位 → 決定 aiScore
+ *
+ * ── 2026-11 補上 vcp / convergence ────────────────────────
+ * 這一輪把「趨勢品質」從兩個 52 週靜態指標，換成 VCP 收窄 + 高點收斂，
+ * 兩者都由 analyzer 的 snapshot 產出（vcpPattern 只需 30 根 K 線）。
+ *
+ * 所以一份「500 根 K 線的真實分析結果」一定帶這兩個欄位；樁若不給，
+ * 它代表的就不是「一支合格的股票」而是「一支資料殘缺的股票」——
+ * 趨勢因子拿 0 分，總分掉到 55 左右而過不了 MIN_SCORE。
+ *
+ * 這種失敗特別容易誤導：B3/B4 會紅成「去重規則壞了」，
+ * 但去重完全正常，只是根本沒有列可以去重。與上面那段註解
+ * 警告的是同一種假象，換了一個欄位而已。
  */
 function mkAnalysis(sym, over = {}) {
   const base = {
@@ -100,6 +112,14 @@ function mkAnalysis(sym, over = {}) {
         ma50: 98, ma150: 95, ma200: 92,
         pctFrom52wHigh: 4, pctAbove52wLow: 45,
       },
+      /* 回檔逐次收窄（20% → 12% → 7%）＝ 理想的 VCP 收縮 */
+      vcp: {
+        tightening: 1, pairs: 3, contractingPairs: 2,
+        firstDepth: 20, lastDepth: 7.06, fallback: false,
+        depths: [20, 12, 7.06], rangePct: 8,
+      },
+      /* 距 52 週高點的距離在 20 根內縮小 8 個百分點 → 動能仍在增強 */
+      convergence: { now: 4, prev: 12, delta: 8 },
     },
     buyZone: { lower: 95, upper: 98, stopLoss: 90, target: 110 },
     backtest: { horizons: { 20: { winRate: 0.6 } }, samples: 50 },
@@ -415,12 +435,35 @@ function fakeAnalyzer(retMap, badSet) {
       async analyze(sym) {
         if (sym === bad) return mkAnalysis(sym, { snapshot: { volume: null, adrPct: null } });
         if (sym === dull) {
-          // 用合法但平庸的因子值：通過 Gate，但五因子拿不到 60 分
+          /*
+           * 用合法但平庸的因子值：通過 Gate，但五因子拿不到 MIN_SCORE。
+           *
+           * ⚠ 這組數字必須「顯著低於門檻」，不能只是剛好低於。
+           * MIN_SCORE 是會重新校準的（2026-11-30 由 60 → 52），
+           * 若這裡只做到 57 分，門檻一降它就會跟著及格，
+           * 於是 C2 的前置條件（只有 1 檔入榜）失效而紅。
+           *
+           * 那個紅是**測試樁太鬆**，不是存活率算錯——但兩者看起來一樣。
+           * 所以刻意把四個因子同時壓到接近最低：
+           *   · ret63 = -0.30  → RS 百分位墊底
+           *   · distMa20Atr = 4.5 → 進場位置幾乎 0 分
+           *   · rvol = 0.3     → 量能 0 分
+           *   · VCP 不收窄     → 趨勢因子接近 0 分
+           * 這樣即使門檻降到 50 也不會誤過。
+           */
           return mkAnalysis(sym, {
             snapshot: {
-              ret63: -0.20,          // RS 百分位最低
-              distMa20Atr: 2.9,      // 遠離均線 → 進場位置近 0 分
-              volume: { vol20: 2e7, vol5: 2e7, ratio: 1, rvol: 1 },  // 量能 0 分
+              ret63: -0.30,          // RS 百分位最低
+              distMa20Atr: 4.5,      // 遠離均線 → 進場位置近 0 分
+              volume: { vol20: 2e7, vol5: 2e7, ratio: 1, rvol: 0.3 },  // 量能 0 分
+              /* 回檔越收越寬（反 VCP）→ 趨勢因子低分 */
+              vcp: {
+                tightening: 0, pairs: 3, contractingPairs: 0,
+                firstDepth: 5, lastDepth: 30, fallback: false,
+                depths: [5, 15, 30], rangePct: 35,
+              },
+              /* 距高點越來越遠 → 收斂為負 */
+              convergence: { now: 30, prev: 10, delta: -20 },
               stage2: {
                 aboveMa50: true, aboveMa150: true, aboveMa200: true,
                 ma150AboveMa200: true, ma50AboveLong: true, ma200Rising: true,

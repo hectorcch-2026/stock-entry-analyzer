@@ -188,8 +188,8 @@ fileMutation(
 fileMutation(
   'Stage 2 只檢查 200 日均線（其餘條件失效）',
   GATE,
-  "      if (!t.aboveMa150) missing.push('價格未站上 150 日均線');\n      if (!t.aboveMa200) missing.push('價格未站上 200 日均線');",
-  "      if (false) missing.push('價格未站上 150 日均線');\n      if (!t.aboveMa200) missing.push('價格未站上 200 日均線');"
+  "      if (!t.aboveMa150) { missing.push('價格未站上 150 日均線'); missingKeys.push('aboveMa150'); }",
+  "      if (false) { missing.push('價格未站上 150 日均線'); missingKeys.push('aboveMa150'); }"
 );
 
 /* ============================================================
@@ -220,12 +220,27 @@ fileMutation(
   "  } else if (false) {"
 );
 
-/* 進場位置用帶正負的值而不是絕對值（跌破均線反而高分） */
+/*
+ * 進場位置改回對稱（跌破均線與站上均線同分）。
+ *
+ * ── 為什麼這條變異要重寫 ──────────────────────────────────
+ * 舊版變異是「拿掉 Math.abs()」，因為舊實作真的用
+ * `Math.abs(distMa20Atr)` 做對稱評分。
+ *
+ * 2026-11 起 entry 因子改成非對稱：跌破均線直接壓到 ≤0.3，
+ * 站上則依距離分段。所以「拿掉絕對值」這個變異已經沒有目標，
+ * 但它想抓的那個錯誤**仍然可能發生**——只是形式變成
+ * 「把負值那一段的分支刪掉，讓它掉進站上的計分公式」。
+ *
+ * 那會讓一檔跌破均線 2 ATR 的股票拿到 0.75 分（幾乎滿分），
+ * 也就是把「趨勢已壞」當成「最好的回檔買點」。
+ * 這是最危險的一種反向評分，所以變異必須針對新的分支點。
+ */
 fileMutation(
-  '進場位置不取絕對值（跌破均線變高分）',
+  '跌破均線不再扣分（趨勢已壞卻拿高分）',
   GATE,
-  "    const abs = Math.abs(distMa20Atr);",
-  "    const abs = distMa20Atr;"
+  '    if (d < 0) {',
+  '    if (false) {'
 );
 
 /* ============================================================
@@ -507,6 +522,40 @@ fileMutation(
 );
 
 console.log('\n=== 變異測試：選股流程（Gate + 五因子 + 去重）===\n');
+
+/*
+ * ── 進行中標記（跨行程的還原保證）───────────────────────────
+ *
+ * 這裡的 `finally { restore() }` 曾經失效過一次，而且是無聲的。
+ *
+ * 實際經過：整包測試在 600 秒上限下被 SIGTERM 砍斷，當時
+ * `lib/gate.js` 的 `if (d < 0) {` 正被改成 `if (false) {`。
+ * finally 沒有機會執行，於是工作區留著改壞的檔案。
+ * 我接著在背景重跑整包 —— 那一輪**把壞檔讀成「原始檔」**，
+ * 還原時忠實地寫回了壞版本，錯誤就這樣被固化。
+ *
+ * 症狀只有 gate-unit 的 H5 一條紅線：跌破均線的股票拿 15.5 分，
+ * 高於貼近均線的 14.5 分。若當時把它當成「斷言寫錯」去改斷言，
+ * 這個 bug 就會以「跌破均線不扣分」的形式活進正式環境 ——
+ * 它不拋錯，只會讓選股結果靜默變差。
+ *
+ * 所以：動手前寫標記，正常收尾才刪。標記還在就代表上一輪沒收乾淨，
+ * 直接拒絕執行，不要在不可信的基准上做變異。
+ */
+const fsM = require('fs');
+const pathM = require('path');
+const MARK = pathM.join(__dirname, '.mutation-inflight');
+if (fsM.existsSync(MARK)) {
+  console.log('✗ 發現殘留的進行中標記 tests/.mutation-inflight');
+  console.log('  上一輪變異測試沒有正常結束，原始碼可能停在改壞的狀態。');
+  console.log('  請先確認：git diff lib/ public/');
+  process.exit(1);
+}
+fsM.writeFileSync(MARK, `sector-flow-mutation started ${new Date().toISOString()}\n`, 'utf8');
+const clearMark = () => { try { fsM.unlinkSync(MARK); } catch {} };
+process.on('exit', clearMark);
+process.on('SIGINT', () => { clearMark(); process.exit(130); });
+process.on('SIGTERM', () => { clearMark(); process.exit(143); });
 
 const baseline = runTest();
 const baseCounts = counts(baseline.out);
