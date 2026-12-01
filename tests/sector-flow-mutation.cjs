@@ -47,6 +47,16 @@ const SUITES = [
    * 永遠不會被這支變異測試捕捉到。
    */
   path.join(ROOT, 'tests', 'tracker-job-paths.cjs'),
+  /*
+   * fx-clock-gap 必須在這裡。
+   *
+   * 它驗的是 G4/G5 的幣別換算與 lastBarOpen 的收盤判定——兩者都是
+   * 「改壞了不會報錯」的類型：
+   *   · 匯率退化成 1:1 → 港股均額高估 7.8 倍，港股看起來特別好交易
+   *   · 收盤判定退化成 UTC 同日 → 港股/A 股/歐股全被 G3 剔除
+   * 把這支放進 SUITES，那兩類回歸才會被變異測試抓到。
+   */
+  path.join(ROOT, 'tests', 'fx-clock-gap-unit.cjs'),
 ];
 
 /**
@@ -128,12 +138,19 @@ function fileMutation(label, file, from, to) {
    1. Gate 的 fail-closed 與歸因
    ============================================================ */
 
-/* 流動性缺值改為放行（回到舊版的 fail-open） */
+/* 流動性缺值改為放行（回到舊版的 fail-open）
+ *
+ * 2026-12 修正後的目標字串：
+ *   G5 的 `if (adtv == null)` 已改寫成 `else if (adtv == null)`，
+ *   因為前面多了 noFx 分支（匯率取不到時的獨立歸因）。
+ *   變異目標必須跟著改，否則這條保護會靜默失效——
+ *   而它正是「最不該放行的一批」的唯一防線。
+ */
 fileMutation(
   '缺均額時放行（fail-open 回歸）',
   GATE,
-  "  if (adtv == null) {",
-  "  if (false) {"
+  "  } else if (adtv == null) {",
+  "  } else if (false) {"
 );
 
 /* 缺值的股票被記成「數值太低」而不是「缺值」 */
@@ -144,12 +161,24 @@ fileMutation(
   "    if (price != null) fail('adtv', '無法計算 20 日均額（缺均量）');"
 );
 
-/* 缺值只記一次：改回「每個缺值關卡都記一筆」 */
+/* G6 移除後，原本的「缺量時重複記 avgVol」變異已無意義（avgVol 不再是門檻）。
+ *
+ * 改用同一語意的新防線：**匯率缺值必須 fail-closed，不能退化成 1:1**。
+ * 這是 G4/G5 接入 fx.js 時最危險的回歸方向——把 null 當成 1，
+ * 港幣標的會高估 7.8 倍，而且完全不會報錯。
+ *
+ * 變異點必須打在 `rateFor()` 的 `if (r == null) return null;`。
+ * 一開始打在 `else if (fxRate === null) adtv = adtvLocal;` 是無效的：
+ * 那行之後接著 `if (fxMissing && adtvLocal != null) { fail('noFx', ...) }`，
+ * 該分支先命中、`adtv` 完全不被讀取，改成 null 或 adtvLocal 行為相同
+ * ——這是等價變異（equivalent mutant），任何斷言都抓不到，
+ * 報成「未被捕捉」會讓人去改本來就正確的斷言。
+ */
 fileMutation(
-  '缺量時重複記 avgVol（淘汰原因分佈被稀釋）',
+  '匯率缺值當成 1:1（非美元標的均額與價格高估數倍）',
   GATE,
-  "  if (avgVol != null && avgVol < g.minAvgVol) {",
-  "  if ((avgVol == null ? 0 : avgVol) < g.minAvgVol) {"
+  "  const r = fxRates[cur];\n  if (r == null) return null;",
+  "  const r = fxRates[cur];\n  if (r == null) return 1;"
 );
 
 /* G1 用 isFinite(null) 的舊寫法 → 缺值歸因成「根數不足」 */
@@ -160,12 +189,18 @@ fileMutation(
   "  const bars = row.bars;\n  if (!isFinite(bars)) {\n    fail('bars', '缺少 K 線根數');"
 );
 
-/* 價格門檻失效 */
+/* 價格門檻失效
+ *
+ * 2026-12 修正後的目標字串：G4 已改寫成先換算成美元再比門檻，
+ * 所以 `price < g.minPrice` 變成 `priceUsd < g.minPrice`。
+ * 變異改為「不換算就比」——這正是修正前的真實 bug，
+ * 比單純讓條件失效更能測出這個修正有沒有被回退。
+ */
 fileMutation(
-  '價格下限失效（$3 的股票也放行）',
+  '價格下限用原幣比美元（修正前的真實 bug）',
   GATE,
-  "  } else if (price < g.minPrice) {",
-  "  } else if (false) {"
+  "    if (priceUsd < g.minPrice) {",
+  "    if (price < g.minPrice) {"
 );
 
 /* 未完成 K 線放行（指標無法重現） */
@@ -204,12 +239,18 @@ fileMutation(
   "    push('rs', '相對強度', 0, WEIGHTS.rs,"
 );
 
-/* 流動性缺值給中間分（假裝「它還不錯」） */
+/* 流動性缺值給中間分（假裝「它還不錯」）
+ *
+ * 2026-12 修正：這裡多了一層「匯率取不到」的分支，訊息因此變成三元式。
+ * 變異目標改為 push 的第三個參數（分數本身），用比較寬鬆但等價的方式定位：
+ * 把「缺值給 0 分」改成「缺值給 1 分」。
+ * 若只認舊的一行字串，這條保護會因為文案改變而靜默失效。
+ */
 fileMutation(
   '流動性缺值給滿分（缺資料假裝很好）',
   GATE,
-  "    push('liquidity', '流動性', 0, WEIGHTS.liquidity, '無法計算 20 日均額');",
-  "    push('liquidity', '流動性', 1, WEIGHTS.liquidity, '無法計算 20 日均額');"
+  "    push('liquidity', '流動性', 0, WEIGHTS.liquidity,",
+  "    push('liquidity', '流動性', 1, WEIGHTS.liquidity,"
 );
 
 /* RVOL 極端量不再扣分（事件日被當成最佳標的） */
@@ -371,12 +412,17 @@ fileMutation(
   "    if (typeof v === 'boolean') return v === 'true';"
 );
 
-/* 無法辨識的字串被當成 false 而不是「不覆寫」 */
+/* 無法辨識的字串被當成 false 而不是「不覆寫」
+ *
+ * 目標字串取「return null;」加上後面緊接的「};」與呼叫端的判空，
+ * 不用行內註解定位——註解會被改寫，程式碼不會，
+ * 用註解當錨點會讓變異在下次整理註解時突然「找不到目標」。
+ */
 fileMutation(
   '無法辨識的布林字串被當成 false',
   SCREENER,
-  "    return null; // 無法辨識 → 不覆寫預設值",
-  "    return false;"
+  "    return null;\n  };",
+  "    return false;\n  };"
 );
 
 /* ============================================================

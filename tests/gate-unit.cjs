@@ -187,13 +187,37 @@ t('E2 ADTV 邊界：$50M 通過，$49.99M 淘汰', () => {
     `$49.9M 應觸發 adtv，實際 ${gate.gate(below).codes.join(',')}`);
 });
 
-t('E3 均量邊界：100 萬股通過，99.9 萬股淘汰', () => {
-  const okRow = mkRow({ price: 100, avgVol: 1e6 });         // ADTV $100M，股數剛好 100 萬
+t('E3 G6 已移除：低股數但高均額的標的不再被剔除', () => {
+  /*
+   * 這條原本測「100 萬股通過、99.9 萬股淘汰」。
+   *
+   * ── 為什麼測試改成相反斷言（2026-12）──────────────────
+   * G6 是**股數**門檻，與價格成反比，等於假設所有股票價格相同。
+   * 實測被它誤擋的標的：
+   *   AXON   89 萬股 × $497  = $444M 均額（G5 門檻的 8.9 倍）
+   *   RHM.DE 53 萬股 × $1007 = $534M 均額（G5 門檻的 10.7 倍）
+   * 兩者流動性都遠超 $50M，卻因為股數不到 100 萬被剔除。
+   * G5 的均額門檻已完整覆蓋流動性，G6 是重複且口徑錯誤的約束。
+   *
+   * 現在的正確行為：股數少於 100 萬但均額足夠 → **通過**。
+   * 這裡刻意留著 99.9 萬股這個數字，用同一個輸入見證行為改變，
+   * 而不是把測試刪掉——刪掉就沒有人知道這條規則曾經存在、為何消失。
+   */
+  const okRow = mkRow({ price: 100, avgVol: 1e6 });         // ADTV $100M
   assert.strictEqual(gate.gate(okRow).pass, true);
 
-  const low = mkRow({ price: 100, avgVol: 999000 });        // ADTV $99.9M 仍過，股數不足
-  const codes = codesOf(low);
-  assert.deepStrictEqual(codes, ['avgVol'], `應只觸發 avgVol，實際 ${codes.join(',')}`);
+  const low = mkRow({ price: 100, avgVol: 999000 });        // ADTV $99.9M，股數不足 100 萬
+  assert.deepStrictEqual(codesOf(low), [],
+    `股數不再是門檻，應無任何 code 被觸發，實際 ${codesOf(low).join(',')}`);
+
+  /* 反向對照：真正該擋的是「均額不足」，與股數無關 */
+  const thin = mkRow({ price: 100, avgVol: 400000 });       // ADTV $40M < $50M
+  assert.deepStrictEqual(codesOf(thin), ['adtv']);
+
+  /* 高價低股數：$1000 × 6 萬股 = $60M，舊規則會擋，現在應通過 */
+  const highPriced = mkRow({ price: 1000, avgVol: 60000 });
+  assert.strictEqual(gate.gate(highPriced).pass, true,
+    '高價低股數但均額足夠，不應被股數門檻剔除');
 });
 
 console.log('\n=== Gate G7/G8：振幅與波動 ===\n');
@@ -336,10 +360,22 @@ t('H6 趨勢因子用 VCP 收窄，不再用 52 週區間（會分歧）', () =>
   const tight = trendOf({ vcpTightening: 1, highConvPct: 8 });
   const loose = trendOf({ vcpTightening: 0, highConvPct: -8 });
 
-  assert.strictEqual(tight, 15, `理想 VCP 應拿滿 15 分，實際 ${tight}`);
+  /*
+   * 這裡原本寫死 `assert.strictEqual(tight, 15)`。2026-12 把
+   * WEIGHTS.trend 從 15 調到 25 之後它就紅了——但紅的原因不是
+   * 趨勢因子壞了，是斷言把「權重」與「因子行為」綁在一起了。
+   *
+   * 改成從模組讀權重：這個測試要驗的本來就是
+   * 「滿分時拿到全部權重」，而「權重是多少」是另一個問題
+   * （屬於 RS 那條 C1 測試與 WEIGHTS 註解的範疇）。
+   * 硬編碼的斷言會在每次調權重時假失敗，久了就會被當成雜訊忽略——
+   * 那比沒有測試更糟。
+   */
+  const W = gate.WEIGHTS.trend;
+  assert.strictEqual(tight, W, `理想 VCP 應拿滿 trend 的全部權重 ${W} 分，實際 ${tight}`);
   assert.strictEqual(loose, 0, `無收窄且遠離新高應拿 0 分，實際 ${loose}`);
-  assert.ok(tight - loose >= 10,
-    `VCP 差異應造成明顯分數差異（≥10 分），實際 ${tight - loose}`);
+  assert.ok(tight - loose >= W * (2 / 3),
+    `VCP 差異應造成明顯分數差異（≥ ${(W * 2 / 3).toFixed(1)} 分），實際 ${tight - loose}`);
 
   /*
    * 關鍵回歸保護：舊版的兩個 52 週欄位**不得**再影響趨勢分數。
