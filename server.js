@@ -65,6 +65,8 @@ const trackerJobMod = require('./lib/tracker-job');
 const trackerNotify = require('./lib/tracker-notify');
 const watchlist = require('./lib/watchlist');
 const candleChart = require('./lib/candle-chart');
+const vcpStore = require('./lib/vcp-store');
+const vcpPoolFormat = require('./lib/vcp-pool-format');
 
 /*
  * 啟動時刻。放在模組層級（而非 health 請求時算 Date.now()），
@@ -866,6 +868,194 @@ const server = http.createServer(async (req, res) => {
         return sendError(res, 400, out.error.code, out.error.message);
       }
       return sendJSON(res, 200, { ...out, poolSummary: p });
+    }
+
+    /*
+     * VCP 跳空突破候選池
+     * ----------------------------------------------------------
+     * 輸出是【候選清單】，不是買進訊號。4 條硬門檻只做資格篩選，
+     * 排序分只做池內先後。詳見 docs/VCP候選池-使用說明與權重依據。
+     *
+     * ── 為什麼這個端點與 /api/picks 長得不一樣 ─────────────
+     *
+     * /api/picks 一次掃 500 檔用 4 分鐘預算，但它跑的是 screener，
+     * 可以靠 budgetMs 中途截斷、回報「已檢查 N 檔」。
+     *
+     * VCP 不能截斷：它要對「每一檔」算 BBW 的 120 日分位，
+     * 少掃一檔就是少一個候選，沒有「部分結果」這種東西。
+     * 而完整掃描實測 90 秒以上，遠超 Render 的 30 秒連線上限。
+     *
+     * 所以拆成「啟動 + 輪詢」：
+     *
+     *   GET /api/vcp-pool
+     *     今日已有快照 → 直接回資料（毫秒級）
+     *     今日尚無快照 → 啟動背景掃描，回 state:'running'
+     *     掃描進行中   → 回 state:'running' + 進度
+     *     剛完成       → 回資料
+     *     失敗         → 回 state:'error' + 原因
+     *
+     *   GET /api/vcp-pool?preview=1   只讀，絕不觸發掃描
+     *   GET /api/vcp-pool?run=1       強制重掃（需 token，與 picks 同一把）
+     *   GET /api/vcp-pool?format=text CLI 同款排版文字（除錯／貼報告用）
+     *   GET /api/vcp-pool?status=1    只回狀態（輪詢用，不帶資料，回應極小）
+     */
+    if (pathname === '/api/vcp-pool') {
+      const force = q.run === '1' || q.force === '1';
+      const previewOnly = q.preview === '1';
+      const statusOnly = q.status === '1';
+      const wantText = q.format === 'text';
+      const token = process.env.PICKS_TOKEN || '';
+
+      if (force && token && String(q.token || '') !== token) {
+        return sendError(res, 403, 'FORBIDDEN', '強制重掃需要有效的 token',
+          '請在 query 帶上 token=…（伺服器端設定 PICKS_TOKEN）');
+      }
+
+      // 輪詢用：只回狀態，不帶任何資料。前端每 2 秒打一次，回應必須極小。
+      if (statusOnly) {
+        const st = vcpStore.getStatus();
+        const keyNow = scheduler.dateKey(scheduler.lastSettledCutoff());
+        const existing = vcpStore.readSnapshot(keyNow);
+        return sendJSON(res, 200, {
+          ok: true,
+          ...st,
+          hasSnapshot: !!existing,
+          key: st.key || keyNow,
+        });
+      }
+
+      const status = vcpStore.getStatus();
+      const cutoff = scheduler.lastSettledCutoff();
+      const key = status.key || scheduler.dateKey(cutoff);
+      let snapshot = vcpStore.readSnapshot(key);
+
+      /*
+       * 觸發條件：沒有快照、且不是在「只讀」或「已在跑」的狀態。
+       * force 時無條件啟動（由 startScan 內部的 inflight 鎖保證不重入）。
+       */
+      let triggered = null;
+      if (!previewOnly && (force || !snapshot)) {
+        triggered = vcpStore.startScan(
+          { datasource, universe: pool.byMarket('us') },
+          { force, concurrency: Number(process.env.VCP_CONCURRENCY) || undefined }
+        );
+        // 剛啟動時再讀一次：若是「已在進行中」，snapshot 仍是 null
+        if (!snapshot) snapshot = vcpStore.readSnapshot(key);
+      }
+
+      const st = vcpStore.getStatus();
+
+      /*
+       * 掃描中且還沒有任何資料 → 回 202。
+       *
+       * 為什麼不是 200：這不是錯誤，但也還不是結果。用 202（Accepted）
+       * 讓呼叫端能從狀態碼就分辨「要繼續等」與「可以用了」，
+       * 不必去 parse 回應內容才知道。
+       */
+      if (!snapshot && (st.running || st.state === 'running')) {
+        return sendJSON(res, 202, {
+          ok: true,
+          pending: true,
+          key,
+          state: 'running',
+          progress: st.progress,
+          elapsedMs: st.startedAt ? Date.now() - st.startedAt : null,
+          message: `正在掃描 ${st.progress.total} 檔（已完成 ${st.progress.done}），`
+            + '約需 1–2 分鐘。前端請每 2 秒輪詢 ?status=1 直到 done。',
+        });
+      }
+
+      if (!snapshot && st.state === 'error') {
+        return sendError(res, 503, 'SCAN_FAILED', st.error || '掃描失敗',
+          '可稍後重試，或帶 ?run=1&token=… 強制重掃');
+      }
+
+      if (!snapshot) {
+        return sendJSON(res, 200, {
+          ok: true,
+          pending: false,
+          key,
+          state: previewOnly ? 'idle' : 'idle',
+          hasSnapshot: false,
+          message: previewOnly
+            ? `今日（${key}）尚無快照。這是只讀請求，未觸發掃描。`
+            : `今日（${key}）尚無快照，且掃描未啟動。`,
+          history: vcpStore.listRecent(10),
+        });
+      }
+
+      /*
+       * ── 新鮮度 ─────────────────────────────────────────────
+       *
+       * 快照的 key 是「最近已收盤日」，不是「今天」。美股在台北時間
+       * 白天還沒收盤，此時 key 會是前一個交易日——這是正確的行為，
+       * 但如果畫面上只寫「資料日期」，使用者會以為資料壞了。
+       *
+       * 所以 ageDays 用「key 與今天相差幾個日曆日」表示，
+       * 並在 note 裡明講「這是最近一個已收盤交易日」。
+       */
+      const ageDays = (() => {
+        try {
+          const k = new Date(key + 'T00:00:00Z').getTime();
+          const t = new Date(scheduler.dateKey(new Date()) + 'T00:00:00Z').getTime();
+          return Math.max(0, Math.round((t - k) / 86400000));
+        } catch (_) { return null; }
+      })();
+
+      const payload = snapshot.pool;
+
+      /*
+       * 只回「當日有候選」的完整結構，也回被拒統計。
+       * 被拒明細（rejected 陣列，最多可達數百筆）預設不回——它對
+       * 前端沒有用處，卻會讓回應膨脹數十倍。需要時帶 ?rejected=1。
+       */
+      const out = {
+        ok: true,
+        kind: payload.kind,
+        disclaimer: payload.disclaimer,
+        key,
+        state: 'done',
+        pending: false,
+        hasSnapshot: true,
+        generatedAt: snapshot.generatedAt,
+        cutoffUtc: snapshot.cutoffUtc,
+        durationMs: snapshot.durationMs,
+        range: snapshot.range,
+        thresholds: payload.thresholds,
+        rankWeights: payload.rankWeights,
+        candidates: payload.candidates,
+        stats: payload.stats,
+        fetchFailed: snapshot.stats ? {
+          universe: snapshot.stats.universe,
+          scanned: snapshot.stats.scanned,
+          failed: snapshot.stats.failed,
+        } : null,
+        staleness: {
+          snapshotKey: key,
+          ageDays,
+          // key 落後今天 0–1 天屬正常（盤前／假日），不動它就用「最近交易日」表述
+          stale: ageDays == null ? null : ageDays > 3,
+          note: ageDays == null
+            ? '無法判斷快照日期'
+            : (ageDays > 3
+              ? `此快照為 ${ageDays} 天前，可能已過期`
+              : `資料日期 ${key}（最近一個已收盤交易日）`),
+        },
+        history: vcpStore.listRecent(10),
+      };
+
+      if (q.rejected === '1') out.rejected = payload.rejected;
+
+      if (wantText) {
+        // CLI 同款排版，方便貼進報告或直接看一眼
+        return sendJSON(res, 200, {
+          ok: true,
+          key,
+          text: vcpPoolFormat.render(payload, { limit: Number(q.limit) || 20 }),
+        });
+      }
+
+      return sendJSON(res, 200, out);
     }
 
     /*

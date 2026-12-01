@@ -263,7 +263,14 @@ t('C2 被拒紀錄仍完整保留四項指標的實際數值', () => {
 t('C3 輸出自我標示為候選清單，且帶免責說明', () => {
   const res = pool.buildPool([{ symbol: 'X', candles: mkCandles() }]);
   assert.strictEqual(res.kind, 'candidate-list');
-  assert.ok(/非買進訊號/.test(res.disclaimer), '免責說明必須明講不是買進訊號');
+  /*
+   * 用「不是｜非」兩種表述都接受，理由：這句話是給人看的文案，
+   * 日後微調措辭不該讓測試變紅。真正要釘住的是語意——
+   * 必須明確否定「買進訊號」，不能只寫「候選清單」就結束
+   * （那只描述它是什麼，沒說它不是什麼）。
+   */
+  assert.ok(/[不非]是?買進訊號|非買進訊號/.test(res.disclaimer),
+    '免責說明必須明講不是買進訊號');
 });
 
 t('C4 rejectedByFilter 逐條統計，且允許一檔被多條擋', () => {

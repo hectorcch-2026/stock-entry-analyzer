@@ -5644,3 +5644,268 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   .rs-foot .rs-btn { flex: 1 1 0; text-align: center; }
   .rs-kv { grid-template-columns: 1fr 1fr; }
 }
+
+/* ===================================================
+   VCP 跳空突破 — 候選池頁
+   ---------------------------------------------------
+   命名一律以 .vcp- 開頭，避免與既有樣式互相污染。
+   顏色全部走設計變數（--up/--down/--warn/--brand），
+   這樣深色模式或主題調整時不必再改這一塊。
+   =================================================== */
+
+.vcp-head-card { padding-bottom: 14px; }
+
+/* 「不是買進訊號」的聲明。刻意做成顯眼的底色而不是灰字小字：
+   一旦它看起來像可以忽略的附註，這個頁面就會被當成選股清單用。 */
+.vcp-disclaimer {
+  margin: 4px 0 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  border: 1px solid #f5d9a8;
+  color: #7a4a05;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.vcp-statusbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vcp-st {
+  font-size: 12.5px;
+  color: var(--muted, #667085);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.vcp-st-ok { color: var(--down); }
+.vcp-st-busy { color: var(--brand); }
+.vcp-st-err { color: var(--up); }
+
+/* ---------- 掃描進度 ---------- */
+.vcp-progress { margin-top: 14px; }
+
+.vcp-prog-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12.5px;
+  color: var(--text);
+  margin-bottom: 7px;
+}
+
+.vcp-prog-track {
+  height: 7px;
+  border-radius: 99px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.vcp-prog-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #1d4ed8, #229ed9);
+  /* 進度條的動畫要慢而平滑：2 秒一次的輪詢若用瞬移會看起來像卡頓 */
+  transition: width .45s ease;
+}
+
+.vcp-prog-note {
+  margin: 9px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted, #667085);
+}
+
+.vcp-stale {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--muted, #667085);
+}
+.vcp-stale.is-stale { color: var(--up); font-weight: 600; }
+
+/* ---------- 統計摘要 ---------- */
+.vcp-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vcp-stat-grid li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.vcp-sk { font-size: 11.5px; color: var(--muted, #667085); }
+.vcp-sv { font-size: 17px; font-weight: 700; color: var(--text); font-family: var(--mono); }
+
+.vcp-stat-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--warn);
+}
+
+/* ---------- 候選表 ---------- */
+.vcp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+
+.vcp-table th {
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted, #667085);
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+
+.vcp-table td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.vcp-table tbody tr:hover { background: #f7fbff; }
+
+/* 數字欄一律右對齊＋等寬字：小數點要對齊才掃得快 */
+.vcp-c-num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.vcp-c-rank { width: 56px; text-align: center; color: var(--muted, #667085); }
+.vcp-c-sym strong { font-family: var(--mono); font-size: 13.5px; }
+.vcp-c-score { font-weight: 700; color: var(--brand); }
+
+.vcp-rank-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--warn);
+}
+
+/* ---------- 空清單 ---------- */
+.vcp-empty {
+  padding: 28px 18px;
+  text-align: center;
+}
+.ve-title { margin: 0 0 9px; font-size: 15px; font-weight: 700; color: var(--text); }
+.ve-body {
+  margin: 0 auto;
+  max-width: 620px;
+  font-size: 12.5px;
+  line-height: 1.85;
+  color: var(--muted, #667085);
+}
+
+/* ---------- 被拒統計 ---------- */
+.vcp-rej-note {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--muted, #667085);
+}
+
+.vcp-rej-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
+
+.vcp-rej-list li {
+  display: grid;
+  /* 標籤固定寬度、長條彈性、數字靠右。
+     標籤用 minmax 而非定值：中文標籤長度不一（4–7 字），
+     固定 132px 在「布林寬度分位」這種長標籤上會擠掉間距，
+     讓文字和數字黏在一起（實測截圖確認過）。 */
+  grid-template-columns: minmax(112px, max-content) 1fr 64px;
+  align-items: center;
+  gap: 14px;
+  font-size: 12.5px;
+}
+
+.vcp-rej-k { color: var(--text); white-space: nowrap; }
+
+.vcp-rej-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--border);
+  overflow: hidden;
+}
+.vcp-rej-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--border-strong);
+}
+
+.vcp-rej-n { text-align: right; font-family: var(--mono); color: var(--muted, #667085); }
+
+/* ---------- 指標說明 ---------- */
+.vcp-doc-card .card-head { margin-bottom: 6px; }
+
+.vcp-doc-lead {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--muted, #667085);
+}
+
+.vcp-doc-list { margin: 0; display: grid; gap: 14px; }
+
+.vcp-doc-item {
+  padding: 12px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border-left: 3px solid var(--border-strong);
+}
+
+/* 唯一被實測驗證的那一條，用品牌色標出來 */
+.vcp-doc-item.is-key { border-left-color: var(--brand); background: var(--brand-soft); }
+/* 方向與直覺相反的那一條，用警示色——它最容易被誤讀 */
+.vcp-doc-item.is-warn { border-left-color: var(--warn); background: var(--warn-soft); }
+
+.vcp-doc-item dt {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 7px;
+}
+
+.vcp-doc-k { font-size: 13px; font-weight: 700; color: var(--text); }
+.vcp-doc-v { font-size: 12px; font-family: var(--mono); color: var(--muted, #667085); }
+
+.vcp-doc-item dd {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.85;
+  color: #344054;
+}
+
+.vcp-doc-why,
+.vcp-doc-note {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted, #667085);
+}
+.vcp-doc-note { color: #7a4a05; }
+
+.vcp-doc-foot {
+  margin: 16px 0 0;
+  padding-top: 13px;
+  border-top: 1px dashed var(--border);
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--muted, #667085);
+}
+
+/* ---------- 手機 ---------- */
+@media (max-width: 640px) {
+  .vcp-stat-grid { grid-template-columns: 1fr 1fr; }
+  .vcp-rej-list li { grid-template-columns: 96px 1fr 52px; gap: 8px; }
+  .vcp-table { font-size: 12px; }
+  .vcp-table th, .vcp-table td { padding: 9px 7px; }
+  .vcp-c-rank { width: 40px; }
+}

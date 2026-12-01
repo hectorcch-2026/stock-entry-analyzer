@@ -44,6 +44,7 @@
     <nav class="main-nav" id="mainNav" aria-label="主要頁面">
       <a href="#/predict" data-route="predict" class="nav-item active">K 線預測</a>
       <a href="#/screen" data-route="screen" class="nav-item">AI 選股</a>
+      <a href="#/vcp" data-route="vcp" class="nav-item">VCP 突破</a>
       <a href="#/tracker" data-route="tracker" class="nav-item">推介追蹤</a>
       <a href="#/watch" data-route="watch" class="nav-item">觀察清單</a>
       <a href="#/macro" data-route="macro" class="nav-item">宏觀與基本面</a>
@@ -1212,6 +1213,133 @@
 
   </div><!-- /#viewWatch -->
 
+  <!-- ============ 檢視：VCP 跳空突破候選池 ============
+       這是一份【候選清單】，不是買進訊號。
+       頁面上的每一處說明都刻意保留「不是訊號」這四個字，
+       因為這個模型最容易被誤用的方式，就是被當成「今天買這些」。 -->
+  <div id="viewVcp" hidden>
+
+    <!-- 標題與狀態 -->
+    <section class="card vcp-head-card" aria-label="VCP 候選池狀態">
+      <header class="card-head">
+        <h2>VCP 跳空突破 — 候選池</h2>
+        <span class="badge badge-neutral" id="vcpKey">—</span>
+      </header>
+
+      <p class="vcp-disclaimer" id="vcpDisclaimer">
+        這是候選清單，不是買進訊號。4 條硬門檻只做資格篩選，排序分只做池內先後。
+      </p>
+
+      <div class="vcp-statusbar">
+        <span class="vcp-st" id="vcpState">準備中…</span>
+        <button type="button" id="vcpRefresh" class="ghost-btn">
+          <span class="btn-label">重新掃描</span>
+          <span class="spinner" hidden></span>
+        </button>
+      </div>
+
+      <!-- 掃描進度（只在 running 時顯示）。500 檔要 1-2 分鐘，沒有進度條會像當掉 -->
+      <div class="vcp-progress" id="vcpProgress" hidden aria-live="polite">
+        <div class="vcp-prog-label">
+          <span id="vcpProgText">正在掃描…</span>
+          <span id="vcpProgPct">0%</span>
+        </div>
+        <div class="vcp-prog-track"><div class="vcp-prog-fill" id="vcpProgFill"></div></div>
+        <p class="vcp-prog-note">
+          正在抓取 500 檔的 5 年日線並計算 BBW 分位，約需 1–2 分鐘。
+          這段時間可以切到別頁，回來時會自動接上。
+        </p>
+      </div>
+
+      <p class="vcp-stale" id="vcpStale" hidden></p>
+    </section>
+
+    <!-- 統計摘要 -->
+    <section class="card vcp-stat-card" id="vcpStatCard" hidden aria-label="掃描統計">
+      <ul class="vcp-stat-grid">
+        <li><span class="vcp-sk">評估標的</span><strong class="vcp-sv" id="vcpStUniverse">—</strong></li>
+        <li><span class="vcp-sk">通過硬門檻</span><strong class="vcp-sv" id="vcpStQualified">—</strong></li>
+        <li><span class="vcp-sk">被拒</span><strong class="vcp-sv" id="vcpStRejected">—</strong></li>
+        <li><span class="vcp-sk">抓取失敗</span><strong class="vcp-sv" id="vcpStFailed">—</strong></li>
+        <li><span class="vcp-sk">掃描耗時</span><strong class="vcp-sv" id="vcpStDuration">—</strong></li>
+      </ul>
+      <p class="vcp-stat-note" id="vcpStatNote"></p>
+    </section>
+
+    <!-- 候選清單 -->
+    <section class="card vcp-list-card" aria-label="VCP 候選清單">
+      <header class="card-head">
+        <h2>候選清單</h2>
+        <span class="badge badge-neutral" id="vcpListBadge">—</span>
+      </header>
+
+      <div class="vcp-empty" id="vcpEmpty" hidden>
+        <p class="ve-title" id="vcpEmptyTitle">今日沒有候選</p>
+        <p class="ve-body" id="vcpEmptyBody">
+          4 條硬門檻全部成立的標的才會進入清單。多數交易日確實一檔都沒有——
+          這不是故障，是這個模型的常態。
+        </p>
+      </div>
+
+      <div class="table-wrap" id="vcpTableWrap" hidden>
+        <table class="vcp-table">
+          <thead>
+            <tr>
+              <th class="vcp-c-rank">排名</th>
+              <th>代號</th>
+              <th class="vcp-c-num">收盤</th>
+              <th class="vcp-c-num">! 跳空</th>
+              <th class="vcp-c-num">! RVOL</th>
+              <th class="vcp-c-num">! CLV</th>
+              <th class="vcp-c-num">! BBW 分位</th>
+              <th class="vcp-c-num">! 排序分</th>
+            </tr>
+          </thead>
+          <tbody id="vcpRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 被拒統計 -->
+    <section class="card vcp-rej-card" id="vcpRejCard" hidden aria-label="被拒原因統計">
+      <header class="card-head">
+        <h2>被拒原因</h2>
+        <span class="badge badge-neutral" id="vcpRejBadge">—</span>
+      </header>
+      <p class="vcp-rej-note">一檔可同時缺多條，故加總大於被拒總數，這是正常的。</p>
+      <ul class="vcp-rej-list" id="vcpRejList"></ul>
+    </section>
+
+    <!-- 指標說明：硬門檻 4 條 -->
+    <section class="card vcp-doc-card" aria-label="硬性門檻說明">
+      <header class="card-head">
+        <h2>! 硬性門檻（4 條，全部成立才進候選池）</h2>
+      </header>
+      <p class="vcp-doc-lead">
+        這些是「資格」，不是分數。任一條不成立就不進清單，沒有補償機制。
+        全部皆為當日可觀測（只用突破日及之前的資料）。
+      </p>
+      <dl class="vcp-doc-list" id="vcpHardDocs"></dl>
+    </section>
+
+    <!-- 指標說明：排序 3 條 -->
+    <section class="card vcp-doc-card" aria-label="排序依據說明">
+      <header class="card-head">
+        <h2>! 排序依據（3 條，只在候選池內部決定先後）</h2>
+      </header>
+      <p class="vcp-doc-lead">
+        這些不淘汰任何人。分數低只是排在後面，仍然是一筆候選。
+        分數高低不代表勝率高低——它只代表「在這一批候選裡相對較好」。
+      </p>
+      <dl class="vcp-doc-list" id="vcpRankDocs"></dl>
+      <p class="vcp-doc-foot">
+        權重來自實測（S&amp;P 500 × 5 年，n=163），不是憑感覺配的。
+        均線糾結度是唯一顯著的特徵，但方向與直覺相反：越不糾結，後續 60 日報酬反而越好。
+      </p>
+    </section>
+
+  </div><!-- /#viewVcp -->
+
   <!-- ============ 檢視三：宏觀與基本面 ============ -->
   <div id="viewMacro" hidden>
 
@@ -1695,6 +1823,7 @@
 <script src="/common.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
+<script src="/vcp.js"></script>
 <script src="/tracker.js"></script>
 <script src="/watchlist.js"></script>
 <script src="/macro.js"></script>

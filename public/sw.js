@@ -98,7 +98,11 @@
 //          必須升版：舊 shell 供應的 index.html 沒有 <script src="/research.js">，
 //          也沒有 .row-btn-2 樣式；使用者會看到一顆沒有樣式、點了沒反應的按鈕
 //          （screen.js 有防護會提示重新整理，但正確做法是不讓舊殼被供應）。
-const VERSION = 'v1.0.25';
+// v1.0.26：VCP 跳空突破候選池（新增 vcp.js / index.html / styles.css / common.js）
+//          · 新增獨立導航頁「VCP 突破」，public/vcp.js 為全新檔案
+//          · 必須升版：舊 shell 供應的 index.html 沒有 <script src="/vcp.js">，
+//            也沒有 #viewVcp 容器與 .vcp-* 樣式——使用者點導航會看到空白頁。
+const VERSION = 'v1.0.26';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -114,6 +118,7 @@ const SHELL_ASSETS = [
   '/app.js',
   '/common.js',
   '/screen.js',
+  '/vcp.js',
   '/tracker.js',
   '/watchlist.js',
   '/macro.js',

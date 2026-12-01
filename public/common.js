@@ -144,7 +144,7 @@
    *   併進詳情頁會導致換一檔股票就重抓一次 FRED，且兩者的失敗模式
    *   完全不同（K 線逾時 vs SEC 逾時），混在一起會互相牽連。
    */
-  var ROUTES = { predict: 'predict', screen: 'screen', macro: 'macro', rrg: 'rrg', watch: 'watch', detail: 'detail' };
+  var ROUTES = { predict: 'predict', screen: 'screen', vcp: 'vcp', macro: 'macro', rrg: 'rrg', watch: 'watch', detail: 'detail' };
 
   function parseHash() {
     var h = String(location.hash || '').replace(/^#\/?/, '');
@@ -152,6 +152,7 @@
     var parts = h.split('/').filter(Boolean);
     var head = parts[0];
     if (head === 'screen') return { name: 'screen', symbol: null };
+    if (head === 'vcp') return { name: 'vcp', symbol: null };
     if (head === 'tracker') return { name: 'tracker', symbol: null };
     if (head === 'watch') return { name: 'watch', symbol: null };
     if (head === 'rrg') return { name: 'rrg', symbol: null };
@@ -174,7 +175,7 @@
     });
   }
 
-  var handlers = { onPredict: null, onScreen: null, onTracker: null, onWatch: null, onMacro: null, onRrg: null, onDetail: null };
+  var handlers = { onPredict: null, onScreen: null, onVcp: null, onTracker: null, onWatch: null, onMacro: null, onRrg: null, onDetail: null };
 
   /** 由 app.js / screen.js / macro.js 註冊各自的進場處理 */
   SA.onRoute = function (map) {
@@ -191,12 +192,14 @@
   function showView(name) {
     var chart = document.getElementById('viewChart');
     var screen = document.getElementById('viewScreen');
+    var vcp = document.getElementById('viewVcp');
     var tracker = document.getElementById('viewTracker');
     var macro = document.getElementById('viewMacro');
     var rrgView = document.getElementById('viewRrg');
     var watch = document.getElementById('viewWatch');
     if (chart) chart.hidden = name !== 'chart';
     if (screen) screen.hidden = name !== 'screen';
+    if (vcp) vcp.hidden = name !== 'vcp';
     if (tracker) tracker.hidden = name !== 'tracker';
     if (macro) macro.hidden = name !== 'macro';
     if (rrgView) rrgView.hidden = name !== 'rrg';
@@ -208,17 +211,35 @@
   function dispatch() {
     var r = parseHash();
     var view = r.name === 'screen' ? 'screen'
-      : (r.name === 'tracker' ? 'tracker'
-        : (r.name === 'macro' ? 'macro'
-          : (r.name === 'rrg' ? 'rrg' : (r.name === 'watch' ? 'watch' : 'chart'))));
+      : (r.name === 'vcp' ? 'vcp'
+        : (r.name === 'tracker' ? 'tracker'
+          : (r.name === 'macro' ? 'macro'
+            : (r.name === 'rrg' ? 'rrg' : (r.name === 'watch' ? 'watch' : 'chart')))));
     showView(view);
     setActiveNav(r.name);
     var sig = r.name + '|' + (r.symbol || '');
     // 同一個 hash 重複觸發時不重跑（避免 hashchange 與手動呼叫互相重複請求）
     if (sig === lastDispatched) return;
+
+    /*
+     * 離開 VCP 頁時停掉它的輪詢計時器。
+     *
+     * 為什麼要專門處理：VCP 的掃描要 1–2 分鐘，使用者很可能切去
+     * 別的頁面等。若不停止輪詢，那個計時器會在使用者已經不看的時候
+     * 繼續每 2 秒打一次 API，白白消耗連線與伺服器資源。
+     *
+     * 注意只清計時器、不清 state.polling —— 切回來時才知道
+     * 「上次還在掃」，可以接回進度顯示。
+     */
+    var wasVcp = lastDispatched.indexOf('vcp|') === 0;
+    if (wasVcp && r.name !== 'vcp' && typeof SA._vcpLeave === 'function') {
+      SA._vcpLeave();
+    }
+
     lastDispatched = sig;
 
     if (r.name === 'screen' && handlers.onScreen) handlers.onScreen();
+    else if (r.name === 'vcp' && handlers.onVcp) handlers.onVcp();
     else if (r.name === 'tracker' && handlers.onTracker) handlers.onTracker();
     else if (r.name === 'macro' && handlers.onMacro) handlers.onMacro(r.symbol);
     else if (r.name === 'rrg' && handlers.onRrg) handlers.onRrg();
