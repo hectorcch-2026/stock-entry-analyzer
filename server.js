@@ -469,6 +469,43 @@ const server = http.createServer(async (req, res) => {
         const ch = await yh.chart(sym, '2y', '1d');
         trace.yahooChart = { ms: Date.now() - t0, candles: ch.candles.length };
       } catch (e) { trace.yahooChart = { error: (e.message || String(e)).slice(0, 120), code: e.code, status: e.status }; }
+      /*
+       * ── chartWithAdj 逐 range 診斷 ──────────────────────────────
+       *
+       * 為什麼需要這一格：
+       *   trace.yahooChart 只測 `chart()` 的 2y，但 RRG 用的是
+       *   `chartWithAdj()` 的 **10y**（見 lib/rrg.js TIMEFRAMES）。
+       *   兩者是不同的程式路徑（後者多帶 events=div,split 並讀 adjclose），
+       *   而且 range 不同——只測 2y 會得到「Yahoo 正常」的結論，
+       *   卻無法解釋 RRG 為何 NO_BENCHMARK。
+       *
+       * 實測對照：線上 /api/rrg 回 503 NO_BENCHMARK 且僅耗 1 秒，
+       * 而 /api/rrg/treemap（用 chartWithAdj 2y）正常。
+       * 這暗示差異在 range 而非函式。逐 range 列出結果即可判定。
+       */
+      trace.chartWithAdj = {};
+      // `yh` 原本宣告在 try 區塊內，區塊外取用不到（會 ReferenceError）。
+      // 這裡獨立 require 一次；模組快取讓它幾乎零成本。
+      const yhAdj = require('./lib/yahoo');
+      for (const rg of ['1y', '2y', '5y', '10y']) {
+        const t0 = Date.now();
+        try {
+          const r = await yhAdj.chartWithAdj(sym, rg, '1d');
+          trace.chartWithAdj[rg] = {
+            ms: Date.now() - t0,
+            candles: r.candles.length,
+            adjLen: Array.isArray(r.adjClose) ? r.adjClose.length : null,
+            source: r.source || null,
+          };
+        } catch (e) {
+          trace.chartWithAdj[rg] = {
+            ms: Date.now() - t0,
+            error: (e.message || String(e)).slice(0, 140),
+            code: e.code || null,
+            status: e.status || null,
+          };
+        }
+      }
       return sendJSON(res, 200, { ok: true, symbol: sym, trace });
     }
 
@@ -1557,7 +1594,33 @@ const server = http.createServer(async (req, res) => {
       const m = await rrgService.getMatrix(datasource, {
         timeframe: tf.key, benchmarkKey: bench.key,
       });
-      if (!m.ok) return sendError(res, 503, m.code, m.message, m.hint);
+      /*
+       * ── NN_BENCHMARK 診斷：預設精簡，?debug=1 才帶失敗明細 ─────────
+       *
+       * 原本只回「基準 SPY 的資料取不到」，這句話無法回答是哪一環失敗：
+       * Yahoo 連不上、adjClose 缺失、還是根數不足——三者修法完全不同。
+       *
+       * 實際案例：線上 /api/analyze?symbol=SPY 可取得 521 根，
+       * /api/rrg 卻回 NO_BENCHMARK。「能取到」與「取不到」同時成立，
+       * 證明失敗在 RRG 自己的取數路徑（chartWithAdj），不是行情源壞了。
+       * 沒有 failures 陣列時只能猜，所以這裡把它帶出來。
+       *
+       * 只含標的代號、錯誤代碼與訊息，不含金鑰或內部路徑。
+       */
+      if (!m.ok) {
+        if (q.debug === '1') {
+          return sendJSON(res, 503, {
+            ok: false,
+            error: { code: m.code, message: m.message, hint: m.hint || null },
+            diagnostics: {
+              timeframe: tf.key,
+              benchmark: bench.key,
+              failures: m.failures || [],
+            },
+          });
+        }
+        return sendError(res, 503, m.code, m.message, m.hint);
+      }
 
       const out = rrg.buildRRG({
         dates: m.dates,
