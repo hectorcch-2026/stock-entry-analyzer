@@ -517,6 +517,289 @@ t('J7 結構正常的買區不得被誤殺（下限與坍塌檢查的對照組�
   assert.deepStrictEqual(g.codes, [], `正常買區被誤殺：${JSON.stringify(g.codes)}`);
 });
 
+/* ============================================================
+ * 成本門檻 costGate
+ *
+ * 這一組的寫法和其他組不同：其他組斷言「結論對不對」，
+ * 這一組斷言「**代數恆等式成不成立**」。
+ *
+ * 為什麼：costGate 的核心是一個可以化簡的式子。化簡錯了，
+ * 在單一標的上仍可能給出「看起來合理」的數字（這就是初版
+ * 三個 bug 全部活下來的原因）。所以驗收必須包含**不變量**——
+ * 換一個不會改變答案的輸入，答案必須一格都不動；
+ * 換一個會改變答案的輸入，答案必須往正確方向動。
+ *
+ * 初版實際寫錯、且被這一組抓到的三處：
+ *   ① 可用 edge 寫成 ε，漏乘 p₀  ⇒ 低 p₀ 的標的 margin 虛高（CBOE 3.6→1.9）
+ *   ② requiredPp 分母用 span 對、但 margin 用 tolPp/requiredPp
+ *      與 ① 同源：等於假設 p₀=1
+ *   ③ criticalStopDollars 寫成 (c)/(ε)，得 0.05 —— 一個沒有單位的純數
+ * ============================================================ */
+
+// 文件 §2.6-13 的四檔實測值。costPS 固定 $0.07/股（未查證的那個數）。
+const COST_CASES = [
+  { name: 'CBOE',    price: 400.75, stop: 388.05, target: 426.10, docMargin: 3.63 },
+  { name: 'Agilent', price: 181.25, stop: 176.04, target: 188.99, docMargin: 1.49 },
+  { name: 'GILD',    price: 175.06, stop: 170.16, target: 179.68, docMargin: 1.40 },
+  { name: 'EW',      price: 106.00, stop: 102.76, target: 108.00, docMargin: 0.93 },
+];
+
+t('K1 四檔 margin 必須復現文件值（$0.07/股）', () => {
+  for (const c of COST_CASES) {
+    const r = gate.costGate({ price: c.price, stop: c.stop, target: c.target, costPS: 0.07 });
+    assert.ok(r, `${c.name} 回傳 null`);
+    assert.ok(Math.abs(r.margin - c.docMargin) < 0.005,
+      `${c.name} margin=${r.margin}，文件值 ${c.docMargin}`);
+  }
+});
+
+t('K2 可用 edge 必須是 ε·p₀，不是 ε 本身', () => {
+  /*
+   * 這一條專門抓初版 bug ①。若實作把可用 edge 當成常數 2pp，
+   * 四檔的 availablePp 會全部等於 2.0000 —— 一個換標的不變的數字，
+   * 那它就不是量測，是定義。
+   */
+  const vals = COST_CASES.map((c) => {
+    const r = gate.costGate({ price: c.price, stop: c.stop, target: c.target, costPS: 0.07 });
+    return r.availablePp;
+  });
+  assert.strictEqual(new Set(vals.map((v) => v.toFixed(3))).size, 4,
+    `四檔可用 edge 出現重複值 ${JSON.stringify(vals)}，疑似寫成常數 ε`);
+  for (const c of COST_CASES) {
+    const r = gate.costGate({ price: c.price, stop: c.stop, target: c.target, costPS: 0.07 });
+    const expect = 0.02 * r.p0 * 100;
+    // 容差配合回傳值四捨五入（availablePp 到小數 4 位、p0 到 6 位）
+    assert.ok(Math.abs(r.availablePp - expect) < 1e-4,
+      `${c.name} availablePp=${r.availablePp} 應為 ε·p₀·100=${expect}`);
+  }
+});
+
+t('K3 臨界停損必須是美元（F$/ε），不是無單位的比率', () => {
+  /*
+   * 初版 bug ③ 的指紋就是「不管股價多少都得到 0.05」。
+   * 真正的臨界值必須隨 F$ 線性放大：$0.07/2% = $3.50、$0.14/2% = $7.00。
+   */
+  const a = gate.costGate({ price: 100, stop: 95, target: 110, costPS: 0.07 });
+  const b = gate.costGate({ price: 100, stop: 95, target: 110, costPS: 0.14 });
+  assert.ok(Math.abs(a.criticalStopDollars - 3.5) < 1e-9,
+    `$0.07/股下臨界停損=${a.criticalStopDollars}，應為 3.50`);
+  assert.ok(Math.abs(b.criticalStopDollars - 7.0) < 1e-9,
+    `$0.14/股下臨界停損=${b.criticalStopDollars}，應為 7.00（須隨 F$ 線性放大）`);
+  // 且它與這筆交易的幾何完全無關（只依賴 F$ 與 ε）
+  const c = gate.costGate({ price: 500, stop: 400, target: 700, costPS: 0.07 });
+  assert.ok(Math.abs(c.criticalStopDollars - a.criticalStopDollars) < 1e-9,
+    '臨界停損被交易幾何污染了，它應該只由 F$ 與 ε 決定');
+});
+
+t('K4 不變量：拉遠目標不改變 margin（b 在分子分母精確相消）', () => {
+  /*
+   * 這是整套化簡最反直覺、也最容易被「優化」掉的一條。
+   * 拉遠目標讓 requiredPp 變小，會讓人以為 margin 變好；
+   * 但可用 edge 的分子 a 沒動、分母 (a+b) 一起變大，兩者相消。
+   * 若實作把 margin 寫成「可用 ÷ 所需」而其中一邊漏了 (a+b)，這一條必紅。
+   */
+  const margins = [426.10, 438.78, 451.45].map((target) => {
+    const r = gate.costGate({ price: 400.75, stop: 388.05, target, costPS: 0.07 });
+    return r.margin;
+  });
+  const spread = Math.max(...margins) - Math.min(...margins);
+  assert.ok(spread < 1e-3,
+    `拉遠目標後 margin 變動了 ${spread.toFixed(6)}（值 ${JSON.stringify(margins)}），b 未正確相消`);
+});
+
+t('K5 不變量：bp 與 costPS 兩種輸入必須等價', () => {
+  for (const c of COST_CASES) {
+    const bp = (0.07 / c.price) * 10000;
+    const r1 = gate.costGate({ price: c.price, stop: c.stop, target: c.target, costPS: 0.07 });
+    const r2 = gate.costGate({ price: c.price, stop: c.stop, target: c.target, costBp: bp });
+    assert.ok(Math.abs(r1.margin - r2.margin) < 1e-3,
+      `${c.name} costPS 與 ${bp.toFixed(2)}bp 不等價：${r1.margin} vs ${r2.margin}`);
+  }
+});
+
+t('K6 固定每股美元時高價股佔優；固定 bp 時股價完全消掉', () => {
+  /*
+   * 這一條原本被我寫成「固定 10bp 下 margin 應隨股價遞增」——**那是錯的**，
+   * 而且測試紅了才發現。原因在代數裡：
+   *
+   *   固定 F$（每股美元）：margin = ε·a$ / F$ ，a$ = 停損% × S ⇒ 隨 S 線性放大。
+   *   固定 bp（比例）：     margin = ε·(停損%·S) / (c·S) = ε·停損% / c ⇒ S 精確消掉。
+   *
+   * 所以「篩選器偏好高價股」**只在成本以每股美元計價時成立**。
+   * 若成本是純比例（無最低手續費），高價股沒有任何優勢。
+   * 這是兩種計價模型的實質差異，不是誤差——把它寫進測試，免得日後被
+   * 「簡化」成單一模型。
+   */
+  const stopPct = 0.0306;
+  const at = (price, extra) => gate.costGate({
+    price, stop: price * (1 - stopPct), target: price * 1.03, ...extra,
+  }).margin;
+
+  // ① 固定 $0.07/股：必須嚴格遞增（文件附帶發現五的 $80/$106/$300 表）
+  const fixedPS = [80, 106, 300].map((p) => at(p, { costPS: 0.07 }));
+  assert.ok(fixedPS[0] < fixedPS[1] && fixedPS[1] < fixedPS[2],
+    `固定 F$ 下 margin 未隨股價遞增：${JSON.stringify(fixedPS)}`);
+  assert.ok(Math.abs(fixedPS[1] - 0.9267) < 0.001,
+    `$106 的 margin=${fixedPS[1]}，文件值 0.93`);
+
+  // ② 固定 10bp：三者必須完全相同（S 精確消項）
+  const fixedBp = [80, 106, 300].map((p) => at(p, { costBp: 10 }));
+  const spread = Math.max(...fixedBp) - Math.min(...fixedBp);
+  assert.ok(spread < 1e-9,
+    `固定 bp 下 margin 隨股價變動了 ${spread}（值 ${JSON.stringify(fixedBp)}），S 未消項`);
+});
+
+t('K6b 固定 bp 時 margin 只由停損百分比與 bp 決定', () => {
+  /*
+   * 接 K6 ②：`margin = 0.02 × 停損% ÷ (bp/10000)`。
+   * 這個式子裡沒有 S、沒有 R、沒有目標 —— 所以換股價、拉遠目標都不動它。
+   * 用三個價格差三個數量級的標的驗證同一條式子成立。
+   */
+  const costBp = 10;
+  const c = costBp / 10000;
+  for (const [price, stopPct] of [[400.75, 0.0317], [33.33, 0.05], [1234.5, 0.008]]) {
+    const r = gate.costGate({
+      price,
+      stop: price * (1 - stopPct),
+      target: price * 1.2,
+      costBp,
+    });
+    const expect = (0.02 * stopPct) / c;
+    assert.ok(Math.abs(r.margin - expect) / expect < 0.005,
+      `$${price} 停損 ${(stopPct * 100).toFixed(2)}% 的 margin=${r.margin}`
+      + `，應為 ε·停損%/c=${expect.toFixed(4)}`);
+  }
+});
+
+t('K7 maxCostPS 必須等於 ε·a$（可向券商核對的那個數）', () => {
+  for (const c of COST_CASES) {
+    const r = gate.costGate({ price: c.price, stop: c.stop, target: c.target, costPS: 0.07 });
+    assert.ok(Math.abs(r.maxCostPS - 0.02 * r.a) < 1e-6,
+      `${c.name} maxCostPS=${r.maxCostPS} 應為 0.02×${r.a}`);
+  }
+  const ew = gate.costGate({ price: 106, stop: 102.76, target: 108, costPS: 0.07 });
+  assert.ok(Math.abs(ew.maxCostPS - 0.0648) < 1e-4,
+    `EW 可承受成本=${ew.maxCostPS}，文件值 0.065`);
+});
+
+t('K8 pass 判準：margin ≥ 1，且與 margin 同向', () => {
+  for (const c of COST_CASES) {
+    const r = gate.costGate({ price: c.price, stop: c.stop, target: c.target, costPS: 0.07 });
+    assert.strictEqual(r.pass, r.margin >= 1, `${c.name} pass 與 margin 不一致`);
+  }
+  // EW 是四檔唯一不過的（0.93），其餘三檔過
+  const passes = COST_CASES.map((c) => gate.costGate({
+    price: c.price, stop: c.stop, target: c.target, costPS: 0.07,
+  }).pass);
+  assert.deepStrictEqual(passes, [true, true, true, false],
+    `判定序列=${JSON.stringify(passes)}，應為 [過,過,過,不過]`);
+});
+
+t('K9 成本門檻隨 F$ 移動：$0.02 全過、$0.14 只剩 CBOE', () => {
+  const at = (costPS) => COST_CASES.filter((c) => gate.costGate({
+    price: c.price, stop: c.stop, target: c.target, costPS,
+  }).pass).length;
+  assert.strictEqual(at(0.02), 4, '$0.02/股下應四檔全過');
+  assert.strictEqual(at(0.14), 1, '$0.14/股下應只剩 CBOE');
+  assert.strictEqual(at(0.30), 0, '$0.30/股下應全不過');
+});
+
+t('K10 不合格輸入一律回 null（fail-closed，不得回 NaN 物件）', () => {
+  const bad = [
+    {},
+    { price: 100, stop: 95 },                        // 缺 target
+    { price: 100, target: 110 },                     // 缺 stop
+    { price: 100, stop: 105, target: 110 },          // 停損高於進場 → a<0
+    { price: 100, stop: 95, target: 99 },            // 目標低於進場 → b<0
+    { price: 100, stop: 100, target: 110 },          // 停損等於進場 → a=0
+    { price: 0, stop: 95, target: 110 },             // 零價
+    { price: -5, stop: -10, target: 10 },            // 負價
+    { price: 100, stop: 95, target: 110, tolPct: 0 },      // 邊際為 0 → 除零
+    { price: 100, stop: 95, target: 110, tolPct: 1 },      // 邊際 100% 無意義
+    { price: 100, stop: 95, target: 110, costPS: -0.01 },  // 負成本
+  ];
+  bad.forEach((p, i) => {
+    const r = gate.costGate(p);
+    assert.strictEqual(r, null, `第 ${i} 組不合格輸入未被攔下，回傳 ${JSON.stringify(r)}`);
+  });
+});
+
+t('K11 零成本 → margin 無限大而非 NaN（成本為 0 是合法輸入）', () => {
+  const r = gate.costGate({ price: 100, stop: 95, target: 110, costPS: 0 });
+  assert.ok(r, '零成本被當成不合格輸入');
+  assert.strictEqual(r.requiredPp, 0, `零成本下 requiredPp=${r.requiredPp} 應為 0`);
+  assert.ok(r.pass, '零成本應該通過');
+  assert.strictEqual(r.margin, null,
+    '零成本時 margin 應為 null（以 Infinity 表示無限餘裕），不得是 NaN');
+});
+
+t('K12 對照組：幾乎不過的邊界確實會被擋（margin 略低於 1）', () => {
+  /*
+   * K8 已經證明四檔的判定。這一條補「1 的附近」：
+   * 把 EW 的停損稍微收窄，margin 必須掉到 1 以下。
+   * 否則「margin>=1」這個判準可能只是個從未在邊界被觸發的字面。
+   */
+  const looser = gate.costGate({ price: 106, stop: 102.9, target: 108, costPS: 0.07 });
+  const wider = gate.costGate({ price: 106, stop: 102.5, target: 108, costPS: 0.07 });
+  assert.ok(looser.margin < 1, `停損收窄後 margin=${looser.margin} 應 < 1`);
+  assert.ok(wider.margin > looser.margin, '停損放寬後 margin 未改善');
+});
+
+t('K13 ε 是偏好參數：判定完全由它決定，必須線性可預測', () => {
+  /*
+   * 這一條記錄本輪最深的一個發現：**「幾檔能買」不是量測結果，是偏好選擇。**
+   *
+   *   ε=1.0%（產品預設 riskPct）→ 只有 CBOE 過（1/4）
+   *   ε=2.0%（costGate 預設）    → CBOE/Agilent/GILD 過（3/4）
+   *   ε=2.5%（分析報告採用）      → 四檔全過（4/4）
+   *
+   * 而 ε 本身沒有任何市場依據——它問的是「你願意把停損距離的幾成
+   * 讓給摩擦成本」，那是胃口，不是事實。
+   *
+   * 所以「成本測試否決了幾檔」這句話，在不標明 ε 的情況下是**無意義的**。
+   * 報告寫「0 檔」，正確的理由不是成本（ε=2.5% 下四檔全過成本測試），
+   * 而是 dP* 未被量測、催化劑日曆、以及 §2.6-13 的其餘項目。
+   *
+   * 線性關係：margin ∝ ε ⇒ margin@2% = margin@1% × 2。
+   */
+  const at = (eps) => COST_CASES.map((c) => gate.costGate({
+    price: c.price, stop: c.stop, target: c.target, costPS: 0.07, tolPct: eps,
+  }));
+
+  const e1 = at(0.01);
+  const e2 = at(0.02);
+  const e25 = at(0.025);
+
+  // ① 線性：每一檔的比值都必須是 2.000
+  e1.forEach((r, i) => {
+    assert.ok(Math.abs(e2[i].margin / r.margin - 2) < 1e-3,
+      `${COST_CASES[i].name} margin 對 ε 非線性：${r.margin} → ${e2[i].margin}`);
+  });
+
+  // ② 三種 ε 下的通過檔數必須分別是 1 / 3 / 4
+  const count = (rs) => rs.filter((r) => r.pass).length;
+  assert.strictEqual(count(e1), 1, `ε=1% 通過 ${count(e1)} 檔，應為 1（僅 CBOE）`);
+  assert.strictEqual(count(e2), 3, `ε=2% 通過 ${count(e2)} 檔，應為 3`);
+  assert.strictEqual(count(e25), 4, `ε=2.5% 通過 ${count(e25)} 檔，應為 4（全過）`);
+
+  // ③ ε=2.5% 時四檔全過 ⇒ 報告的「0 檔」不可能以成本為理由
+  assert.ok(e25.every((r) => r.pass),
+    'ε=2.5% 下仍有檔未過成本測試，與報告「成本不是 0 檔的理由」矛盾');
+});
+
+t('K14 ε 與 margin 成正比、與 requiredPp 無關（ε 只動供給端）', () => {
+  /*
+   * 另一個容易搞混的區分：ε 只改變「可用 edge」，不改變「所需 edge」。
+   * requiredPp 完全由成本與幾何決定，與 ε 無關。
+   */
+  const a = gate.costGate({ price: 400.75, stop: 388.05, target: 426.10, costPS: 0.07, tolPct: 0.01 });
+  const b = gate.costGate({ price: 400.75, stop: 388.05, target: 426.10, costPS: 0.07, tolPct: 0.03 });
+  assert.strictEqual(a.requiredPp, b.requiredPp,
+    `requiredPp 隨 ε 變動了（${a.requiredPp} vs ${b.requiredPp}），它不該依賴 ε`);
+  assert.ok(Math.abs(b.availablePp / a.availablePp - 3) < 1e-3,
+    'availablePp 未隨 ε 等比放大');
+});
+
 console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===\n`);
 if (fail) {
   failures.forEach((f) => console.log(`  ✗ ${f.name}\n      ${f.msg}`));

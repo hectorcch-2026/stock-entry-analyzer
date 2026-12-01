@@ -85,6 +85,59 @@ const PATTERNS = [
   { re: /\bwhile\s*\(\s*false\s*\)/, why: '恆假迴圈（變異未還原？）' },
 ];
 
+/**
+ * 掃描前先把「註解裡的字」去掉，否則這個守衛會咬自己的說明文字。
+ *
+ * 為什麼必須做這件事（實際踩過）：
+ *   寫一支解釋「`if (false)` 是變異手法」的腳本時，那段說明本身就會
+ *   踩到樣式，於是 pre-commit 對一份完全正確的程式碼轉紅。
+ *
+ *   誤報比漏報更危險——它會訓練人用 `--no-verify` 跳過 hook，
+ *   而一旦跳過成為習慣，這個守衛就等於不存在。
+ *
+ * 只處理兩種最常見的形態：單行 `//` 與區塊 `/* ... *\/`。
+ * 不做完整的 JS 解析（字串裡的 `//` 會誤判），因為：
+ *   ① 這是掃描器，不是編譯器；
+ *   ② 寧可少擋（漏報由變異測試自己抓），也不要錯擋。
+ * 行號保持不變（用空白取代被移除的字元），錯誤訊息才指得對位置。
+ */
+function stripComments(src) {
+  let out = '';
+  let i = 0;
+  let mode = 'code'; // code | line | block | str | tpl
+  let quote = '';
+
+  while (i < src.length) {
+    const c = src[i];
+    const n = src[i + 1];
+
+    if (mode === 'code') {
+      if (c === '/' && n === '/') { mode = 'line'; out += '  '; i += 2; continue; }
+      if (c === '/' && n === '*') { mode = 'block'; out += '  '; i += 2; continue; }
+      if (c === '"' || c === "'") { mode = 'str'; quote = c; out += c; i++; continue; }
+      if (c === '`') { mode = 'tpl'; out += c; i++; continue; }
+      out += c; i++; continue;
+    }
+
+    if (mode === 'line') {
+      if (c === '\n') { mode = 'code'; out += '\n'; i++; continue; }
+      out += ' '; i++; continue;
+    }
+
+    if (mode === 'block') {
+      if (c === '*' && n === '/') { mode = 'code'; out += '  '; i += 2; continue; }
+      out += c === '\n' ? '\n' : ' '; i++; continue;
+    }
+
+    if (mode === 'str' || mode === 'tpl') {
+      if (c === '\\') { out += c + (n || ''); i += 2; continue; }
+      if ((mode === 'str' && c === quote) || (mode === 'tpl' && c === '`')) { mode = 'code'; out += c; i++; continue; }
+      out += c; i++; continue;
+    }
+  }
+  return out;
+}
+
 const DIRS = ['lib', 'public', 'scripts'];
 const OWN_SKIP = new Set(['mutation-leftover-guard.cjs']);
 
@@ -108,14 +161,19 @@ const hits = [];
 for (const f of files) {
   if (OWN_SKIP.has(path.basename(f))) continue;
   const src = fs.readFileSync(f, 'utf8');
-  const lines = src.split('\n');
+  const lines = stripComments(src).split('\n');
   for (let i = 0; i < lines.length; i++) {
     for (const p of PATTERNS) {
       if (p.re.test(lines[i])) {
         hits.push({
           file: path.relative(ROOT, f).replace(/\\/g, '/'),
           line: i + 1,
-          text: lines[i].trim().slice(0, 90),
+          /*
+           * 報告時印「原始」那一行，不是去註解後的那一行——
+           * 去註解後只剩 `if (false) {`，看不出上下文；
+           * 原始行才有辨識度（尤其兩者的片段在畫面上很像）。
+           */
+          text: src.split('\n')[i].trim().slice(0, 90),
           why: p.why,
         });
       }
