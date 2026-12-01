@@ -1157,6 +1157,44 @@ body {
 .back-btn:hover { background: #e2ebff; }
 .db-crumb { font-size: 12.5px; color: var(--text-3); }
 
+/* ---- 詳情列的「研究」按鈕 ---- */
+/*
+ * 視覺權重刻意低於「返回」：返回是離開，研究是附加動作。
+ * 用外框（空心）而不是實心，兩者才不會在同一條上搶注意力。
+ *
+ * margin-left:auto 把它推到最右側。詳情列是 flex，靠 auto margin
+ * 而不是 justify-content:space-between——後者會把中間的麵包屑
+ * 也一起推開，變成「返回在最左、麵包屑在中間、研究在最右」，
+ * 而麵包屑應該緊貼著返回（它們是同一組資訊）。
+ */
+.db-research {
+  margin-left: auto;
+  display: inline-flex; align-items: center;
+  padding: 6px 14px;
+  font-size: 12.5px; font-weight: 600; font-family: inherit;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  cursor: pointer;
+  /* 不換行：研究只有兩個字，但外層 flex 在窄螢幕會壓縮它，
+     壓到一個字一行會變成兩行高的膠囊 */
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.db-research:hover {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: var(--brand);
+}
+.db-research:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/*
+ * 不需要另外寫 .db-research[hidden]{display:none}：
+ * 檔頭的 :where([hidden]){display:none !important} 已經用 !important
+ * 蓋過任何 display 宣告，且特異性壓到 0。多加一條只會讓下一個人
+ * 以為這個兜底不存在，而去別處再補一份。
+ */
+
 /* 詳情模式下隱藏「快速範例」，讓版面聚焦在單一標的 */
 body.detail-mode .chips { display: none; }
 
@@ -4998,6 +5036,20 @@ div.fomc-next {
 
 .tr-op-remove { color: var(--text-3); }
 .tr-op-remove:hover { background: #fdeaea; border-color: #d92b2b; color: #b31b1b; }
+
+/* 「研究」按鈕。
+   操作欄現在有四顆：「個股分析」（連結）、「研究」（開覆蓋層）、
+   「推薦依據」（展開列）、「加入觀察」（改變清單狀態）。
+   四顆長得一模一樣時，使用者得逐字讀才知道哪顆會離開這一頁——
+   而誤按「研究」的代價是要按 Esc 才回得來（它蓋住整頁）。
+   這裡用虛線框，沿用 .vcpbadge.is-near 的同一個語彙：
+   虛線＝「提示／可展開但不是最終結果」，實線＝確定狀態。
+   只改 border-style、不動底色與字色。這樣不必再寫一條 :hover：
+   .tr-op:hover 只設 background／border-color／color，而 border-color
+   不會把 border-style 覆蓋回 solid，虛線因此在滑鼠移上去後仍然保留。 */
+.tr-op-research {
+  border-style: dashed;
+}
 
 /* ---------- 觀察清單頁 ---------- */
 .wt-intro {

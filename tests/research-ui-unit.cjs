@@ -402,6 +402,227 @@ t('E11 不支持連結語法（降低 parser 邊界＝降低注入面）', () =>
     '（連結不轉換，故 javascript: 僅為純文字，無害）');
 });
 
+/* ============================================================
+   F. 另外兩個模塊的接入點（K 線分析 / 推介追蹤）
+   ------------------------------------------------------------
+   同一個覆蓋層被三個模塊共用。共用本身沒問題，問題在**接線**：
+   三個地方各寫一份「檢查 SA.research 是否存在」的邏輯就有三份
+   會漂移的實作，而漂移的方式一定是其中一個忘了防護。
+
+   這一節不驗證覆蓋層本身（那是 A–E 的事），只驗證：
+     · 兩顆按鈕真的存在、且帶得出代碼
+     · 都是 <button> 而不是 <a href>（研究不是路由）
+     · 有 SA.research 未載入時的提示，不是靜默失敗
+     · 推介頁走事件委派（表格會整批重繪）
+     · 詳情頁的代碼來源以路由為權威（換檔空窗期不能研究到上一檔）
+   ============================================================ */
+
+section('F 三個模塊的接入點');
+
+const appJs = read('public/app.js');
+const trackerJs = read('public/tracker.js');
+
+t('F1 詳情頁有 #detailResearch 按鈕，且在 #detailBar 內', () => {
+  const m = html.match(/<button[^>]*id="detailResearch"[^>]*>/);
+  ok(m, 'index.html 找不到 #detailResearch');
+  ok(/class="db-research"/.test(m[0]), '缺少 .db-research 樣式類');
+  /* 預設必須是 hidden：#/detail/ 沒有代碼時，按了不知道要研究什麼。
+     逐個屬性判斷，不要用寬鬆的 /hidden/ 蒙過去——那會讓
+     class="db-hidden" 之類的東西也算通過。 */
+  const attrs = m[0].replace(/^<button/, '').replace(/>$/, '');
+  ok(/(^|\s)hidden(\s|=|$)/.test(attrs),
+    '#detailResearch 預設必須 hidden（沒有標的時不該可點）');
+
+  /* 位置：必須在 #detailBar 內，且在同一個區塊收尾前。
+     用 index 比較即可：#detailBar 開始 → 按鈕 → 下一個 </div> 前的範圍。 */
+  const iBar = html.indexOf('id="detailBar"');
+  const iBtn = html.indexOf('id="detailResearch"');
+  ok(iBar > -1 && iBtn > iBar, '#detailResearch 不在 #detailBar 內');
+  const between = html.slice(iBar, iBtn);
+  ok(!/<\/div>/.test(between),
+    '#detailResearch 落在 #detailBar 之外（中間已經有 </div>）');
+});
+
+t('F2 詳情頁的按鈕是 <button> 不是 <a href>（研究是覆蓋層，不是路由）', () => {
+  /* 若寫成 <a href="#/research/…">，瀏覽器會顯示一條不存在的路由，
+     右鍵「在新分頁開啟」會開出空白頁；而且新增路由會撞上 rrg-unit M7
+     （檢視容器恰好 4 個）與 rename-and-move E3。 */
+  const m = html.match(/<[^>]*id="detailResearch"[^>]*>/);
+  ok(m, '找不到按鈕');
+  ok(!/<a\b/i.test(m[0]), '#detailResearch 不可以是 <a>（會產生假路由）');
+  ok(/type="button"/.test(m[0]), '缺少 type="button"（在 form 內會變成送出）');
+});
+
+t('F3 詳情頁按鈕有 SA.research 防護（舊 shell 快取時給人話）', () => {
+  const i = appJs.indexOf("var researchBtn = $('detailResearch')");
+  ok(i > -1, 'app.js 找不到 #detailResearch 的監聽器');
+  const block = sliceFn(appJs, i);
+  ok(/SA\.research/.test(block), '沒有檢查 SA.research 是否存在');
+  ok(/alert\(/.test(block),
+    'research.js 未載入時必須提示。舊 service worker 會供應沒有 '
+    + '<script src="/research.js"> 的 index.html，此時靜默失敗＝按鈕壞了');
+  ok(/SA\.research\.open\(/.test(block), '沒有呼叫 SA.research.open');
+});
+
+t('F4 詳情頁代碼來源以 hash 為權威（換檔空窗期不可研究到上一檔）', () => {
+  /* 這是本節最重要的一條。
+     state.data 是「已載入的分析」，在換檔的幾秒空窗期內它還是上一檔；
+     hash 是「使用者此刻要求看的」。若 state.data 優先，
+     從推介頁點另一檔後立刻按研究，麵包屑寫 MSFT、報告卻是 AAPL。 */
+  const i = appJs.indexOf('function currentDetailSymbol');
+  ok(i > -1, '找不到 currentDetailSymbol');
+  const body = sliceFn(appJs, i);
+  const iHash = body.indexOf('location.hash');
+  const iData = body.indexOf('state.data');
+  ok(iHash > -1, 'currentDetailSymbol 沒有讀 location.hash');
+  ok(iHash < iData,
+    'currentDetailSymbol 應該先讀 hash 再退回 state.data。'
+    + 'state.data 在換檔的空窗期仍是上一檔，優先讀它會讓使用者'
+    + '研究到錯誤的公司，而且完全不會報錯。');
+  /* 退回 state.data 時必須要求 detail-mode 成立，否則詳情列已收起的
+     畫面上仍會回報一個代碼 */
+  ok(/detail-mode/.test(body),
+    '退回 state.data 時必須同時要求 detail-mode，否則詳情列收起後仍會回報代碼');
+});
+
+t('F5 推介表格每列都有研究按鈕，帶 data-act="research" 與 data-symbol', () => {
+  ok(/data-act="research"/.test(trackerJs), 'tracker.js 找不到 data-act="research"');
+
+  /* 必須帶 symbol，否則委派時無從得知要研究哪一檔。
+     不能只看「data-act 之後 200 字內有沒有 data-symbol」——
+     下一顆按鈕（推薦依據）也有 data-symbol，於是就算研究按鈕
+     自己漏了，那個寬鬆的檢查也會在附近找到別人的而通過。
+     實際驗證過：把研究按鈕的 data-symbol 拿掉，這個寫法仍然全綠。
+     改為鎖定「同一個標籤字串」：從 <button 到 data-symbol=" 之間
+     不得出現另一個 > 或 <，確保是同一個元素。 */
+  const m = trackerJs.match(
+    /\+ '<button type="button" class="tr-op tr-op-research"[^<]*?data-act="research"[^<]*?data-symbol="'/);
+  ok(m, '研究按鈕必須在同一個字串內帶 data-act="research" 與 data-symbol="，'
+    + '否則委派時無法得知要研究哪一檔（或讀到隔壁按鈕的 data-symbol）');
+});
+
+t('F6 推介表格的研究按鈕是 <button> 不是 <a href>，且不動「個股分析」的連結', () => {
+  /* 直接鎖定「產生這顆按鈕的那一段字串拼接」，而不是回頭找最近的 '<'。
+     後者靠排版巧合：若日後把字串拆成多行、或中間插入變數，
+     lastIndexOf('<') 會落在別的地方，斷言就會在程式正確時誤報——
+     一個會誤報的測試會訓練人忽略紅色。 */
+  ok(/\+ '<button type="button" class="tr-op tr-op-research"[^']*data-act="research"/.test(trackerJs),
+    '研究按鈕必須以 <button type="button" class="tr-op tr-op-research" … data-act="research" 生成');
+
+  /* 更根本的一條：這顆按鈕**不得**帶 href。
+     研究是覆蓋層不是路由，帶 href 會讓瀏覽器顯示一條不存在的位址，
+     右鍵「在新分頁開啟」也會開出空白頁。 */
+  const iBtn = trackerJs.indexOf('data-act="research"');
+  const lineStart = trackerJs.lastIndexOf("'", iBtn);
+  const seg = trackerJs.slice(lineStart, iBtn + 60);
+  ok(!/href=/.test(seg),
+    '研究按鈕不該有 href（研究是覆蓋層，不是路由）');
+
+  /* 「個股分析」必須維持 <a href="#/detail/…">：那是真的路由，
+     要能右鍵開新分頁、能複製連結。加新按鈕不該把它改成 button。 */
+  ok(/<a class="tr-op tr-op-detail" href="#\/detail\//.test(trackerJs),
+    '「個股分析」的 <a href> 被改動了——它是真路由，必須保留連結語意');
+});
+
+t('F7 推介頁用事件委派處理研究（表格整批重繪，逐列綁會綁到死節點）', () => {
+  /* 表格每次重繪都換掉整批 DOM。逐列 addEventListener 會綁在
+     已被丟棄的節點上，症狀是按了完全沒反應且 console 沒有錯誤。 */
+  const i = trackerJs.indexOf("[data-act=\"research\"]");
+  ok(i > -1, '找不到研究按鈕的委派選擇器');
+  const body = trackerJs.slice(Math.max(0, i - 600), i + 900);
+  ok(/addEventListener\('click'/.test(trackerJs),
+    '找不到 click 委派');
+  ok(/SA\.research\.open\(/.test(body), '委派分支沒有呼叫 SA.research.open');
+  ok(/alert\(/.test(body), '委派分支缺少 SA.research 未載入時的提示');
+
+  /* 研究分支必須自己在結尾 return。
+     少了它，事件會繼續往下走進 basis / watch 兩個分支——
+     而 watch 分支會把股票加進觀察清單。於是使用者點「研究」，
+     研究面板開了，觀察清單也悄悄多了一檔。沒有任何錯誤訊息。
+     實際驗證過：拿掉 return 後，只檢查「有沒有呼叫 open」的版本
+     仍然全綠。所以必須逐字確認 open 之後緊接著 return。 */
+  const branchOpen = trackerJs.indexOf('SA.research.open(', i);
+  ok(branchOpen > -1, '找不到委派分支裡的 SA.research.open');
+  const afterOpen = trackerJs.slice(branchOpen, branchOpen + 200);
+  ok(/SA\.research\.open\(sym\);\s*\r?\n\s*return;/.test(afterOpen),
+    'SA.research.open 之後必須緊接 return，否則會 fall through 到 watch 分支，'
+    + '點「研究」會同時把股票加入觀察清單');
+
+  /* 研究分支必須排在 basis / watch 之前處理完並返回 */
+  const iResearch = trackerJs.indexOf("closest('[data-act=\"research\"]')");
+  const iBasis = trackerJs.indexOf("closest('[data-act=\"basis\"]')");
+  ok(iResearch > -1 && iBasis > -1, '找不到委派選擇器');
+  ok(iResearch < iBasis,
+    '研究分支應在 basis／watch 之前處理完並 return，避免落到後面的分支');
+});
+
+t('F8 tracker 的 stopPropagation：研究不得冒泡成列點擊', () => {
+  const i = trackerJs.indexOf("closest('[data-act=\"research\"]')");
+  const block = trackerJs.slice(i, i + 700);
+  ok(/stopPropagation/.test(block),
+    '研究分支沒有 stopPropagation。目前 <tr> 沒有點擊導覽，但一旦有人'
+    + '加上「點列看詳情」，研究就會變成「開面板同時跳頁」');
+});
+
+t('F9 兩個模塊的按鈕樣式都存在且字級 >= 12.5px', () => {
+  const db = css.match(/\.db-research\s*\{[^}]*font-size:\s*([\d.]+)px/);
+  ok(db, '找不到 .db-research 的 font-size（按鈕會是瀏覽器預設字）');
+  ok(Number(db[1]) >= 12.5, `.db-research = ${db[1]}px，低於 12.5px 下限`);
+
+  /* 推介頁沿用 .tr-op 的 12.5px，只加 border-style，
+     所以不重複宣告 font-size 是對的——驗證它確實沒有另行改小 */
+  ok(/\.tr-op-research\s*\{[^}]*border-style:\s*dashed/.test(css),
+    '.tr-op-research 應只覆寫 border-style（字級繼承 .tr-op 的 12.5px）');
+  const trOp = css.match(/\.tr-op\s*\{[^}]*font-size:\s*([\d.]+)px/);
+  ok(trOp, '找不到 .tr-op 的 font-size');
+  ok(Number(trOp[1]) >= 12.5, `.tr-op = ${trOp[1]}px，低於 12.5px 下限`);
+});
+
+t('F10 研究中斷時 detailBar 收起，按鈕不得殘留', () => {
+  const i = appJs.indexOf('onPredict: function');
+  ok(i > -1, '找不到 onPredict');
+  const block = sliceFn(appJs, i);
+  ok(/detailResearch/.test(block),
+    'onPredict 沒有處理 #detailResearch。返回查詢頁後按鈕若仍顯示，'
+    + '按下去會研究一個畫面上已經沒有的標的');
+});
+
+t('F10b 按鈕的顯示由「有沒有標的」決定，不是寫死顯示', () => {
+  /* F1 只驗 HTML 的起始 hidden 屬性。那證明了一件事：
+     載入當下是藏起來的。但它證明不了「之後會不會永遠藏著」或
+     「會不會永遠顯示」——而真正會壞的是後者：
+     把 syncDetailResearchBtn 寫成 btn.hidden = false 就永遠顯示，
+     HTML 上的 hidden 只是起始值，一點作用都沒有。
+     實際驗證過：把同步函式改成永遠顯示，只驗 F1 的版本仍然全綠。
+     所以要直接鎖住「它把 hidden 設成運算結果」。 */
+  const i = appJs.indexOf('function syncDetailResearchBtn');
+  ok(i > -1, '找不到 syncDetailResearchBtn');
+  const body = sliceFn(appJs, i);
+  ok(/btn\.hidden\s*=\s*!/.test(body),
+    '按鈕的 hidden 必須由條件決定（btn.hidden = !某判斷）。'
+    + '寫成 btn.hidden = false 會讓它在 #/predict 頁也一直顯示，'
+    + '而按下去不知道要研究哪一檔。');
+  ok(/currentDetailSymbol\(\)/.test(body),
+    'syncDetailResearchBtn 應以 currentDetailSymbol() 決定顯示，'
+    + '不要另外寫一份「現在在看哪一檔」的判斷');
+});
+
+t('F11 版本已升到 v1.0.27（兩個模塊的 JS 都改了，舊 shell 會蓋掉）', () => {
+  const m = sw.match(/VERSION = '([^']+)'/);
+  ok(m, '找不到 VERSION');
+  const num = (v) => (v.match(/\d+/g) || []).map(Number);
+  const cmp = (a, b) => {
+    const x = num(a), y = num(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (x[i] || 0) - (y[i] || 0);
+      if (d) return d;
+    }
+    return 0;
+  };
+  ok(cmp(m[1], 'v1.0.27') >= 0,
+    `版本應 >= v1.0.27（app.js 與 tracker.js 都改了），實際 ${m[1]}`);
+});
+
 /* ============================================================ */
 
 console.log('\n' + '='.repeat(56));

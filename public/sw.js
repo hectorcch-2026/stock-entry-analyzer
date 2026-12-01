@@ -102,7 +102,16 @@
 //          · 新增獨立導航頁「VCP 突破」，public/vcp.js 為全新檔案
 //          · 必須升版：舊 shell 供應的 index.html 沒有 <script src="/vcp.js">，
 //            也沒有 #viewVcp 容器與 .vcp-* 樣式——使用者點導航會看到空白頁。
-const VERSION = 'v1.0.26';
+// v1.0.27：「研究」按鈕接入 K 線分析與推介追蹤兩個模塊
+//          · 詳情頁返回列新增 #detailResearch（app.js / index.html / styles.css）
+//          · 推介表格操作欄新增 [data-act="research"]（tracker.js / styles.css）
+//          沒有新增檔案，research.js 自 v1.0.25 起已在 SHELL_ASSETS 內。
+//          但**仍必須升版**：這兩個模塊的按鈕都寫在各自的舊 JS 裡
+//          （app.js 的 syncDetailResearchBtn、tracker.js 的 ops）。
+//          舊 shell 會供應沒有這兩顆按鈕的 app.js / tracker.js——
+//          使用者點進去只會覺得「這頁還沒有這個功能」，
+//          而且沒有任何錯誤訊息可以回報。
+const VERSION = 'v1.0.27';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

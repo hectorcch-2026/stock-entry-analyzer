@@ -423,6 +423,23 @@
           if (location.hash !== want) history.replaceState(null, '', '#' + want.slice(1));
         }
         render(data);
+        /*
+         * 分析成功後同步一次「研究」按鈕的顯示狀態。
+         *
+         * 要在這裡同步而不是只在 onDetail 裡同步，是因為還有兩條
+         * 路徑會走到「畫面上剛出現一份完整分析、但沒有經過 onDetail」
+         * 的狀態：
+         *   · 直接帶 ?symbol= 進來（不經過 router 的 onDetail）
+         *   · 在 #/predict 頁用輸入框查一檔，之後手動轉成詳情
+         * 少了這一行，這些路徑下按鈕不會出現，而從選股頁點進來的
+         * 同一檔卻看得到——變成時好時壞。
+         *
+         * 注意這裡呼叫的是 sync（對帳）而不是「打開」：
+         * 在 #/predict 頁查一檔時，按鈕必須保持隱藏，因為那不是
+         * 詳情模式。是否顯示由 currentDetailSymbol() 依當下的
+         * hash 與 detail-mode 判斷，這裡只負責在正確的時機重新問一次。
+         */
+        syncDetailResearchBtn();
         // 這一檔被推介過就補上「推薦依據」（含標記過的 K 線圖）
         loadRecBasis(data.meta && data.meta.symbol);
         setStatus('已更新', 'ok');
@@ -2816,6 +2833,74 @@
     });
   }
 
+  /* ==================== 當前詳情標的 ==================== */
+
+  /**
+   * 「現在畫面上這一份分析是哪一檔」。
+   *
+   * ── 為什麼需要這個函式，而不是各處自己判斷 ──────────────────
+   *
+   * 這個問題在詳情頁有三個可能都對、也可能不一致的答案：
+   *   ① location.hash 的 #/detail/XXX
+   *   ② 輸入框裡的文字（使用者正在打字時已經跟內容不同步）
+   *   ③ state.data.meta.symbol（實際顯示的圖表所屬標的）
+   *
+   * ② 直接排除：輸入框在使用者打字時就變了，而圖表沒變。用它在
+   * 研究請求送出的瞬間會研究到一個畫面上根本不存在的股票。
+   *
+   * ── 為什麼是 ① 優先，而不是 ③ ─────────────────────────────
+   *
+   * 一開始寫的是「③ 優先，因為那才是真的畫出來的」，這個理由在
+   * 單一標的下看不出問題，但在**換檔的瞬間**會出錯：
+   *
+   *   使用者從推介頁點另一檔 → hash 變成 #/detail/MSFT →
+   *   onDetail('MSFT') 立刻把麵包屑改成「MSFT　個股詳情」，
+   *   然後才送出查詢。請求回來之前（可能好幾秒），state.data
+   *   還是 AAPL。此時按「研究」：麵包屑寫著 MSFT，跑出來的卻是
+   *   AAPL 的完整研究報告。不會報錯、不會有任何異常提示，
+   *   只是關於另一家公司——這是這個功能最危險的一種失效。
+   *
+   * ① 的語意剛好正確：「使用者此刻要求看的標的」。而且在請求完成後
+   * analyze() 會用 replaceState 把 hash 對齊實際載入的代碼
+   * （見 analyze 內 detail-mode 那段），所以兩個答案在穩定狀態下
+   * 必然一致——只有在換檔的空窗期才分岔，而那正是 ① 該贏的時候。
+   *
+   * ③ 只在**沒有路由代碼**時當後備：帶 ?symbol= 進來、或 hash 壞掉
+   * 時，畫面上確實有一份分析，但那時仍要求 detail-mode 成立，
+   * 否則會替一個「詳情列已經收起來」的畫面回報代碼。
+   *
+   * @returns {string} 大寫代碼，或 ''
+   */
+  function currentDetailSymbol() {
+    var m = /^#\/detail\/([^/?]+)/.exec(location.hash || '');
+    if (m) {
+      try {
+        var fromHash = decodeURIComponent(m[1]).toUpperCase();
+        if (fromHash) return fromHash;
+      } catch (e) {
+        // 壞掉的百分號編碼：往下退回 state.data，不要整個功能失效
+      }
+    }
+    if (document.body.classList.contains('detail-mode')
+        && state.data && state.data.meta && state.data.meta.symbol) {
+      return String(state.data.meta.symbol).toUpperCase();
+    }
+    return '';
+  }
+
+  /**
+   * 只有「確定在看某一檔」時才顯示研究按鈕。
+   *
+   * 直接導到 #/detail/（沒有代碼）時，返回列仍會顯示，但那時按
+   * 「研究」不知道要研究什麼。顯示一顆按了沒反應的按鈕，比不顯示
+   * 更糟：使用者會以為功能壞了，而它其實只是還沒選定標的。
+   */
+  function syncDetailResearchBtn() {
+    var btn = $('detailResearch');
+    if (!btn) return;
+    btn.hidden = !currentDetailSymbol();
+  }
+
   /* ==================== 事件綁定 ==================== */
   function bindEvents() {
     var input = $('symbolInput');
@@ -2877,6 +2962,43 @@
         // 有歷史紀錄就回上一頁（保留篩選結果與捲動位置），否則退回選股頁
         if (history.length > 1 && /^#\/detail\//.test(location.hash)) history.back();
         else SA.navigate('#/screen');
+      });
+    }
+
+    /*
+     * 詳情頁的「研究」按鈕（多智能體研究，單檔）。
+     *
+     * ── 為什麼不在這裡 new 一個研究面板 ────────────────────────
+     *
+     * 研究面板已經存在（public/research.js 的覆蓋層），且選股頁正在用。
+     * 在這裡另外寫一份的後果不是「多寫幾行」，而是**兩份會漂移**：
+     * 日後修了其中一份的錯誤處理、換了 API 參數、改了渲染格式，
+     * 另一份不會跟著改，於是同一個功能在兩個頁面長得不一樣。
+     *
+     * 而且那份實作已經處理掉很多邊界：請求序號（連點兩列時舊回應
+     * 不能蓋新的）、Esc 關閉、焦點還原、背景捲動鎖定、模型輸出
+     * 的 XSS 轉義。重寫等於把這些全部再踩一次。
+     *
+     * 所以這裡只做一件事：把代碼交給它。
+     *
+     * ── 為什麼要偵測 SA.research 是否存在 ─────────────────────
+     *
+     * research.js 是獨立檔案。使用者的 service worker 可能還供應著
+     * 舊版 shell（index.html 裡沒有 <script src="/research.js">），
+     * 這時 SA.research 是 undefined。若不偵測，點擊會拋
+     * 「Cannot read property 'open' of undefined」——使用者看到的是
+     * 「按鈕壞了」，而真相是他需要重新整理。給一句人話才是誠實的。
+     */
+    var researchBtn = $('detailResearch');
+    if (researchBtn) {
+      researchBtn.addEventListener('click', function () {
+        var sym = currentDetailSymbol();
+        if (!sym) return;
+        if (!window.SA || !SA.research || typeof SA.research.open !== 'function') {
+          window.alert('研究功能尚未載入，請重新整理頁面（Ctrl/Cmd + Shift + R）。');
+          return;
+        }
+        SA.research.open(sym);
       });
     }
 
@@ -3084,6 +3206,21 @@
       onPredict: function () {
         $('detailBar').hidden = true;
         document.body.classList.remove('detail-mode');
+        /*
+         * 離開詳情模式時把研究按鈕明確關掉。
+         *
+         * 這一行在 currentDetailSymbol() 改成「hash 優先、且要求
+         * detail-mode 成立才看 state.data」之後，其實已經是多餘的：
+         * detail-mode 剛被移除、hash 也已經是 #/predict，
+         * 函式會回空字串。留著是因為它是一條零成本的保險——
+         * 只要有人日後把 detailBar 的隱藏與 detail-mode 的移除
+         * 拆開（例如延遲移除 class 做轉場動畫），這裡就會立刻
+         * 從「多餘」變成「必要」，而且那時沒有它就會出現
+         * 「回到查詢頁，右上角還掛著一顆研究按鈕」。
+         * 註解寫明它是保險而不是必要，免得下一個人以為可以
+         * 順手刪掉、或以為它承擔著某個必要職責。
+         */
+        if ($('detailResearch')) $('detailResearch').hidden = true;
         // 從詳情頁返回時保留已載入的結果，不清空（使用者會期待畫面還在）
         setStatus(state.data ? '已更新' : '就緒', state.data ? 'ok' : null);
         // 財報卡跟著結果區塊一起顯示／隱藏，避免殘留上一檔的財報
@@ -3100,6 +3237,8 @@
         // 使用者無從確認自己點的是不是那一列。
         var crumb = $('detailCrumb');
         if (crumb) crumb.textContent = symbol + '　個股詳情';
+        // 進入詳情模式 ⇒ 有明確標的，研究按鈕可以出現
+        syncDetailResearchBtn();
         // 已經在看同一檔就不重複查詢（例如從選股頁點進來後再按上一頁）
         if (state.data && state.data.meta && state.data.meta.symbol.toUpperCase() === symbol.toUpperCase()) {
           return;
@@ -3122,6 +3261,7 @@
       document.body.classList.add('detail-mode');
       var crumb0 = $('detailCrumb');
       if (crumb0) crumb0.textContent = sym + '　個股詳情';
+      syncDetailResearchBtn();
       // 先手動切到 detail 路由，再由 router 觸發查詢（避免重複請求）
       if (!/^#\/detail\//.test(location.hash)) {
         location.replace('#/detail/' + encodeURIComponent(sym));

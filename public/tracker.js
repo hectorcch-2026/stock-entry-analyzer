@@ -235,8 +235,20 @@
          兩個地方被問（按鈕出不出現、空狀態提示出不出現），
          兩處各寫一份就一定會有一天只改了一邊。 */
       var hasBasis = hasAnyBasis(r);
+      /* 「研究」按鈕為什麼是 <button> 而不是 <a href>：
+         研究是一個覆蓋層（SA.research），不是一條路由。做成連結的話
+         瀏覽器會顯示一個指向不存在路徑的網址列，右鍵「在新分頁開啟」
+         會開出 404；而它旁邊的「個股分析」**是**真的路由
+         （#/detail/…），所以那邊必須維持 <a href>——可以右鍵開新分頁、
+         可以複製連結分享。同一個操作欄裡兩種元素並存不是不一致，
+         而是兩者的本質不同。
+         位置放在「個股分析」之後：兩者都屬於「了解這一檔」的動作；
+         後面兩顆是關於「這筆推介紀錄」的操作（看當初的理由、
+         決定要不要持續關注），性質不同，不該混在一組。 */
       var ops = '<td class="tr-ops">'
         + '<a class="tr-op tr-op-detail" href="#/detail/' + encodeURIComponent(r.symbol) + '">個股分析</a>'
+        + '<button type="button" class="tr-op tr-op-research" data-act="research" data-symbol="'
+        + esc(r.symbol) + '">研究</button>'
         + (hasBasis
           ? '<button type="button" class="tr-op tr-op-basis" data-act="basis" data-symbol="'
             + esc(r.symbol) + '" data-id="' + esc(r.id) + '" aria-expanded="false">推薦依據</button>'
@@ -633,11 +645,30 @@
 
     /* 表格內的「加入觀察」用事件委派，不要逐列綁 onclick：
        表格每次重繪都換掉整批 DOM，逐列綁會綁到已經被丟棄的節點上
-       （症狀：按了沒反應，而且沒有任何錯誤）。 */
+       （症狀：按了沒反應，而且沒有任何錯誤）。
+       「研究」與「推薦依據」同理，兩者都在重繪範圍內。 */
     var body = $('trBody');
     if (body && !body.dataset.watchBound) {
       body.dataset.watchBound = '1';
       body.addEventListener('click', function (e) {
+        /* 研究排在第一位：它不改變任何列狀態，只是開一個覆蓋層，
+           因此不需要先看別的條件就能直接處理完返回。 */
+        var rs = e.target.closest ? e.target.closest('[data-act="research"]') : null;
+        if (rs) {
+          e.preventDefault();
+          e.stopPropagation();
+          var sym = String(rs.getAttribute('data-symbol') || '').toUpperCase();
+          if (!sym) return;
+          /* research.js 在 index.html 的最後面才載入。若它載入失敗
+             （例如剛部署、快取還是舊版），這裡不能默默無反應——
+             使用者會以為按鈕壞了而反覆點擊。與 app.js 的提示一致。 */
+          if (!window.SA || !SA.research || typeof SA.research.open !== 'function') {
+            window.alert('研究功能尚未載入，請重新整理頁面（Ctrl/Cmd + Shift + R）。');
+            return;
+          }
+          SA.research.open(sym);
+          return;
+        }
         var basis = e.target.closest ? e.target.closest('[data-act="basis"]') : null;
         if (basis) {
           e.preventDefault();
