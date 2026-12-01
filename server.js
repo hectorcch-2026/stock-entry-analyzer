@@ -66,6 +66,13 @@ const trackerNotify = require('./lib/tracker-notify');
 const watchlist = require('./lib/watchlist');
 const candleChart = require('./lib/candle-chart');
 
+/*
+ * 啟動時刻。放在模組層級（而非 health 請求時算 Date.now()），
+ * 這樣 /api/health 回報的 uptime 才是「這個 process 活了多久」，
+ * 可用來判斷 Render 是剛重啟完（uptime 個位數秒）還是穩定運行。
+ */
+const STARTED_AT = Date.now();
+
 /* ==========================================================
    推介追蹤的單例
    ----------------------------------------------------------
@@ -376,6 +383,19 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         service: 'stock-entry-analyzer',
         time: Date.now(),
+        /*
+         * 版本識別。為什麼必須有：
+         * 部署後最常問的一句話是「線上跑的是哪一版」，而在補上這一欄之前，
+         * 這個問題**無法從外部回答**——health 只回 ok，weights 藏在
+         * /api/screen 的回應裡（那要跑一次完整篩選才拿得到）。
+         * 結果就是：要確認部署生效，得先猜哪個欄位會變，再反推。
+         * Render 會把 git commit 放進 RENDER_GIT_COMMIT，直接讀即可。
+         */
+        commit: (process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || '').slice(0, 7) || null,
+        branch: process.env.RENDER_GIT_BRANCH || null,
+        // 啟動時刻：配合 time 可算出 uptime，用來判斷是否剛重啟完
+        startedAt: STARTED_AT,
+        uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000),
         telegram: telegram.isConfigured(),
         // LLM 狀態：部署後要確認環境變數有沒生效，看這裡最快。
         // 只回報「有沒有、指向哪、用哪個模型」與金鑰指紋，不外洩金鑰。
