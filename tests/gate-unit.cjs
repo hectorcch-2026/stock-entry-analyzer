@@ -800,6 +800,87 @@ t('K14 ε 與 margin 成正比、與 requiredPp 無關（ε 只動供給端）',
     'availablePp 未隨 ε 等比放大');
 });
 
+t('K15 固定 bp 時 margin 退化成「停損寬度過濾器」，邊界恰為 c/ε', () => {
+  /*
+   * ── 這條測的是一個**退化**，不是一個功能 ─────────────────────
+   *
+   * 固定 bp 時 costPS = c·S，代入 margin = ε·a$ / F$ 得到
+   *
+   *     margin = ε·(a/S) / c        （S 精確消項）
+   *
+   * 於是「margin ≥ 1」等價於
+   *
+   *     a/S ≥ c/ε
+   *
+   * 右邊是**常數**，左邊只跟停損寬度有關。也就是說：在固定 bp 的
+   * 計價模型下，costGate 名義上是成本模型，實際上是一個「停損必須
+   * 寬於 c/ε」的寬度過濾器 —— 目標價、盈虧比、股價全部不參與。
+   *
+   * 這個退化很容易被誤讀成 bug，但它是代數上正確的結果，所以用
+   * 測試把它釘住：日後若有人「修」出一個會看目標價的行為，這裡會紅。
+   *
+   * c=10bp、ε=2.5% ⇒ c/ε = 0.001/0.025 = 4%
+   */
+  const S = 100;
+  const at = (stopPct, tolPct) => gate.costGate({
+    price: S, stop: S * (1 - stopPct), target: S * 1.5, costBp: 10, tolPct,
+  });
+
+  const boundary = 0.001 / 0.025;   // 0.04
+  /*
+   * ⚠ 這裡必須顯式傳 tolPct。漏傳不會報錯 —— costGate 會靜默套用
+   * 預設 0.02，於是邊界變成 5% 而非 4%，斷言就在「差一點」的地方紅。
+   * 這正是預設參數最典型的陷阱：忘記傳的那個參數永遠不會吵。
+   */
+  const BELOW = at(boundary * 0.999, 0.025);
+  const ABOVE = at(boundary * 1.001, 0.025);
+  assert.ok(Math.abs(BELOW.margin - 1) < 0.01,
+    `停損略窄於 c/ε 時 margin 應略低於 1，實得 ${BELOW.margin}`);
+  assert.strictEqual(BELOW.pass, false);
+  assert.strictEqual(ABOVE.pass, true);
+
+  /*
+   * ε 放大 2.5 倍 → 邊界等比例放寬 2.5 倍（4% → 10%）。
+   *
+   * ⚠ 這裡刻意用 10.1% 而不是「剛好 10%」。
+   * 在邊界上 margin 理論值恰為 1，但 costPS/span 與 tolPct*p0 兩條
+   * 浮點路徑不會算出同一個數，實測 margin = 0.9999999…，於是 pass=false。
+   * 也就是說「margin ≥ 1」在邊界上是**不可靠**的 —— 這不是 bug，
+   * 任何純浮點實作都一樣。與其寫一個靠捨入碰運氣的斷言，不如
+   * 測「明確在邊界哪一側」，那才是呼叫端真正會遇到的情況。
+   */
+  const below10 = gate.costGate({ price: S, stop: S * (1 - 0.10), target: S * 1.5, costBp: 10, tolPct: 0.01 });
+  const above10 = gate.costGate({ price: S, stop: S * (1 - 0.101), target: S * 1.5, costBp: 10, tolPct: 0.01 });
+  assert.ok(Math.abs(above10.margin - 1) < 0.02,
+    `ε=1%、停損 10.1% 時 margin 應貼近 1，實得 ${above10.margin}`);
+  assert.strictEqual(below10.pass, false, 'ε=1%、停損 10% 恰在邊界，浮點下應為不通過');
+  assert.strictEqual(above10.pass, true, 'ε=1%、停損 10.1% 應通過');
+});
+
+t('K16 固定 bp 時 margin 對停損寬度嚴格成比例，與股價目標完全無關', () => {
+  /*
+   * K15 說「只跟停損寬度有關」，這條把「只」量化：
+   * margin / (a/S) 對任何股價、任何目標都必須是同一個常數 ε/c。
+   * 若不是常數，就代表某個變數偷偷影響了結果。
+   */
+  const stopPct = 0.08, tolPct = 0.025, costBp = 10;
+  const slope = tolPct / (costBp / 10000);     // ε/c = 25
+  const cases = [
+    { price: 20, target: 30 },
+    { price: 106, target: 120 },
+    { price: 400.75, target: 426.10 },
+  ];
+  const ratios = cases.map(({ price, target }) => {
+    const cg = gate.costGate({ price, stop: price * (1 - stopPct), target, costBp, tolPct });
+    return cg.margin / (cg.a / price);
+  });
+  const spread = Math.max(...ratios) - Math.min(...ratios);
+  assert.ok(spread < 1e-3,
+    `margin/(a/S) 不是常數（spread=${spread}），固定 bp 下不該有變數影響它`);
+  assert.ok(Math.abs(ratios[0] - slope) / slope < 1e-3,
+    `斜率應為 ε/c=${slope}，實得 ${ratios[0]}`);
+});
+
 console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===\n`);
 if (fail) {
   failures.forEach((f) => console.log(`  ✗ ${f.name}\n      ${f.msg}`));
