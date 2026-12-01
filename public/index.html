@@ -842,6 +842,36 @@
           </label>
         </div>
 
+        <!--
+          VCP 突破標記（2026-12 新增）
+
+          為什麼要一個勾選框而不是預設開啟：
+            這個型態的有效性有明確的時間集中性——實測 n=12，2023–2024
+            佔 9 筆且報酬 +55~64%，2025–2026 的 3 筆平均只有 6%（低於
+            同期基線）。預設關閉讓「要不要看」是一個明確的決定，
+            而不是預設塞給使用者再在角落寫免責聲明。
+
+          為什麼說明文字寫這麼長：
+            這個勾選框會改變篩選結果——開啟後，符合 VCP 突破的標的
+            可以不受「距買區」上限限制（見 lib/screener.js 的豁免說明）。
+            一個會改變結果的開關，必須在勾選當下就講清楚它改變了什麼，
+            不能藏在文件裡。
+        -->
+        <div class="sf-row sf-vcp-row">
+          <label class="sf-check">
+            <input type="checkbox" id="fVcp">
+            <span><strong>標記 VCP 突破</strong>（波動收縮後帶量跳空）</span>
+          </label>
+          <p class="sf-vcp-note">
+            開啟後：① 符合四條門檻（跳空 ≥2.5%、相對量 ≥1.8x、收盤位置 ≥0.80、布林寬度分位 &lt;15%）
+            的標的會加上 <span class="vcpbadge is-hit is-inline"><span class="vcpbadge-mark">VCP</span><span class="vcpbadge-score">88</span></span> 徽章；
+            ② 這些標的<strong>不受「距買區」上限限制</strong>——突破當日價格必然遠離下方買區，
+            那是型態定義而不是缺陷（實測 50% 的突破日 distAtr &gt; 3.0）。
+            <br>
+            <span class="sf-vcp-warn">VCP 只是型態標記，不是買進訊號，也不參與技術評分與排序。</span>
+          </p>
+        </div>
+
         <div class="sf-actions">
           <button type="submit" id="screenBtn" class="primary-btn" formnovalidate>
             <span class="btn-label">開始篩選</span>

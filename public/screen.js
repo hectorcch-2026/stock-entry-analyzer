@@ -122,6 +122,100 @@
     return numFixed(v, 2) + unit(': 1');
   }
 
+  /* ==================== VCP 突破標記 ====================
+   *
+   * ── 為什麼標記放在「代碼 / 名稱」欄，而不是新增一欄 ────────────
+   *
+   * 三個理由，任一個都足夠：
+   *
+   * ① 它描述的是「這檔是什麼」，不是「它的某個數值」。表格右側全是
+   *    可排序的數值欄，把一個狀態標籤塞進去會破壞那條視覺基準線
+   *    （使用者會下意識以為「VCP」那一欄可以按數值排序）。
+   *
+   * ② 它必須在**每一列**都看得到。新增一欄的話，VCP 命中率只有
+   *    0.014%（5 年 74 次），99.99% 的儲存格是空的——那會變成一條
+   *    幾乎全空的視覺噪音欄，而且會擠壓真正有資訊的數值欄。
+   *
+   * ③ 貼在代碼旁邊，符合「一眼區分」的要求：掃視代碼欄時，
+   *    有標記的那幾列會自然跳出來。
+   *
+   * ── 四種狀態的視覺策略 ──────────────────────────────────
+   *
+   *   hit  → 實心徽章 + 分數。這是唯一應該「跳出來」的狀態。
+   *   near → 空心徽章，無分數。它只是提示「這裡有東西成形中」。
+   *   miss → **完全不顯示**。99% 的股票都是這個狀態，顯示出來
+   *          等於在每一列都加一個「不是突破」的標籤。
+   *   unknown / off → 不顯示。
+   *
+   * 為什麼 miss 不顯示但 near 顯示：
+   *   near 是「差一條」，它是一個**可能行動的資訊**（明天盯一下）。
+   *   miss 是「差三條以上」，那不是資訊，是背景。把背景畫出來
+   *   就等於沒有前景。
+   */
+  function vcpBadge(r) {
+    var st = r.vcpState;
+    if (st !== 'hit' && st !== 'near') return '';
+
+    var scoreTxt = r.vcpScore != null ? num1(r.vcpScore) : '—';
+    var title = vcpTitle(r);
+
+    if (st === 'hit') {
+      return '<span class="vcpbadge is-hit" title="' + esc(title) + '">'
+        + '<span class="vcpbadge-mark">VCP</span>'
+        + '<span class="vcpbadge-score">' + scoreTxt + '</span>'
+        + '</span>';
+    }
+    return '<span class="vcpbadge is-near" title="' + esc(title) + '">'
+      + '<span class="vcpbadge-mark">VCP 接近</span>'
+      + '</span>';
+  }
+
+  /**
+   * 徽章的懸停說明。
+   *
+   * 為什麼要花力氣組這段文字：一個只有「VCP 88」的徽章，使用者
+   * 無法判斷它是怎麼來的。而這個分數是四條門檻的加權符合度，
+   * 拆開來給他看是唯一能讓他不誤解的方式。
+   *
+   * ⚠ 這段文字刻意**不出現「買進」「進場」「機會」**。
+   *    突破是型態成立，不是該買。用詞一旦鬆動，徽章就會被當訊號。
+   */
+  function vcpTitle(r) {
+    var parts = [];
+    if (r.vcpState === 'hit') {
+      parts.push('VCP 突破：4 條門檻全數成立');
+      if (r.vcpScore != null) {
+        parts.push('型態符合度 ' + num1(r.vcpScore) + '/100（不是預測報酬，也不是勝率）');
+      }
+    } else {
+      parts.push('VCP 接近：僅差 1 條未達標');
+    }
+    if (Array.isArray(r.vcpBreakdown)) {
+      r.vcpBreakdown.forEach(function (b) {
+        var name = VCP_FEATURE_LABEL[b.key] || b.key;
+        var val = b.display != null ? b.display : (b.value == null ? '—' : b.value);
+        var mark = b.state === 'pass' ? '✓' : b.state === 'fail' ? '✗' : '?';
+        parts.push(mark + ' ' + name + ' ' + val);
+      });
+    }
+    if (r._vcpExempt === 'distAtr') {
+      parts.push('※ 本列未套用「距買區」上限：突破當日價格必然遠離下方買區，那是型態定義，不是缺陷');
+    }
+    parts.push('僅為型態標記，進場決策仍須經風控層');
+    return parts.join('\n');
+  }
+
+  /**
+   * 特徵名稱。寫在前端是刻意的——它是規格，不是當天資料。
+   * API 失敗或欄位缺漏時，這段對照表仍然要在。
+   */
+  var VCP_FEATURE_LABEL = {
+    gapPct: '跳空幅度',
+    rvol: '相對量',
+    clv: '收盤位置',
+    bbwPct: '布林寬度分位',
+  };
+
   /**
    * 交易計畫格：建議股數（主）+ 目標價（次）。
    *
@@ -248,6 +342,15 @@
        */
       equity: num('fEquity', 100000),
       riskPct: num('fRiskPct', 1),
+      /*
+       * VCP 突破標記。只送 'vcp=1' 或不送，預設不送（後端預設 false）。
+       *
+       * 注意它**不影響排序**——後端的 vcpScore 沒有被加進 SORTABLE。
+       * 這點很重要：若 VCP 分數能排序，使用者會把它讀成「VCP 分數高
+       * 的比較值得買」，而它只是型態符合度，與報酬的關係還沒被驗證到
+       * 可以排序的程度（n=12）。
+       */
+      vcp: $('fVcp') ? $('fVcp').checked : false,
       sortBy: state.sortBy,
       sortDir: state.sortDir,
     };
@@ -264,6 +367,7 @@
     if ($('fRequirePred')) $('fRequirePred').checked = !!o.requirePred;
     if ($('fEquity') && o.equity != null) $('fEquity').value = o.equity;
     if ($('fRiskPct') && o.riskPct != null) $('fRiskPct').value = o.riskPct;
+    if ($('fVcp')) $('fVcp').checked = !!o.vcp;
   }
 
   function toQuery(o) {
@@ -273,6 +377,22 @@
       if (v === undefined || v === null || v === '') return;
       if (k === 'requirePred') {
         if (v) q.push('requirePred=1');
+        return;
+      }
+      /*
+       * VCP 只在開啟時送，關閉時完全不送。
+       *
+       * 為什麼不送 vcp=0：
+       *   兩者在後端結果相同（boolOf('0') → false），但**語意不同**。
+       *   不送 = 「我沒有表達意見，用你的預設」；送 0 = 「我明確要求關閉」。
+       *   日後若預設值改成 true（例如累積了足夠樣本），不送的那些呼叫端
+       *   會自動跟上新預設，而送 0 的會一直維持關閉——那不是它們的本意。
+       *
+       *   這與 requirePred 的處理一致，也與 sortBy 的 deprecation 同理：
+       *   不要在參數裡留下使用者沒主動表達過的立場。
+       */
+      if (k === 'vcp') {
+        if (v) q.push('vcp=1');
         return;
       }
       q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
@@ -869,9 +989,10 @@
             ? '<span class="st-sector-chip is-unknown">' + esc(r.sectorLabel || '〔不在母體〕') + '</span>'
             : ''))
         + '</td>';
-      return '<tr class="sc-row" data-symbol="' + esc(r.symbol) + '" tabindex="0">'
+      return '<tr class="sc-row' + (r.vcpState === 'hit' ? ' is-vcp-hit' : '') + '" data-symbol="' + esc(r.symbol) + '" tabindex="0">'
         + '<td class="st-sym">'
         + '<span class="st-code">' + esc(r.symbol) + '</span>'
+        + vcpBadge(r)
         + '<span class="st-name">' + esc(r.name || '') + '</span>'
         + '</td>'
         + sectorCell

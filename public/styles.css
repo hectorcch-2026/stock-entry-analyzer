@@ -5909,3 +5909,117 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   .vcp-table th, .vcp-table td { padding: 9px 7px; }
   .vcp-c-rank { width: 40px; }
 }
+
+/* ===================================================
+   選股結果的 VCP 突破標記（2026-12）
+   ===================================================
+   與 #/vcp 獨立頁的 .vcp-* 是兩套東西，刻意用不同前綴：
+     .vcp-*      獨立頁（候選池清單，整頁都是 VCP）
+     .vcpbadge-* 選股表格裡的一個標記（500 列中可能只有 1 列有）
+
+   為什麼不共用：獨立頁的樣式是為「大面積卡片」設計的，
+   拿到 13px 的表格儲存格裡會整個糊掉。共用 class 名稱
+   只會在日後改其中一邊時，把另一邊弄壞。
+
+   ── 顏色決策 ──────────────────────────────────────
+   刻意**不用紅色也不用綠色**。
+
+   紅漲綠跌在本專案已綁定「價格方向」的語義（見 :root 的 --up/--down）。
+   使用者看到表格上一個綠色的 VCP 徽章，會讀成「這檔在跌」；
+   看到紅色的會讀成「這檔在漲」——而徽章說的是「型態」，不是漲跌。
+   兩種顏色都會被誤讀，所以都不用。
+
+   改用琥珀（--warn 家族）：它在本專案已用於「需要注意但不是錯誤」
+   （見 macro 頁的「偏緊」標記），語義最接近「這裡有一個型態要你看」。
+   =================================================== */
+
+/* ---- 徽章本體 ---- */
+.vcpbadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 3px 0 1px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  cursor: help;
+  /* 徽章在 .st-sym 的 column flex 裡，align-self 讓它靠左不被拉滿 */
+  align-self: flex-start;
+  /* 讓它自己形成一層，不與代碼/公司名黏在一起 */
+  vertical-align: middle;
+}
+
+/* 命中：實心，是唯一應該「跳出來」的狀態 */
+.vcpbadge.is-hit {
+  color: #7a3d00;
+  background: #fde8c8;
+  border: 1px solid #f0b458;
+}
+.vcpbadge.is-hit .vcpbadge-score {
+  font-family: var(--mono);
+  font-weight: 800;
+  /* 分數與 VCP 字樣之間用一條細線分隔，避免讀成「VCP88」 */
+  border-left: 1px solid #e0a44a;
+  padding-left: 4px;
+  margin-left: 1px;
+}
+
+/* 接近：空心，明確次一級。它是提示不是結果 */
+.vcpbadge.is-near {
+  color: #8a6a2a;
+  background: transparent;
+  border: 1px dashed #d8b877;
+  font-weight: 600;
+}
+
+/* 表單說明裡的示意徽章：不可點、不搶視線 */
+.vcpbadge.is-inline {
+  margin: 0 2px;
+  cursor: default;
+  vertical-align: baseline;
+}
+
+/* ---- 整列提示 ---- */
+/*
+ * 命中列加一條左側色條。
+ *
+ * 為什麼是左側而不是整列底色：
+ *   整列上底色會與既有的 .in-zone（藍底，已進買區）打架——
+ *   一列可以同時「已進買區」和「VCP 突破」，兩個底色疊在一起
+ *   會變成第三種沒人定義過的顏色。左側色條是獨立通道，不會撞。
+ */
+.sc-row.is-vcp-hit > td:first-child {
+  box-shadow: inset 3px 0 0 #e0952f;
+}
+
+/* ---- 表單裡的開關區 ---- */
+.sf-vcp-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sf-vcp-note {
+  margin: 0;
+  padding: 0 0 0 24px;
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--text-3);
+  max-width: 760px;
+}
+.sf-vcp-note strong { color: var(--text-2); }
+.sf-vcp-warn {
+  display: inline-block;
+  margin-top: 2px;
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* ---- 手機 ---- */
+@media (max-width: 640px) {
+  .vcpbadge { font-size: 10px; padding: 1px 5px; }
+  .sf-vcp-note { padding-left: 0; }
+}
