@@ -836,9 +836,16 @@ const server = http.createServer(async (req, res) => {
 
       const norm = screener.normalizeOptions(q);
       if (!norm.ok) {
+        /*
+         * 這行提示是 API 的**唯一**參數文件——使用者拼錯參數時，
+         * 能看到的就只有這裡。所以 vcp 必須列進來：它是一個會
+         * 改變篩選結果的開關（符合突破時豁免距買區上限），
+         * 沒列在這裡等於對使用者隱藏了這個能力。
+         */
         return sendError(res, 400, norm.code, norm.message,
           `可用參數：market（all/us/hk）、minScore、maxDistAtr、minPrice、minAvgVol、maxAtrPct、`
-          + `requirePred、limit（1-200）、sortBy（${[...screener.SORTABLE].join('/')}）、sortDir（asc/desc）`);
+          + `requirePred、vcp（1/0，標記 VCP 突破）、limit（1-200）、`
+          + `sortBy（${[...screener.SORTABLE].join('/')}）、sortDir（asc/desc）`);
       }
 
       // 母體僅美股；market=hk 會回空陣列（母體已不含港股）
