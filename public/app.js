@@ -7,14 +7,146 @@
 
   var $ = function (id) { return document.getElementById(id); };
 
+  /* ===================================================
+     趨勢信號 — 可調參數（集中在此，改這裡就好）
+     ===================================================
+     為什麼要集中成一塊：
+       這裡的每個數字都是「策略假設」而不是「實作細節」。
+       假設會變（例如把量能門檻從 20 日改成 60 日），
+       實作不該跟著改。把它們從算式裡拉出來，
+       以後調整只動這個區塊，不必在 3000 行裡找散落的魔術數字。
+
+     注意：這裡只放「前端繪圖與標記」的參數。
+       策略本身的權重、停損、倉位不在這裡——
+       那些由後端 /api/analyze 決定，前端不得自行改寫結論。
+  */
+  var TREND_CFG = {
+    /**
+     * 冷啟動預設標的。
+     * '' = 完全跟隨既有行為（輸入框／?symbol=／#/detail/ 給什麼就查什麼）。
+     * 填 'AAPL' 之類的代號，則「沒有任何標的」的冷啟動會自動查這一檔。
+     * 預設留空——不改變既有啟動流程，這是刻意的。
+     */
+    symbol: '',
+    /** 冷啟動預設時間區間：3m / 6m / 1y / 2y / 5y。'1y' 與既有行為一致。 */
+    range: '1y',
+
+    /* ---- 指標週期 ---- */
+    emaFast: 12,          // 快線
+    emaSlow: 26,          // 慢線
+    maLong: 50,           // 長均線（空頭信號的第二道條件）
+    rsiPeriod: 14,
+    volPeriod: 20,        // 量能基準：20 日均量
+
+    /* ---- 進出條件門檻 ---- */
+    rsiUpLevel: 50,       // 向上信號要求 RSI 高於此值
+    volMultiplier: 1,     // 量能須高於「均量 × 此倍數」；1 = 純粹大於均量
+
+    /* ---- 冷卻期 ---- */
+    /**
+     * 同一方向兩個信號之間，至少要隔幾個交易日。
+     * 5 代表「第 0 天觸發後，最快第 5 天才能再標」——
+     * 中間夾 4 根不標。這是需求寫的「至少間隔 5 個交易日」。
+     */
+    cooldownBars: 5,
+
+    /* ---- 標記外觀 ---- */
+    /** 標記與 K 線高低點的距離（比例）。0.02 = 2%。 */
+    markerOffsetPct: 0.02,
+    labelUp: '多頭轉折',
+    labelDown: '空頭轉折',
+    /**
+     * 顏色語義。
+     *
+     * 'spec'    = 依需求規格：向上綠▲、向下紅▼
+     * 'project' = 依本專案既有慣例：紅漲綠跌，即向上紅▲、向下綠▼
+     *
+     * 為什麼要有這個開關：
+     *   本專案全站是「紅漲綠跌」（COLORS.up 是紅、COLORS.down 是綠）。
+     *   而需求指定的「綠色▲代表多頭」正好相反。兩者並存時，
+     *   同一張圖上往上的箭頭是綠色、往上的 K 線是紅色，會互相抵銷。
+     *   預設照需求走（'spec'），但把選擇權留在這裡：
+     *   改成 'project' 就會與全站語義一致，不必改任何繪圖程式碼。
+     *
+     * 註：即使顏色衝突，方向本身仍然是無歧義的——
+     *   ▲ 永遠向上、▼ 永遠向下，且都帶文字標籤。
+     *   顏色只是輔助，不單獨承載「多空」語義。
+     */
+    colorMode: 'spec',
+
+    /**
+     * 標籤之間的最小間隙（px）。
+     *
+     * 注意語意：這是「兩個標籤邊界之間」的間隙，不是「中心點距離」。
+     * 第一版寫成中心點距離門檻 44，結果「多頭轉折」四個字加內距實測寬約 52px，
+     * 中心相距 44 時兩張白底膠囊仍重疊 8px——防疊字失效，而且只有
+     * 特定股票（本例是 MSFT）才會踩到，一般目視很難發現。
+     * 現在改成用它前面那個標籤的**右邊界**來判斷，才是幾何上正確的。
+     */
+    labelMinGap: 6,
+  };
+
+  /**
+   * 三條指標線的樣式。
+   *
+   * 顏色刻意與既有 MA5/MA10/MA20/MA60 都不重複：
+   *   MA5  #e8a33d 橙黃    MA10 #7c5cff 紫    MA20 #1d4ed8 藍    MA60 #0f9d58 綠
+   *   EMA12 #2563eb 藍      EMA26 #ea580c 橙    MA50 #9333ea 紫
+   *
+   * 為什麼不直接複用 MA20 的藍 / MA5 的橙：
+   * 「顯示層切換」裡「均線」與「趨勢」是兩個獨立開關。
+   * 若 EMA12 與 MA20 同為 #1d4ed8，使用者會以為那是同一條線，
+   * 而它們的數值與用途都不同。同色不同義是最容易誤導人的組合。
+   *
+   * 宣告位置：刻意放在最上面與 TREND_CFG 相鄰，而不是放在繪圖函式旁邊。
+   * `drawChart` 會用到它，雖然 var 提升讓「後面宣告、前面使用」能跑，
+   * 但那是靠執行順序的巧合，不是靠結構——改動順序就會壞。
+   */
+  var TREND_STYLE = {
+    emaFast: '#2563eb',   // EMA12 藍實線
+    emaSlow: '#ea580c',   // EMA26 橙實線
+    maLong: '#9333ea',    // MA50 紫虛線
+  };
+
+  /** 依 colorMode 決定兩種信號的顏色。集中在這裡，繪圖處不必分支。 */
+  var SIGNAL_COLORS = {
+    spec: { UP: '#0f9d58', DOWN: '#d92b2b' },
+    project: { UP: '#d92b2b', DOWN: '#0f9d58' },
+  };
+  function signalColor(type) {
+    var set = SIGNAL_COLORS[TREND_CFG.colorMode] || SIGNAL_COLORS.spec;
+    return set[type] || '#475467';
+  }
+
   var state = {
     data: null,
-    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false },
+    /**
+     * 圖層開關。
+     *
+     * `trend` 是本次新增的一層：EMA12／EMA26／MA50 三條線 + 趨勢信號標記。
+     * 刻意獨立成一個 key 而不併進 `ma`，因為兩者回答的問題不同：
+     *   · ma    = 「均線排列長什麼樣」
+     *   · trend = 「什麼時候發生過轉折」
+     * 併在一起會出現「想看信號就得連 MA60 一起開」的耦合。
+     *
+     * 預設 true：需求要求「疊加三條線」是這張圖的預設樣貌。
+     */
+    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true },
     hoverIndex: null,
     chartGeom: null,
     suggestTimer: null,
     suggestIndex: -1,
     suggestItems: [],
+    /**
+     * 趨勢信號快取（依完整序列計算的結果）。
+     *
+     * 為什麼要快取：drawChart() 一次 hover、一次縮放都會被呼叫（20+ 個呼叫點）。
+     * 若每次都重算 EMA/RSI/信號，滑鼠移動時每格 frame 都要跑 5 次 O(n) 掃描，
+     * 1250 根（5y）序列下會明顯掉格。
+     *
+     * 失效條件見 trendSignalKey()：序列長度、首尾日期、標的三者任一改變就重算。
+     */
+    trend: null,
     /**
      * 時間區間切換的額外序列。
      *
@@ -412,6 +544,17 @@
         state.klineRange = null;
         state.klineLoading = false;
         state.view = { start: 0, count: null };
+        /**
+         * 趨勢信號快取一併清掉。
+         *
+         * computeTrend 的鍵已含 symbol 與序列指紋，理論上不清也不會取到錯的。
+         * 但那是「不會算錯」，不是「不會留錯」：
+         * 若新標的資料抓取失敗（走 catch 分支，state.data = null），
+         * 舊快取還躺在記憶體裡，下一次 drawChart 若因任何理由被呼叫，
+         * 畫出來的會是**上一檔的 EMA 線與轉折箭頭**疊在空圖上。
+         * 這種殘影比全空更難察覺，也更難解釋。這裡直接清空，讓狀態單一。
+         */
+        state.trend = null;
         setRangeActive('1y');
         setRangeStatus('');
         if (data.assumedMarket === 'HK') {
@@ -448,6 +591,18 @@
         clearInterval(timer);
         endLoading();
         state.data = null;
+        /**
+         * 抓取失敗時也清掉趨勢快取。
+         *
+         * 這裡的意圖與上面成功分支相同，但更關鍵：
+         * state.data = null 之後 drawChart() 會在第一行 `if (!d) return` 就退出，
+         * 所以「看不見」——問題是如果使用者接下來切換時間區間、
+         * 或 resize 觸發重繪而此時又剛好載入了別的理由的序列，
+         * 舊的 state.trend 會與新資料不匹配（key 不同，computeTrend 會重算，
+         * 所以不會算錯；但這依賴快取鍵的第二道防線，而不是靠狀態乾淨）。
+         * 兩道防線都留著，這一行只是把成本最低的那道補上。
+         */
+        state.trend = null;
         handleAnalyzeError(err, raw);
       });
   }
@@ -1491,6 +1646,28 @@
       ? { mid: win(bollFull.mid), upper: win(bollFull.upper), lower: win(bollFull.lower) }
       : null;
 
+    /**
+     * 趨勢信號：在完整序列上算，再切出可見區間。
+     *
+     * `computeTrend` 自帶快取（見 trendCacheKey），所以在 hover／縮放的
+     * 高頻重繪下不會每次重算 EMA/RSI。這裡只負責取用與切片。
+     *
+     * 注意 signal 的 idx 是**完整序列**索引，畫的時候要減去 absOffset
+     * ——與 FVG 圖層同一個換算規則。
+     */
+    var trend = state.overlays.trend
+      ? computeTrend(full, d.meta && d.meta.symbol)
+      : null;
+    var trendView = null;
+    if (trend && trend.ok) {
+      trendView = {
+        emaFast: win(trend.emaFast),
+        emaSlow: win(trend.emaSlow),
+        maLong: win(trend.maLong),
+        signals: trend.signals,
+      };
+    }
+
     // --- Y 軸範圍（A6：視口裁切） ---
     /**
      * 規格書 A6 的核心目的：不讓遠端技術位把 K 線壓成扁平帶。
@@ -1553,6 +1730,15 @@
       plotW: plotW, plotH: plotH, series: series, lo: lo, hi: hi, n: n,
       full: full, fullLen: total, viewStart: viewStart, viewCount: viewCount,
       padR: padR,
+      /**
+       * 本幀實際畫出的趨勢標記。
+       *
+       * 每次重繪都重置為空陣列——這是必要的：若沿用上一幀的值，
+       * 關掉「趨勢」圖層後測試仍會讀到舊標記，於是「關閉圖層」
+       * 這個行為在測試眼裡永遠是有效的，實際上卻可能已經壞掉。
+       * 由 drawTrendMarkers 在畫完後覆寫。
+       */
+      trend: [],
     };
     // 供回歸測試斷言「技術位是否畫在正確的價格座標」。
     // 掛在元素上而非 window，避免汙染全域；不影響任何渲染行為。
@@ -1648,6 +1834,47 @@
     // --- 均線（L4 背景） ---
     if (state.overlays.ma) {
       maSeries.forEach(function (m) { linePlot(ctx, m.data, xOf, yOf, m.color, 1.5, []); });
+    }
+
+    /**
+     * ==================== 趨勢指標與信號標記 ====================
+     *
+     * 順序很重要：這三條線要壓在既有均線之上、但在 L1 決策線之下。
+     * 理由：
+     *   · 在均線之上 → 才看得出來「EMA 交叉」與「MA 排列」是兩組資訊
+     *   · 在決策線之下 → L1（進場／止損）是使用者真正要據以行動的價位，
+     *     任何背景線都不能蓋住它。這是規格書 B1 的五級層級契約。
+     *
+     * 裁剪：EMA 在極端行情下可能超出 lo/hi（尤其剛好是視窗最低點那根）。
+     * 不裁的話線會畫到 Y 軸刻度區、蓋住價格數字。既有均線沒裁，
+     * 這裡一併用 save/clip/restore 框進繪圖區——只影響新增圖層。
+     */
+    if (trendView) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(padL, padT, plotW, plotH);
+      ctx.clip();
+
+      /**
+       * MA50 用紫色虛線。
+       *
+       * 注意它與 COLORS.boll（#a855f7）同色系——布林通道也是紫色虛線。
+       * 兩者不會同時誤認：布林是「上下兩條 + 中間實線」的對稱帶狀，
+       * MA50 是單一條。且布林預設關閉、需手動開啟。
+       * 這裡刻意不改布林的顏色，避免動到既有視覺契約。
+       */
+      linePlot(ctx, trendView.maLong, xOf, yOf, TREND_STYLE.maLong, 1.4, [5, 4]);
+      linePlot(ctx, trendView.emaSlow, xOf, yOf, TREND_STYLE.emaSlow, 1.5, []);
+      linePlot(ctx, trendView.emaFast, xOf, yOf, TREND_STYLE.emaFast, 1.5, []);
+
+      drawTrendMarkers(ctx, trendView.signals, {
+        xOf: xOf, yOf: yOf,
+        padL: padL, padT: padT, plotW: plotW, plotH: plotH,
+        viewStart: viewStart, viewCount: viewCount,
+        lo: lo, hi: hi,
+      });
+
+      ctx.restore();
     }
 
     /**
@@ -1827,6 +2054,15 @@
     }
 
     renderLegend(d, maSeries);
+    /*
+     * 統計區塊跟著圖例一起更新。
+     *
+     * 放在這裡而不是只在 analyze() 裡呼叫一次，是因為它有兩件事會變：
+     *   1. 「趨勢」圖層可能被使用者關掉 → 必須隱藏（否則統計與圖上的東西對不上）
+     *   2. 統計資料是非同步抓的，回來時圖可能早就畫好了 → 需要一個重繪點
+     * renderTrendStats 本身很便宜（只做字串拼接），跟著每幀呼叫不會有負擔。
+     */
+    renderTrendStats();
   }
 
   /**
@@ -2245,6 +2481,19 @@
     if (state.overlays.ma) maSeries.forEach(function (m) {
       items.push('<span><i class="lg-line" style="background:' + m.color + '"></i>MA' + m.p + '</span>');
     });
+    /**
+     * 趨勢圖例。
+     *
+     * 只在「真的有算出信號」時才顯示——資料不足 50 根時畫一條不存在的線
+     * 比不畫更糟。`state.trend` 是 computeTrend 寫入的快取，這裡只是讀。
+     */
+    if (state.overlays.trend && state.trend && state.trend.ok) {
+      items.push('<span style="color:' + TREND_STYLE.emaFast + '"><i class="lg-line" style="background:' + TREND_STYLE.emaFast + '"></i>EMA' + TREND_CFG.emaFast + '</span>');
+      items.push('<span style="color:' + TREND_STYLE.emaSlow + '"><i class="lg-line" style="background:' + TREND_STYLE.emaSlow + '"></i>EMA' + TREND_CFG.emaSlow + '</span>');
+      items.push('<span style="color:' + TREND_STYLE.maLong + '"><i class="lg-dash"></i>MA' + TREND_CFG.maLong + '</span>');
+      items.push('<span style="color:' + signalColor('UP') + '"><b>▲</b>' + TREND_CFG.labelUp + '</span>');
+      items.push('<span style="color:' + signalColor('DOWN') + '"><b>▼</b>' + TREND_CFG.labelDown + '</span>');
+    }
     if (state.overlays.boll) items.push('<span style="color:' + COLORS.boll + '"><i class="lg-dash"></i>布林通道 20,2</span>');
     // 五級層級說明（規格書 B1）：以線寬／線型區分，不再用顏色承載語義
     items.push('<span class="lg-tier"><i class="lg-line" style="background:' + COLORS.l0 + ';height:2px"></i>現價（L0）</span>');
@@ -2269,7 +2518,218 @@
     $('chartLegend').innerHTML = items.join('');
   }
 
+  /* ==================== 趨勢信號的歷史表現 ==================== */
+  /**
+   * 回測統計的呈現。
+   *
+   * ── 這裡最容易做錯的一件事 ────────────────────────────────
+   * 把「勝率」直接印出來，看起來專業，實際上會誤導。
+   * 回測結果是：
+   *   多頭 20 日勝率 57.7%，但同期基準（同檔股票非信號日）也有 55.2%。
+   *   所以箭頭的真正價值是「+2.5% 的超額」，不是那個 57.7%。
+   *   只寫 57.7%，使用者會以為「看到 ▲ 有 58% 會漲」，
+   *   而大盤在那段時間本來就有 55% 在漲——那 58% 幾乎是借來的。
+   *
+   *   空頭更嚴重：20 日勝率 45.3% 看起來像「很準」（因為大家預期下跌），
+   *   但基準是 44.7%——超額只有 +0.7%，統計上顯著、實務上接近雜訊。
+   *   而且 60 日前瞻的超額是「負的」（−1.7%）。
+   *   最致命的是：空頭信號後 20 日的原始平均報酬是 **+1.08%**，
+   *   意思是真的照 ▼ 去做空，平均會虧 1.08%。
+   *   所以 ▼ 只能讀成「短線轉弱」，絕不能當放空依據。
+   *
+   * 因此本區塊的設計原則是：
+   *   1. 勝率與基準**並排**顯示，超額單獨列出——不讓使用者只看勝率。
+   *   2. 多頭給 20 日；空頭**不給單一數字**，只給「是否優於基準」。
+   *   3. 明確寫出「不做為放空依據」，並附上做空期望值。
+   *   4. 每一步都有「樣本數」，讓使用者知道這是不是幾十筆的偶然。
+   */
+
+  /** 快取：整頁只抓一次。統計是批次產生的，同一份頁面生命週期內不會變。 */
+  var trendStatsState = { loaded: false, data: null, error: null };
+
+  /** 勝率顯示：0.5773 → "57.7%" */
+  function ratePct(v) {
+    if (v == null || !isFinite(v)) return '—';
+    return (v * 100).toFixed(1) + '%';
+  }
+
+  /** 超額顯示：帶正負號，2 位小數（0.0245 → "+2.45%"） */
+  function excessPct(v) {
+    if (v == null || !isFinite(v)) return '—';
+    var s = (v * 100).toFixed(2);
+    return (v > 0 ? '+' : '') + s + '%';
+  }
+
+  /**
+   * 把 z 值翻成「人話」。
+   *
+   * 為什麼不直接顯示 z：
+   *   z = 4.66 對讀者沒有意義，而且很容易被當成「4.66% 的勝率」。
+   *   這裡只分三級，並在標題上寫明是與**基準**比、不是與 50% 比。
+   *
+   *   這個區分是這次回測最重要的一個修正：
+   *   對 50% 檢定，空頭 20 日會得到 z = −10.87（看起來「顯著地爛、該移除」）；
+   *   對基準檢定，同一個資料得到 z = +3.10（略優於基準）。
+   *   虛無假設選錯，結論會完全相反。
+   */
+  function zVerdict(z, n) {
+    if (z == null || !isFinite(z)) return { lvl: 'na', text: '樣本不足' };
+    if (n != null && n < 100) return { lvl: 'na', text: '樣本偏少' };
+    if (Math.abs(z) < 1.96) return { lvl: 'weak', text: '與基準無明顯差異' };
+    if (Math.abs(z) < 3) return { lvl: 'weak', text: '略優於基準（勉強顯著）' };
+    return { lvl: 'ok', text: z > 0 ? '優於基準（統計顯著）' : '劣於基準（統計顯著）' };
+  }
+
+  /** 取得回測統計（只抓一次）。失敗不影響圖表本身。 */
+  function loadTrendStats() {
+    if (trendStatsState.loaded) return Promise.resolve(trendStatsState.data);
+    return api('/api/trend-backtest').then(function (body) {
+      trendStatsState.loaded = true;
+      trendStatsState.data = body;
+      return body;
+    }).catch(function (err) {
+      /**
+       * 404 BACKTEST_ABSENT 是**正常狀態**（新環境還沒跑過批次回測），
+       * 不該當成錯誤。記下來，渲染時顯示「尚未產生回測報告」並說明怎麼產生。
+       * 其他錯誤（網路、500）也一樣不拋——這個區塊是附加資訊，
+       * 它壞掉不該讓整個 K 線頁變紅。
+       */
+      trendStatsState.loaded = true;
+      trendStatsState.error = err;
+      return null;
+    });
+  }
+
+  /**
+   * 渲染統計區塊。
+   *
+   * 只有在「趨勢圖層開著」時才顯示——關掉趨勢卻還看到一堆箭頭統計，
+   * 會讓人以為那些統計描述的是目前畫面上的其他東西。
+   */
+  function renderTrendStats() {
+    var box = $('trendStats');
+    if (!box) return;
+
+    if (!state.overlays.trend) { box.hidden = true; return; }
+
+    var rep = trendStatsState.data;
+    var err = trendStatsState.error;
+
+    if (err && err.code === 'BACKTEST_ABSENT') {
+      box.hidden = false;
+      box.className = 'trend-stats is-empty';
+      box.innerHTML = '<div class="ts-head">趨勢信號的歷史表現</div>'
+        + '<p class="ts-note">尚未產生回測報告，因此無法提供準確率。'
+        + '箭頭僅代表規則條件成立，未經驗證。</p>';
+      return;
+    }
+    if (!rep || !rep.headline) {
+      // 還沒載完或載入失敗：整段不顯示，不要留一個空框在那裡
+      box.hidden = true;
+      return;
+    }
+
+    var hl = rep.headline;
+    var up20 = hl.up && hl.up['20'];
+    var dn20 = hl.down && hl.down['20'];
+    var dn60 = hl.down && hl.down['60'];
+    var shortExp = hl.downShortExpectancy;
+
+    box.hidden = false;
+    box.className = 'trend-stats';
+
+    /*
+     * 樣本規模先講，再講數字。
+     * 一個「57.7%」放在 300 檔 × 10 年 × 8,899 筆上，
+     * 和放在 20 筆上，是完全不同的兩句話。
+     */
+    var head = '<div class="ts-head">趨勢信號的歷史表現'
+      + '<span class="ts-scale">'
+      + esc(rep.universe ? rep.universe.kept : '—') + ' 檔美股 · '
+      + esc(rep.signalCount ? rep.signalCount.toLocaleString() : '—') + ' 筆信號 · '
+      + esc(String((rep.horizons || []).join('／'))) + ' 日前瞻 · 約 10 年日線'
+      + '</span></div>';
+
+    var rows = [];
+
+    /* ---- 多頭：這一段的結論是「可用」 ---- */
+    if (up20) {
+      var upV = zVerdict(up20.zExcess, up20.n);
+      rows.push(
+        '<div class="ts-row">'
+        + '<div class="ts-label"><b style="color:' + signalColor('UP') + '">▲</b>' + esc(TREND_CFG.labelUp) + '</div>'
+        + '<div class="ts-metrics">'
+        + '<span class="ts-m"><b>' + ratePct(up20.winRate) + '</b><i>20 日上漲機率</i></span>'
+        + '<span class="ts-m"><b>' + ratePct(up20.benchWinRate) + '</b><i>同期基準</i></span>'
+        + '<span class="ts-m ts-excess ' + (up20.excess > 0 ? 'pos' : 'neg') + '"><b>' + excessPct(up20.excess) + '</b><i>超額</i></span>'
+        + '<span class="ts-m"><b>' + esc(up20.n.toLocaleString()) + '</b><i>樣本</i></span>'
+        + '</div>'
+        + '<div class="ts-verdict ' + upV.lvl + '">' + upV.text + '</div>'
+        + '</div>'
+        /* 關鍵說明：勝率的意義在超額，不在那個絕對值 */
+        + '<p class="ts-note">「上漲機率」需與「同期基準」對照——'
+        + '基準是同檔股票在非信號日的上漲比例，代表當時市場本身的環境。'
+        + '箭頭的價值是兩者之差（超額），不是單看機率高低。</p>'
+      );
+    }
+
+    /* ---- 空頭：這一段的結論是「不可作放空依據」 ---- */
+    if (dn20) {
+      var dnV = zVerdict(dn20.zExcess, dn20.n);
+      rows.push(
+        '<div class="ts-row">'
+        + '<div class="ts-label"><b style="color:' + signalColor('DOWN') + '">▼</b>' + esc(TREND_CFG.labelDown) + '</div>'
+        + '<div class="ts-metrics">'
+        + '<span class="ts-m"><b>' + ratePct(dn20.winRate) + '</b><i>20 日下跌機率</i></span>'
+        + '<span class="ts-m"><b>' + ratePct(dn20.benchWinRate) + '</b><i>同期基準</i></span>'
+        + '<span class="ts-m ts-excess ' + (dn20.excess > 0 ? 'pos' : 'neg') + '"><b>' + excessPct(dn20.excess) + '</b><i>超額</i></span>'
+        + '<span class="ts-m"><b>' + esc(dn20.n.toLocaleString()) + '</b><i>樣本</i></span>'
+        + '</div>'
+        + '<div class="ts-verdict ' + dnV.lvl + '">' + dnV.text + '</div>'
+        + '</div>'
+      );
+
+      /*
+       * 警語。這不是免責聲明的套話，是回測裡最硬的一個數字：
+       * 信號後 20 日的平均報酬是正的（+1.08%），做空平均虧錢。
+       * 而且 60 日前瞻的超額是負的（−1.7%，z = −4.86）。
+       * 若不寫出來，使用者看到 45.3% 的「下跌機率」會直接去放空。
+       */
+      var warnBits = [];
+      if (shortExp != null) {
+        warnBits.push('依此放空的 20 日期望報酬為 <b>' + excessPct(-shortExp) + '</b>（平均虧損）');
+      }
+      if (dn60 && dn60.excess < 0) {
+        warnBits.push('拉到 60 日反而 <b>劣於基準 ' + excessPct(dn60.excess) + '</b>');
+      }
+      if (warnBits.length) {
+        rows.push('<p class="ts-warn">▼ 僅代表「短線趨勢轉弱」，<b>不可作為放空依據</b>：'
+          + warnBits.join('；') + '。</p>');
+      }
+    }
+
+    /* ---- 誠實邊界：這份統計沒有回答的問題 ---- */
+    rows.push('<p class="ts-foot">'
+      + '回測未做任何參數最佳化（參數即上方圖表實際使用的值），'
+      + '並以第 121–500 檔為樣本外檢驗。'
+      + '只含日線、不計交易成本、滑價與放空費用；'
+      + '統計顯著不代表未來必然重現。'
+      + '</p>');
+
+    box.innerHTML = head + rows.join('');
+  }
+
   /* ---- 指標（前端副本，供圖表用） ---- */
+  /**
+   * 簡單移動平均。
+   *
+   * 這一支留在前端是刻意的，不是漏刪：`bollinger()` 的通道要用它，
+   * 而布林通道純粹是「畫圖用的視覺輔助」，沒有參與任何決策判定，
+   * 所以不必為了同源而多繞一層。趨勢信號用的三條線（EMA12／EMA26／MA50）
+   * 則完全走 TrendCore —— 那些數字會影響箭頭出不出現，必須與回測同源。
+   *
+   * 兩者定義一致（見 TrendCore.sma），所以就算拿來算同一組數也對得上。
+   */
   function sma(vals, p) {
     var out = new Array(vals.length).fill(null), sum = 0;
     for (var i = 0; i < vals.length; i++) {
@@ -2292,6 +2752,292 @@
     return { mid: mid, upper: up, lower: low };
   }
 
+  /**
+   * 這裡原本有三支 `ema()` / `rsi()` / `volumeMA()` 的前端副本，已移除。
+   *
+   * 為什麼刪掉而不是留著「反正沒人用」：
+   *   留著的副本會被下一個人當成「趨勢的算法在這裡」而順手改它，
+   *   改完圖上箭頭變了、回測報告沒變，而且看起來一切正常。
+   *   刪掉之後只有一個地方能改，改錯就會被 tests/trend-core-parity.cjs 擋下來。
+   *
+   * 唯一的使用者是 computeTrend，它現在直接呼叫 TrendCore。
+   */
+
+  /* ==================== 趨勢信號 ==================== */
+  /**
+   * 快取鍵。
+   *
+   * 為什麼不用「只在換標的時清空」就好：
+   *   同一檔切 3m → 1y → 5y，`state.data` 沒變但序列長度變了。
+   *   只按標的清快取，切回 5y 會拿到 250 根算出來的信號，
+   *   而畫的是 1250 根——標記位置會全部錯位，而且錯得很安靜。
+   *   所以鍵要包含「序列指紋」：長度 + 首尾日期。
+   *
+   * 參數也進鍵：使用者改了 cooldownBars 之後重新整理，
+   * 不該還看到舊參數算出來的信號。
+   */
+  function trendCacheKey(full, symbol) {
+    var a = full[0] || {}, b = full[full.length - 1] || {};
+    return [
+      symbol || '', full.length, a.t, b.t,
+      TREND_CFG.emaFast, TREND_CFG.emaSlow, TREND_CFG.maLong,
+      TREND_CFG.rsiPeriod, TREND_CFG.volPeriod,
+      TREND_CFG.rsiUpLevel, TREND_CFG.volMultiplier, TREND_CFG.cooldownBars,
+    ].join('|');
+  }
+
+  /**
+   * 計算三條指標線與全部趨勢信號（在**完整序列**上算）。
+   *
+   * 回傳：
+   *   { ok, key, emaFast, emaSlow, maLong, rsiArr, volArr, signals, note }
+   *
+   * signals 每筆：
+   *   { idx, t, date, type: 'UP'|'DOWN', markerPrice, triggerReason }
+   *
+   * ── 為什麼算的部分不在這裡 ──────────────────────────────────
+   * 實際的 EMA／RSI／交叉判斷全部在 `TrendCore.computeTrend`（/lib/trend-core.js）。
+   * 這裡只做三件前端專屬的事：快取鍵、快取讀寫、把觸發原因寫成人看得的數字格式。
+   *
+   * 這樣切的理由很實際：
+   *   回測腳本 `scripts/trend-backtest/run.cjs` 用 `require` 載入的是**同一支**
+   *   trend-core.js。如果前端自己再算一遍，那麼回測說的「20 日勝率 57.7%」
+   *   描述的是回測腳本裡那份程式，不是使用者螢幕上這些箭頭。
+   *   兩份實作只要差一個 `>=` 與 `>`，數字就會不同，而且**沒有任何機制會發現**——
+   *   兩份都跑得動、都畫得出箭頭，只有「報告對不上畫面」這件事悄悄壞掉。
+   *   `tests/trend-core-parity.cjs` 的 B3／B4 就是在守這條線。
+   *
+   * 為什麼一定要在完整序列上算（而不是可見區間）：
+   *   EMA 是遞推的，起點不同結果就不同。若只對「目前看得到的 60 根」算，
+   *   放大到最後 60 根時 EMA12 會從那 60 根的第一根重新起算，
+   *   於是同一根 K 線的 EMA 值在縮放前後不一樣、信號也會忽有忽無。
+   *   這與既有 MA／布林「先全序列再切片」的作法一致（見 drawChart 註解）。
+   */
+  function computeTrend(full, symbol) {
+    var key = trendCacheKey(full, symbol);
+    if (state.trend && state.trend.key === key) return state.trend;
+
+    /**
+     * TrendCore 由 index.html 在 app.js 之前以 <script> 載入，正常情況一定存在。
+     * 但如果快取裡還是舊的 index.html（沒有那一行 script），這裡就是 undefined。
+     * 明確回報「缺模組」而不是讓例外往上冒：
+     * 例外會讓 drawChart 中途爆掉，使用者看到的是「整個圖不見了」，
+     * 那比「少了趨勢這一層」嚴重得多，而且查不到原因。
+     */
+    var core = typeof window !== 'undefined' ? window.TrendCore : null;
+    if (!core || typeof core.computeTrend !== 'function') {
+      var missing = {
+        ok: false,
+        key: key,
+        emaFast: null, emaSlow: null, maLong: null,
+        rsiArr: null, volArr: null,
+        signals: [],
+        note: '趨勢核心未載入（請重新整理以取得最新版前端）',
+      };
+      state.trend = missing;
+      return missing;
+    }
+
+    var r = core.computeTrend(full, TREND_CFG);
+
+    /**
+     * 觸發原因的文字在核心裡是用 `toFixed(2)` 寫的（核心不能依賴前端的 fmtPrice）。
+     * 這裡不改寫核心的輸出，只補上「這台裝置習慣的價格格式」的第二行說明——
+     * 例如港股用 3 位小數、高價股用千分位。
+     * 若日後核心改了口徑，這段只是附加資訊，不會掩蓋核心的判定。
+     */
+    var signals = r.signals;
+    for (var i = 0; i < signals.length; i++) {
+      var s = signals[i];
+      if (s.type === 'DOWN' && r.maLong && r.maLong[s.idx] != null) {
+        s.triggerReason += '（' + fmtPrice(r.maLong[s.idx]) + '）';
+      }
+    }
+
+    var res = {
+      ok: r.ok,
+      key: key,
+      emaFast: r.emaFast,
+      emaSlow: r.emaSlow,
+      maLong: r.maLong,
+      rsiArr: r.rsiArr,
+      volArr: r.volArr,
+      signals: signals,
+      note: r.note || '',
+      /** 核心實際使用的參數（可能被 TREND_CFG 覆寫，回測統計要對得上） */
+      cfg: r.cfg,
+    };
+    state.trend = res;
+    return res;
+  }
+
+  /** 序列用的固定格式日期（YYYY-MM-DD），供 tooltip 比對而不是靠索引硬猜 */
+  function isoDate(t) {
+    var dt = new Date(t);
+    if (isNaN(dt.getTime())) return '';
+    var mm = dt.getMonth() + 1, dd = dt.getDate();
+    return dt.getFullYear() + '-' + (mm < 10 ? '0' : '') + mm + '-' + (dd < 10 ? '0' : '') + dd;
+  }
+
+  /**
+   * 畫趨勢信號標記（▲▼ + 文字）。
+   *
+   * opts 由 drawChart 傳入，全部是繪圖座標系的參數；
+   * 這裡不讀 state，避免與 drawChart 的區域變數（lo/hi/padL…）各算一次而不同步。
+   *
+   * 定位規則：
+   *   UP   → 該 K 線 low   的「下方 2%」（markerPrice 已在 computeTrend 算好）
+   *   DOWN → 該 K 線 high  的「上方 2%」
+   *
+   * 邊界處理（不擴張 lo/hi）：
+   *   若標記價落在 Y 軸範圍外，不畫。
+   *   這與 lib/candle-chart.js 既有做法一致（`if (y < plotY - 2 || y > plotY + plotH + 2) return`）。
+   *
+   *   為什麼不改 lo/hi 把標記納進來：
+   *     lo/hi 是由「實際繪製的 K 線高低點 ±5%」決定的（規格 A6）。
+   *     把它們撐大以容納標記，等於讓「有信號的股票 K 線被壓扁」——
+   *     正好是 A6 要解決的問題。而且既有測試用 __geom 的 lo/hi
+   *     反推 POC/VAH/VAL 的像素位置，改 lo/hi 會讓那些斷言全部失效。
+   *     標記只是註解，不值得為它犧牲 K 線的可讀性。
+   *
+   * 反疊字（labelMinGap）：
+   *   放量急跌時信號可能連續出現。文字若逐根都印，會疊成一團黑。
+   *   做法：依 X 排序後，與上一個已印文字的水準距離不足門檻就只畫三角形。
+   *   三角形本身仍完整保留——「這裡有信號」這件事永遠不會被省略。
+   */
+  function drawTrendMarkers(ctx, signals, opts) {
+    if (!signals || !signals.length) return;
+
+    var xOf = opts.xOf, yOf = opts.yOf;
+    var padL = opts.padL, plotW = opts.plotW, padT = opts.padT, plotH = opts.plotH;
+    var viewStart = opts.viewStart, viewCount = opts.viewCount;
+    var viewEnd = viewStart + viewCount;
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    var lastLabelRight = -Infinity;
+    var drawn = [];
+
+    for (var i = 0; i < signals.length; i++) {
+      var s = signals[i];
+      // 絕對索引 → 可見區間索引（與 FVG 圖層同一換算規則）
+      var vi = s.idx - viewStart;
+      if (vi < 0 || vi >= viewCount) continue;
+
+      var x = xOf(vi);
+      var y = yOf(s.markerPrice);
+
+      // 超出繪圖區 → 不畫（見上方「邊界處理」）
+      if (y < padT - 2 || y > padT + plotH + 2) continue;
+
+      var col = signalColor(s.type);
+      var isUp = s.type === 'UP';
+      var off = isUp ? 9 : -9;   // 三角形尖端朝 K 線，底邊朝外
+      var tipY = y;
+      var baseY = y + off;
+
+      /* --- 三角形 --- */
+      ctx.beginPath();
+      ctx.moveTo(x, tipY);
+      ctx.lineTo(x - 5, baseY);
+      ctx.lineTo(x + 5, baseY);
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+      // 白色描邊：疊在實體 K 線上時，純色三角形容易與紅/綠實體融為一體
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      /* --- 文字 --- */
+      ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      var text = isUp ? TREND_CFG.labelUp : TREND_CFG.labelDown;
+      var tw = ctx.measureText(text).width;
+      var pillW = tw + 10;
+      var pillLeft = x - pillW / 2;
+      var pillRight = x + pillW / 2;
+      /**
+       * 反疊字：用「與上一個已印標籤的右邊界距離」判斷，而不是中心距離。
+       *
+       * 中心距離門檻在天真實作下最容易失效：門檻值必須大於標籤寬度才成立，
+       * 而標籤寬度是依字串與字型算出來的，寫死一個常數必然有股票踩到。
+       * 用邊界判斷則與寬度無關，改文案（例如把「多頭轉折」改成「多頭轉折確認」）
+       * 也不需要回頭調參數。
+       */
+      var fitsLeft = pillLeft > padL && pillRight < padL + plotW;
+      var noOverlap = pillLeft >= lastLabelRight + TREND_CFG.labelMinGap;
+      var labeled = fitsLeft && noOverlap;
+      if (labeled) {
+        var ty = isUp ? baseY + 9 : baseY - 9;
+
+        // 白底膠囊：圖上有網格線與均線，純文字會看不清
+        var bx = pillLeft;
+        var by = ty - 7.5;
+        ctx.fillStyle = 'rgba(255,255,255,.92)';
+        roundRect(ctx, bx, by, pillW, 15, 4);
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.fillText(text, x, ty);
+        lastLabelRight = pillRight;
+      }
+
+      drawn.push({
+        idx: s.idx, type: s.type,
+        x: Math.round(x), y: Math.round(y),
+        /**
+         * 這一筆有沒有印出文字膠囊。
+         *
+         * 必須記錄：反疊字是「依序貪心」的，某一個沒印會讓下一個有機會印。
+         * 測試若不知道哪些真的印了，就只能假設全部都有印，
+         * 於是會對「本來就故意省略」的那些誤報成重疊。
+         * 這也是我第一版驗證腳本踩到的坑——它報了兩個假陽性。
+         */
+        labeled: !!labeled,
+      });
+    }
+
+    ctx.restore();
+
+    /**
+     * 供回歸測試斷言「標記真的畫在對的座標」。
+     * 掛在本幀的 geom 上（__geom 是它的別名，見 drawChart 裡的賦值時機）。
+     * 只做讀取用途，不影響渲染。
+     */
+    if (state.chartGeom) state.chartGeom.trend = drawn;
+  }
+
+  /**
+   * hover 時找出「這根 K 線有沒有信號」。
+   *
+   * 為什麼用日期比對而不是索引：
+   *   hoverIndex 是**可見區間**的索引，signals[].idx 是**完整序列**的索引。
+   *   兩者只有未縮放時才相等。用索引比對在放大後會系統性偏移，
+   *   使用者 hover 一根沒有信號的 K 線卻跳出信號說明——比不顯示更糟。
+   *   日期是兩個座標系共用的識別，且一天一根，不會撞。
+   */
+  function hoverTrendLines(bar) {
+    if (!bar || !state.overlays.trend) return '';
+    var tr = state.trend;
+    if (!tr || !tr.ok || !tr.signals || !tr.signals.length) return '';
+    var key = isoDate(bar.t);
+    var hit = null;
+    for (var i = 0; i < tr.signals.length; i++) {
+      if (tr.signals[i].date === key) { hit = tr.signals[i]; break; }
+    }
+    if (!hit) return '';
+    var col = signalColor(hit.type);
+    return '<br><span style="color:' + col + ';font-weight:600">'
+      + (hit.type === 'UP' ? '▲ ' + TREND_CFG.labelUp : '▼ ' + TREND_CFG.labelDown)
+      + '</span><br><span style="opacity:.75">觸發：</span>' + hit.triggerReason;
+  }
+
   /* ---- 滑鼠互動 ---- */
   /**
    * A1：三種模式對應框架的三層濾網。
@@ -2299,11 +3045,13 @@
    */
   var MODES = {
     // 第一層（日線）：看防守區在哪。留下結構與成本分佈，關掉短均線與布林。
-    structure: { ma: false, levels: true, vp: true, fvg: true, boll: false, vol: false },
+    // trend 保留開啟：日線本來就是看「這波轉折發生在哪」的主要週期。
+    structure: { ma: false, trend: true, levels: true, vp: true, fvg: true, boll: false, vol: false },
     // 第二層（1H／15M）：看是真跌破還是掃損。留下支撐壓力與缺口。
-    confirm: { ma: false, levels: true, vp: false, fvg: true, boll: false, vol: true },
+    // trend 關閉：EMA 交叉在日線以下週期雜訊太多，短線容易被假信號誤導。
+    confirm: { ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: true },
     // 第三層（5M）：看現在該不該扣扳機。幾乎全部關掉，只留決策線與缺口。
-    execute: { ma: false, levels: true, vp: false, fvg: true, boll: false, vol: false },
+    execute: { ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: false },
   };
 
   function applyMode(name) {
@@ -2559,6 +3307,15 @@
         + '低 ' + fmt(b.l) + '　收 ' + fmt(b.c) + '　'
         + '漲跌 ' + pct(chg, 2) + '　量 ' + fmtInt(b.v);
       var extra = hoverAdvLines(state.data, b);
+      /*
+       * 趨勢信號說明接在進階技術位之後。
+       *
+       * 一定要加在 `extra` 這個共同變數上，而不是只加在桌面那條分支：
+       * 螢幕 ≤900px 時走的是 #chartInfoBar（下方固定列），
+       * 那條路徑用的是同一個 `extra`。只在 tip 上接，手機版就完全看不到
+       * ——而手機才是「一根 K 線看不出所以然、最需要文字說明」的場景。
+       */
+      extra += hoverTrendLines(b);
 
       if (isNarrow() && infoBar && infoBody) {
         // A7：行動端資訊置於圖表下方固定列，不遮擋手指
@@ -3195,6 +3952,20 @@
     initSubTabs();
 
     /**
+     * 回測統計的取得。
+     *
+     * 為什麼在 init 就抓，而不是等 analyze 成功之後：
+     *   它是**與個股無關**的全域統計（496 檔的彙總），跟查哪一檔沒有關係。
+     *   放在 analyze 裡就等於每換一檔重抓一次，而結果永遠一樣。
+     *
+     * 為什麼不 await：
+     *   這個區塊是附加資訊，不該擋住 K 線圖。抓回來後直接重繪一次即可；
+     *   抓不到（404 / 網路失敗）就顯示「尚未產生回測報告」或整段隱藏。
+     *   圖表本身在任何情況下都要正常可用——這是「不破壞既有功能」的底線。
+     */
+    loadTrendStats().then(function () { renderTrendStats(); });
+
+    /**
      * 路由註冊（common.js 提供）。
      *
      * predict：K 線預測頁，不自動查詢（顯示歡迎區）
@@ -3269,6 +4040,44 @@
       analyze(sym);
     } else {
       SA.startRouter();
+    }
+
+    /**
+     * 冷啟動預設標的（TREND_CFG.symbol）。
+     *
+     * 條件寫得比較窄，刻意的：
+     *   · 只有「完全沒有標的」才介入——?symbol= 已處理、#/detail/ 由路由處理，
+     *     這裡再補一刀會變成重複請求（同一檔打兩次 /api/analyze）。
+     *   · 使用者已經有 state.data 時不介入。
+     *
+     * 預設值是 ''，所以這段在出廠狀態下是死碼——不會改變任何既有行為。
+     */
+    if (!sym && TREND_CFG.symbol && !state.data && !/^#\/detail\//.test(location.hash)) {
+      $('symbolInput').value = TREND_CFG.symbol;
+      if ($('clearBtn')) $('clearBtn').hidden = false;
+      analyze(TREND_CFG.symbol);
+    }
+
+    /**
+     * 冷啟動預設時間區間（TREND_CFG.range）。
+     *
+     * 放在 analyze 之後不成立的——analyze 是非同步的，這裡呼叫 applyRange
+     * 會因為 state.data 還是 null 而直接 return。
+     * 所以改為「等第一份資料到位再套用」，且只套一次（rangeApplied 旗標）。
+     * 預設 '1y' 與既有行為完全一致：applyRange('1y') 就是「用 250 根不動」。
+     */
+    if (TREND_CFG.range && TREND_CFG.range !== '1y') {
+      var rangeApplied = false;
+      var watchRange = setInterval(function () {
+        if (rangeApplied) { clearInterval(watchRange); return; }
+        if (!state.data) return;
+        rangeApplied = true;
+        clearInterval(watchRange);
+        setRangeActive(TREND_CFG.range);
+        applyRange(TREND_CFG.range);
+      }, 300);
+      // 60 秒後放棄：避免使用者一直不查任何標的時，這個 timer 永遠活著
+      setTimeout(function () { clearInterval(watchRange); }, 60000);
     }
 
     if (sym) SA.startRouter();

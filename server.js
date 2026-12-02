@@ -315,9 +315,42 @@ async function resolveSymbol(input) {
   return { symbol: (exact || list[0]).symbol, assumed: null, fuzzy: !exact, candidates: list.slice(0, 5) };
 }
 
+/*
+ * 允許由瀏覽器直接載入的 lib/ 檔案（白名單）。
+ *
+ * 為什麼需要這一條：
+ *   `lib/trend-core.js` 必須同時被「瀏覽器」與「回測腳本（Node）」載入，
+ *   這是回測數字可信的唯一前提（見該檔開頭說明）。它放在 lib/ 而不是
+ *   public/，因為 public/ 是靜態資源目錄，把含策略邏輯的模組丟進去
+ *   會讓人以為那只是「前端小工具」。
+ *
+ *   **一定用白名單，不要用 `/lib/` 前綴放行**：
+ *   lib/ 底下有 screener.js、analyzer.js、yahoo.js、llm.js——
+ *   裡面有 API key 的組裝方式與內部評分邏輯。只要一個前綴匹配寫錯，
+ *   整個 lib/ 就會變成可下載的原始碼。
+ *   這裡明列檔名，多一個檔案就要多改一行，那是刻意的摩擦。
+ */
+const LIB_STATIC_ALLOW = new Set(['/lib/trend-core.js']);
+const LIB_DIR = path.join(__dirname, 'lib');
+
 /** 靜態檔案服務 */
 function serveStatic(req, res, pathname) {
   let rel = pathname === '/' ? '/index.html' : pathname;
+
+  // lib/ 白名單：只在明確列出時才供應，其餘一律當作不存在
+  if (pathname.startsWith('/lib/')) {
+    if (!LIB_STATIC_ALLOW.has(pathname)) return sendError(res, 404, 'NOT_FOUND', '頁面不存在');
+    return fs.readFile(path.join(LIB_DIR, path.basename(pathname)), (e, buf) => {
+      if (e) return sendError(res, 404, 'NOT_FOUND', '頁面不存在');
+      res.writeHead(200, {
+        'Content-Type': MIME['.js'],
+        // 與其他靜態資源同級：這支改了就是策略改了，不該被瀏覽器長期快取
+        'Cache-Control': 'public, max-age=300',
+      });
+      res.end(buf);
+    });
+  }
+
   // 防止路徑穿越
   const safe = path.normalize(rel).replace(/^([.][.][/\\])+/, '');
   const file = path.join(PUBLIC_DIR, safe);
@@ -778,6 +811,33 @@ const server = http.createServer(async (req, res) => {
       if (!res1.ok) return sendError(res, 404, res1.code, res1.message, res1.hint);
 
       return sendJSON(res, 200, { ok: true, ...res1, requestedSymbol: raw });
+    }
+
+    /*
+     * 趨勢信號回測統計
+     * ────────────────────────────────────────────────────────────
+     * 前端畫箭頭時要能回答「這個箭頭歷史上準不準」。
+     * 沒有這個數字的箭頭只是裝飾，而使用者會當成建議。
+     *
+     * 資料來源：`data/trend-backtest/latest.json`，由 `npm run trend:backtest`
+     * 產出（scripts/trend-backtest/run.cjs）。**不在請求時即時計算**——
+     * 那個回測要跑 500 檔 × 10 年，是分鐘級的批次工作，
+     * 放進 HTTP 請求裡會直接逾時，而且每天結果都一樣，沒有即時算的價值。
+     *
+     * 檔案不存在時回 404 + 明確代碼，不是 500：
+     * 「還沒跑過回測」是正常狀態（新環境、剛 clone），
+     * 不是伺服器故障。前端據此顯示「尚無統計資料」而不是報錯。
+     */
+    if (pathname === '/api/trend-backtest' && req.method === 'GET') {
+      const p = path.join(__dirname, 'data', 'trend-backtest', 'latest.json');
+      if (!fs.existsSync(p)) {
+        return sendError(res, 404, 'BACKTEST_ABSENT',
+          '尚未產生趨勢信號回測報告',
+          '請在伺服器執行 npm run trend:backtest 後重新整理');
+      }
+      const raw = await fs.promises.readFile(p, 'utf8');
+      const rep = JSON.parse(raw);
+      return sendJSON(res, 200, { ok: true, ...rep });
     }
 
     /*

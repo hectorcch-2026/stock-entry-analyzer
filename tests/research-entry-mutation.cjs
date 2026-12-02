@@ -199,8 +199,19 @@ const MUTATIONS = [
   {
     name: 'M15 Service Worker 版本沒升（舊殼會蓋掉新按鈕）',
     file: 'public/sw.js',
-    from: "const VERSION = 'v1.0.27';",
-    to: "const VERSION = 'v1.0.26';",
+    /*
+     * 用 regex 從「目前版本」動態往前退一版，而不是寫死字串。
+     *
+     * 原本這裡是 from: "const VERSION = 'v1.0.27';" —— 每次正常升版
+     * （v1.0.28、v1.0.29…）這一條就會變成「找不到變異目標」而靜默跳過。
+     * 那是最糟的失效方式：變異測試仍然印出「原始碼復原後全綠」，
+     * 但這條斷言其實已經很久沒被驗證過了。
+     *
+     * 改成「把 patch 號減 1」之後，無論版本升到哪裡，變異都成立，
+     * 而 F11（版本 >= v1.0.27）必然會紅。
+     */
+    re: /const VERSION = 'v(\d+)\.(\d+)\.(\d+)';/,
+    to: "const VERSION = 'v$1.$2.0';",
     expect: 'F11',
   },
 ];

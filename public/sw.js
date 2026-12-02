@@ -111,7 +111,19 @@
 //          舊 shell 會供應沒有這兩顆按鈕的 app.js / tracker.js——
 //          使用者點進去只會覺得「這頁還沒有這個功能」，
 //          而且沒有任何錯誤訊息可以回報。
-const VERSION = 'v1.0.27';
+// v1.0.28：K 線圖新增「趨勢」圖層（EMA12／EMA26／MA50 + 多空轉折標記）
+//          · 改 app.js（drawChart、新的指標副本、computeTrend、drawTrendMarkers）
+//          · 改 index.html（.tab-group 新增 data-overlay="trend"）
+//          沒有新增檔案。但**必須升版**：舊 shell 供應的 app.js 沒有這一層，
+//          使用者會看到圖例沒有 EMA、切換鈕少一顆，而且沒有任何錯誤訊息。
+// v1.0.29：趨勢信號回測統計上線（新增 lib/trend-core.js / server.js）
+//          · 前端改為載入 /lib/trend-core.js（指標與信號的唯一定義），
+//            app.js 不再自己算一遍——回測報告描述的就是畫出來的那些箭頭
+//          · 新增 /api/trend-backtest 與圖表下方的「歷史準確率」區塊
+//          必須升版：shell 清單多了一支必要資產（trend-core.js）。
+//          舊 shell 沒有預快取它，離線時 trend-core 取不到，
+//          app.js 的 computeTrend 會拿不到 TrendCore 而整層趨勢圖消失。
+const VERSION = 'v1.0.29';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -125,6 +137,7 @@ const SHELL_ASSETS = [
   '/index.html',
   '/styles.css',
   '/app.js',
+  '/lib/trend-core.js',
   '/common.js',
   '/screen.js',
   '/vcp.js',

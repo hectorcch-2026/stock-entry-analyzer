@@ -448,6 +448,7 @@
 
         <div class="tab-group" role="group" aria-label="顯示層切換">
           <button class="tab active" data-overlay="ma">均線</button>
+          <button class="tab active" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
           <button class="tab active" data-overlay="levels">支撐壓力</button>
           <button class="tab active" data-overlay="vp">籌碼分佈</button>
           <button class="tab active" data-overlay="fvg">FVG 缺口</button>
@@ -466,6 +467,9 @@
         <span class="cib-body" id="chartInfoBody">點一下圖表查看該根 K 線資訊</span>
       </div>
       <div class="chart-legend" id="chartLegend"></div>
+      <!-- 趨勢信號的歷史表現。內容由 /api/trend-backtest 提供（批次回測結果），
+           不是即時計算。沒有這一段，圖上的箭頭就只是裝飾——使用者會當成建議。 -->
+      <div class="trend-stats" id="trendStats" hidden></div>
     </section>
 
     <!-- 技術位表格 -->
@@ -1869,6 +1873,9 @@
 </main>
 
 <script src="/common.js"></script>
+<!-- 趨勢信號核心：必須排在 app.js 之前。回測腳本 require 的是同一支檔案，
+     前端若自己再實作一份，回測報告就不再描述「使用者看到的箭頭」。 -->
+<script src="/lib/trend-core.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
 <script src="/vcp.js"></script>
