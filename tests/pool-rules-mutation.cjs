@@ -63,11 +63,26 @@ function fileMutation(label, file, from, to) {
 }
 
 /* ---- 1. 移除中概股閘門 ---- */
+/*
+ * ⚠ 這裡的目標字串在 Phase 3 之後改過。
+ *
+ * 原本 screener 只有一條路徑：
+ *     const gate = require('./pool').enforceUniverse(requestedPool);
+ *     const pool = gate.kept;
+ *
+ * 港股母體上線後，這段被拆成 if (isHKRequest) {去重} else {閘門}。
+ * 那個舊字串已不存在，所以本變異套用失敗——而「套用失敗」在跑
+ * 變異測試時是**靜默計為未捕捉**，看起來像斷言無效，其實是變異
+ * 根本沒生效。這種假陰性會讓人以為測試變弱了而去亂改測試。
+ *
+ * 現在的目標改成 else 分支的那一行：把它換成「直接放行」，
+ * 測試的意圖完全不變——中概股/港股不該繞過非美股的閘門。
+ */
 fileMutation(
   '篩選器不呼叫 enforceUniverse（中概股直接進分析）',
   SCREENER,
-  "const gate = require('./pool').enforceUniverse(requestedPool);\n  const pool = gate.kept;",
-  "const gate = { kept: requestedPool, removed: [], removedHK: [] };\n  const pool = gate.kept;"
+  "  } else {\n    gate = require('./pool').enforceUniverse(requestedPool);\n  }",
+  "  } else {\n    gate = { kept: requestedPool, removed: [], removedHK: [] };\n  }"
 );
 
 /* ---- 2. 中概股黑名單失效 ---- */
@@ -115,11 +130,21 @@ fileMutation(
 );
 
 /* ---- 7. byMarket 讓 hk 回全池 ---- */
+/* ---- 7. 港股池被誤併進美股母體 ----
+ *
+ * 這個變異在 2026-12 改過。舊版是「byMarket(hk) 誤回全池」，
+ * 但那個時候 hk 分支是 `return []`。現在 hk 回的是真的港股池，
+ * 所以變異目標必須跟著換成**新的失效模式**：
+ * 把港股聯集進 all()，讓篩選多掃 147 檔、美股統計失真。
+ *
+ * 為什麼不是繼續測「hk 回空」：那個行為已經是正確的相反面，
+ * 測它等於在確認「港股池沒有被接上」——與需求背道而馳。
+ */
 fileMutation(
-  'byMarket(hk) 誤回全池',
+  '港股池被併進美股母體（all() 混入 .HK）',
   POOL,
-  "if (m === 'hk') return [];",
-  "if (m === 'hk') return all();"
+  "if (m === 'hk') return loadHKPool().rows.map((r) => r.symbol);\n  return all();",
+  "if (m === 'hk') return loadHKPool().rows.map((r) => r.symbol);\n  return all().concat(loadHKPool().rows.map((r) => r.symbol));"
 );
 
 /* ---- 8. 快照多一檔（破壞 500） ---- */

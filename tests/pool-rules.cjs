@@ -207,8 +207,40 @@ t('B4 byMarket(us) 與 all() 相同', () => {
   assert.deepStrictEqual(pool.byMarket('us'), pool.all());
 });
 
-t('B5 byMarket(hk) 回空陣列（母體不含港股）', () => {
-  assert.deepStrictEqual(pool.byMarket('hk'), []);
+/* ══════════════════════════════════════════════════════════════
+   2026-12 契約變更：byMarket('hk') 不再回空
+   ══════════════════════════════════════════════════════════════
+   舊斷言是「hk 回空陣列」，那是「母體只有美股」時代的如實反映。
+   需求補上港股核心池後，那條斷言變成在鎖住一個已被撤銷的行為，
+   必須改。改的方式不是刪掉它，而是改成鎖**新契約**：
+   hk 有成員、且成員全是 .HK、且不污染美股母體。
+   三者一起斷言，才不會有人「為了讓 hk 有東西」而把港股灌進 all()。 */
+t('B5 byMarket(hk) 回港股核心池（120–150 檔，全為 .HK）', () => {
+  const hk = pool.byMarket('hk');
+  assert.ok(hk.length >= 120 && hk.length <= 150, `港股池應在 120–150 檔之間，實得 ${hk.length}`);
+  assert.ok(hk.every((s) => /\.HK$/.test(s)), '港股池成員必須全部以 .HK 結尾');
+});
+
+t('B5b byMarket(hk) 不污染美股母體（all() 仍無港股）', () => {
+  /* 這條是 B5 的守門員。若有人把港股聯集進 all()，
+     篩選掃描時間會膨脹 30%，而熱力圖與漏斗的美股統計會失真。 */
+  assert.strictEqual(pool.all().filter((s) => /\.HK$/.test(s)).length, 0);
+  assert.strictEqual(pool.all().length, 500);
+});
+
+t('B5c 港股池無重複、無 ETF（ETF 沒有 PE/PB/股息率）', () => {
+  const rows = pool.hkRows();
+  const syms = rows.map((r) => r.symbol);
+  assert.deepStrictEqual(syms, [...new Set(syms)], '港股池有重複代碼');
+  assert.ok(!rows.some((r) => r.sector === 'ETF'), '港股池不應含 ETF');
+});
+
+t('B5d get() 能查到港股，且 has() 一致', () => {
+  const t0 = pool.get('0700.HK');
+  assert.ok(t0, 'get(0700.HK) 不應回 null');
+  assert.strictEqual(t0.name, '騰訊控股');
+  assert.strictEqual(pool.has('0700.HK'), true);
+  assert.strictEqual(pool.has('8888.HK'), false, '不存在的港股應回 false');
 });
 
 t('B6 summary 回報 total=500、hk=0', () => {

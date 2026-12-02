@@ -254,6 +254,135 @@ t('C6 研究員狀態色刻意不用漲跌紅綠（避免「失敗」被讀成�
 });
 
 /* ============================================================
+   C-bis. 多智能體匯總的視覺契約
+   ============================================================ */
+
+section('C-bis 匯總區塊的視覺契約');
+
+t('Cb1 「證據面」與「對抗面」在視覺上必須不同權重', () => {
+  /* 這是整個匯總區塊最重要的一條視覺規則。
+     若兩欄長得一樣（同樣的底色、同樣的邊框），畫面就是在暗示
+     「這兩組票等價」，而那正是 consensus.js 花 600 行在避免的誤讀。
+     實作上用「實線 vs 虛線 + 品牌色 vs 灰」做出層級差。 */
+  const ev = css.match(/\.rs-cons-col-ev\s*\{([^}]*)\}/);
+  const adv = css.match(/\.rs-cons-col-adv\s*\{([^}]*)\}/);
+  ok(ev, '找不到 .rs-cons-col-ev');
+  ok(adv, '找不到 .rs-cons-col-adv');
+  ok(/border-left[^;]*solid/.test(ev[1]), '證據面應為實線左邊條');
+  ok(/border-left[^;]*dashed/.test(adv[1]),
+    '對抗面應為虛線左邊條。兩欄若同樣是實線，畫面等於在說「這四份等價」。');
+  ok(/--brand/.test(ev[1]), '證據面用品牌色（表示這一欄才是參考依據）');
+});
+
+t('Cb2 「分歧」不得使用漲跌色（最重要的一格）', () => {
+  /* 「證據面分歧」若被畫成紅或綠，會被讀成「偏多／偏空」。
+     它必須是中性的警示色（--warn）。 */
+  const div = css.match(/\.rs-cons-lean\.div\s*\{([^}]*)\}/);
+  ok(div, '找不到 .rs-cons-lean.div');
+  ok(/--warn/.test(div[1]),
+    '分歧標籤必須用 --warn。用 --up/--down 會把「沒有共識」畫成「有方向」。');
+  ok(!/--up|--down/.test(div[1]), '分歧標籤不得帶漲跌色');
+});
+
+t('Cb3 結論／規則層「相反」時用警示樣式（不是默默顯示）', () => {
+  ok(/\.rs-cons-answer\.warn[\s\S]{0,120}--warn/.test(css)
+    || /\.rs-cons-answer\.warn\s*,[^{]*\{([^}]*--warn[^}]*)\}/.test(css)
+    || /\.rs-cons-rules\.warn/.test(css),
+    '找不到 .rs-cons-answer.warn / .rs-cons-rules.warn 的警示樣式');
+  const block = css.match(/\.rs-cons-answer\.warn,[\s\S]{0,200}?\}/);
+  ok(block && /--warn/.test(block[0]),
+    '相反時必須用 --warn 標記。若與一致的樣式相同，'
+    + '使用者就不會注意到「彙整推翻了證據」。');
+});
+
+t('Cb4 手機寬度下計數欄改為單欄（兩欄會擠成細條）', () => {
+  /* 390px 寬時兩欄各剩約 160px，中文標籤 + 數字會被截斷。
+     這條規則存在與否，決定了手機版是「可讀」還是「看得懂有東西但讀不了」。
+     ⚠ 必須用 indexOf（第一個宣告）而不是 lastIndexOf：
+     .rs-cons-tally 出現兩次——第一次是 grid 定義，第二次就在
+     media query 裡面。用 lastIndexOf 會取到 media query 那一段，
+     往後看 400 字自然找不到 @media（它就在前面）。 */
+  const mq = css.match(/@media\s*\(max-width:\s*\d+px\)\s*\{[^@]*?\.rs-cons-tally\s*\{[^}]*grid-template-columns:\s*1fr/);
+  ok(mq, '找不到「窄螢幕下 .rs-cons-tally 改單欄」的規則');
+  /* 再確認那條 media query 的斷點落在手機寬度（<= 600px） */
+  const bp = mq[0].match(/max-width:\s*(\d+)px/);
+  ok(bp && Number(bp[1]) <= 600,
+    `斷點應在手機寬度內（實際 ${bp && bp[1]}px）`);
+});
+
+t('Cb5 報告全文限高，不把面板撐成無限捲動', () => {
+  const m = css.match(/\.rs-run-full\s*\{([^}]*)\}/);
+  ok(m, '找不到 .rs-run-full');
+  ok(/max-height:\s*\d+px/.test(m[1]),
+    '.rs-run-full 沒有 max-height。六份完整報告展開會把面板撐到幾萬像素，'
+    + '外層的捲動位置與「關閉」按鈕都會被推到很遠的地方。');
+  ok(/overflow:\s*auto/.test(m[1]), '.rs-run-full 需要自己捲動');
+});
+
+t('Cb6 匯總的關鍵文字對比度（--text-3 用在本區塊是合格的）', () => {
+  /* 本專案的 --text-3 = #5f6b7d，styles.css 檔頭註明它對白底 5.40:1。
+     這裡只驗證匯總區塊沒有自己調淡字色（例如 opacity: .5），
+     那會把說明文字壓到不可讀。 */
+  const notes = css.match(/\.rs-cons-col-note\s*\{([^}]*)\}/);
+  ok(notes, '找不到 .rs-cons-col-note');
+  ok(!/opacity|color:\s*#[a-f0-9]{6}[0-9a-f]{0,0}/i.test(notes[1].replace('var(--text-3)', '')),
+    '.rs-cons-col-note 疑似自行調淡字色；應直接用 --text-3');
+});
+
+/* ============================================================
+   C-ter. 匯總的查表安全（原型鏈）
+   ============================================================ */
+
+section('C-ter 匯總的查表安全');
+
+t('Ct1 lean / relation 走白名單，不讓原型鏈的鍵決定樣式', () => {
+  /*
+   * `MAP[key] || 預設` 對一般資料沒問題，但 key 來自 JSON，
+   * 若出現 'constructor' / '__proto__' / 'toString'，會取到 Object 的
+   * 成員——不是 XSS（值仍會經過 esc），而是一個 class="[object Object]"
+   * 或大段函式原始碼被塞進 class 屬性的顯示錯誤，而且完全沒有錯誤訊息。
+   *
+   * 這條測試不是在防現在的資料，是在防「一年後有人加了新的 relation 值
+   * 卻忘了同步前端」時，畫面壞掉但沒人知道。
+   */
+  ok(/LEAN_KEYS\[c\.lean\]/.test(js),
+    'lean 的 class 查表沒有白名單；用 MAP[c.lean] || x 會被原型鏈影響');
+  ok(/hasOwnProperty\.call\(REL,\s*vr\.relation\)/.test(js),
+    'relation 的查表沒有 hasOwnProperty 檢查');
+  ok(/hasOwnProperty\.call\(B,\s*vr\.ruleBias\)/.test(js),
+    'ruleBias 的中文對照表沒有 hasOwnProperty 檢查');
+});
+
+t('Ct2 renderConsensus 的插值全部經過 esc / inline', () => {
+  /*
+   * 這是本檔最重要的一條（對應 E2/E3 對 renderText 的要求）。
+   * renderConsensus 組的是 innerHTML，任何未轉義的插值都是一個注入面——
+   * 而它的資料來源包含 **LLM 產生的報告摘要與標籤**，那是不可信輸入。
+   *
+   * 作法：抓函式本體，找出 `+ X +` 形式的插值，排除已知的安全函式
+   * 與數字欄位，其餘一律視為可疑。
+   */
+  const i = js.indexOf('function renderConsensus(');
+  const j = js.indexOf('function leanLabel(');
+  ok(i > -1 && j > i, '找不到 renderConsensus');
+  const body = js.slice(i, j);
+  const SAFE = /^(esc|inline|n|i|parts|countChip|leanLabel|consensusSub|runs|leanCls|relCls|ruleBiasTxt)$/;
+  const sus = [];
+  body.split('\n').forEach((l, k) => {
+    const re = /\+\s*([A-Za-z_$][\w.[\]]*)\s*\+/g;
+    let m;
+    while ((m = re.exec(l)) !== null) {
+      if (SAFE.test(m[1])) continue;
+      if (m[1] === 'r2.cls') continue;  /* 已用 REL 白名單 + esc 包住 */
+      if (m[1] === 'n') continue;
+      sus.push(`第 ${k + 1} 行：${m[1]} ｜ ${l.trim().slice(0, 60)}`);
+    }
+  });
+  eq(sus.length, 0, '有未轉義的插值：\n      ' + sus.slice(0, 6).join('\n      '));
+});
+
+
+/* ============================================================
    D. ES5 純度（專案既有前端慣例）
    ============================================================ */
 

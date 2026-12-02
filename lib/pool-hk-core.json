@@ -1,0 +1,892 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-02T04:00:28.560Z",
+  "source": "恆生指數／恆生中國企業指數／港股通高流動性成分股（人工維護清單）",
+  "market": "hk",
+  "targetSize": 147,
+  "note": "以成交額與市值為主要篩選依據的手工維護清單。不含細價股、不含停牌股。每季檢視一次。",
+  "symbols": [
+    {
+      "symbol": "0001.HK",
+      "name": "長和",
+      "sector": "Industrials",
+      "subIndustry": "Conglomerates"
+    },
+    {
+      "symbol": "0002.HK",
+      "name": "中電控股",
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities"
+    },
+    {
+      "symbol": "0003.HK",
+      "name": "香港中華煤氣",
+      "sector": "Utilities",
+      "subIndustry": "Gas Utilities"
+    },
+    {
+      "symbol": "0005.HK",
+      "name": "匯豐控股",
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks"
+    },
+    {
+      "symbol": "0006.HK",
+      "name": "電能實業",
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities"
+    },
+    {
+      "symbol": "0011.HK",
+      "name": "恒生銀行",
+      "sector": "Financials",
+      "subIndustry": "Regional Banks"
+    },
+    {
+      "symbol": "0012.HK",
+      "name": "恒基地產",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0016.HK",
+      "name": "新鴻基地產",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0017.HK",
+      "name": "新世界發展",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0027.HK",
+      "name": "銀河娛樂",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Casinos & Gaming"
+    },
+    {
+      "symbol": "0066.HK",
+      "name": "港鐵公司",
+      "sector": "Industrials",
+      "subIndustry": "Rail Transportation"
+    },
+    {
+      "symbol": "0101.HK",
+      "name": "恒隆地產",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0175.HK",
+      "name": "吉利汽車",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers"
+    },
+    {
+      "symbol": "0241.HK",
+      "name": "阿里健康",
+      "sector": "Health Care",
+      "subIndustry": "Health Care Services"
+    },
+    {
+      "symbol": "0267.HK",
+      "name": "中信股份",
+      "sector": "Industrials",
+      "subIndustry": "Conglomerates"
+    },
+    {
+      "symbol": "0288.HK",
+      "name": "萬洲國際",
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats"
+    },
+    {
+      "symbol": "0291.HK",
+      "name": "華潤啤酒",
+      "sector": "Consumer Staples",
+      "subIndustry": "Brewers"
+    },
+    {
+      "symbol": "0316.HK",
+      "name": "東方海外國際",
+      "sector": "Industrials",
+      "subIndustry": "Marine Shipping"
+    },
+    {
+      "symbol": "0322.HK",
+      "name": "康師傅控股",
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats"
+    },
+    {
+      "symbol": "0386.HK",
+      "name": "中國石油化工",
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Refining"
+    },
+    {
+      "symbol": "0388.HK",
+      "name": "香港交易所",
+      "sector": "Financials",
+      "subIndustry": "Financial Exchanges"
+    },
+    {
+      "symbol": "0390.HK",
+      "name": "中國中鐵",
+      "sector": "Industrials",
+      "subIndustry": "Construction & Engineering"
+    },
+    {
+      "symbol": "0489.HK",
+      "name": "東風集團",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers"
+    },
+    {
+      "symbol": "0522.HK",
+      "name": "ASMPT",
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductor Equipment"
+    },
+    {
+      "symbol": "0688.HK",
+      "name": "中國海外發展",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0700.HK",
+      "name": "騰訊控股",
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services"
+    },
+    {
+      "symbol": "0762.HK",
+      "name": "中國聯通",
+      "sector": "Communication Services",
+      "subIndustry": "Telecom Carriers"
+    },
+    {
+      "symbol": "0823.HK",
+      "name": "領展房產基金",
+      "sector": "Real Estate",
+      "subIndustry": "REITs"
+    },
+    {
+      "symbol": "0857.HK",
+      "name": "中國石油天然氣",
+      "sector": "Energy",
+      "subIndustry": "Integrated Oil & Gas"
+    },
+    {
+      "symbol": "0868.HK",
+      "name": "信義玻璃",
+      "sector": "Industrials",
+      "subIndustry": "Building Products"
+    },
+    {
+      "symbol": "0881.HK",
+      "name": "中升控股",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Auto Retailing"
+    },
+    {
+      "symbol": "0883.HK",
+      "name": "中國海洋石油",
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Exploration"
+    },
+    {
+      "symbol": "0939.HK",
+      "name": "建設銀行",
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks"
+    },
+    {
+      "symbol": "0941.HK",
+      "name": "中國移動",
+      "sector": "Communication Services",
+      "subIndustry": "Telecom Carriers"
+    },
+    {
+      "symbol": "0960.HK",
+      "name": "龍湖集團",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0968.HK",
+      "name": "信義光能",
+      "sector": "Industrials",
+      "subIndustry": "Solar Equipment"
+    },
+    {
+      "symbol": "0981.HK",
+      "name": "中芯國際",
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors"
+    },
+    {
+      "symbol": "0992.HK",
+      "name": "聯想集團",
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware"
+    },
+    {
+      "symbol": "1024.HK",
+      "name": "快手科技",
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services"
+    },
+    {
+      "symbol": "1038.HK",
+      "name": "長江基建",
+      "sector": "Utilities",
+      "subIndustry": "Electric Utilities"
+    },
+    {
+      "symbol": "1044.HK",
+      "name": "恒安國際",
+      "sector": "Consumer Staples",
+      "subIndustry": "Household Products"
+    },
+    {
+      "symbol": "1088.HK",
+      "name": "中國神華",
+      "sector": "Energy",
+      "subIndustry": "Coal & Consumable Fuels"
+    },
+    {
+      "symbol": "1093.HK",
+      "name": "石藥集團",
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals"
+    },
+    {
+      "symbol": "1109.HK",
+      "name": "華潤置地",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "1113.HK",
+      "name": "長實集團",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "1177.HK",
+      "name": "中國生物製藥",
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals"
+    },
+    {
+      "symbol": "1209.HK",
+      "name": "華潤萬象生活",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Services"
+    },
+    {
+      "symbol": "1211.HK",
+      "name": "比亞迪股份",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers"
+    },
+    {
+      "symbol": "1288.HK",
+      "name": "農業銀行",
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks"
+    },
+    {
+      "symbol": "1299.HK",
+      "name": "友邦保險",
+      "sector": "Financials",
+      "subIndustry": "Life Insurance"
+    },
+    {
+      "symbol": "1336.HK",
+      "name": "新華保險",
+      "sector": "Financials",
+      "subIndustry": "Life Insurance"
+    },
+    {
+      "symbol": "1347.HK",
+      "name": "華虹半導體",
+      "sector": "Information Technology",
+      "subIndustry": "Semiconductors"
+    },
+    {
+      "symbol": "1378.HK",
+      "name": "中國宏橋",
+      "sector": "Materials",
+      "subIndustry": "Aluminum"
+    },
+    {
+      "symbol": "1398.HK",
+      "name": "工商銀行",
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks"
+    },
+    {
+      "symbol": "1658.HK",
+      "name": "郵儲銀行",
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks"
+    },
+    {
+      "symbol": "1772.HK",
+      "name": "贛鋒鋰業",
+      "sector": "Materials",
+      "subIndustry": "Specialty Chemicals"
+    },
+    {
+      "symbol": "1801.HK",
+      "name": "信達生物",
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology"
+    },
+    {
+      "symbol": "1810.HK",
+      "name": "小米集團",
+      "sector": "Information Technology",
+      "subIndustry": "Technology Hardware"
+    },
+    {
+      "symbol": "1876.HK",
+      "name": "百威亞太",
+      "sector": "Consumer Staples",
+      "subIndustry": "Brewers"
+    },
+    {
+      "symbol": "1928.HK",
+      "name": "金沙中國",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Casinos & Gaming"
+    },
+    {
+      "symbol": "1929.HK",
+      "name": "周大福",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel Retail"
+    },
+    {
+      "symbol": "1997.HK",
+      "name": "九龍倉置業",
+      "sector": "Real Estate",
+      "subIndustry": "REITs"
+    },
+    {
+      "symbol": "2015.HK",
+      "name": "理想汽車",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers"
+    },
+    {
+      "symbol": "2020.HK",
+      "name": "安踏體育",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel & Accessories"
+    },
+    {
+      "symbol": "2269.HK",
+      "name": "藥明生物",
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology"
+    },
+    {
+      "symbol": "2313.HK",
+      "name": "申洲國際",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel & Accessories"
+    },
+    {
+      "symbol": "2318.HK",
+      "name": "中國平安",
+      "sector": "Financials",
+      "subIndustry": "Life Insurance"
+    },
+    {
+      "symbol": "2319.HK",
+      "name": "蒙牛乳業",
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats"
+    },
+    {
+      "symbol": "2328.HK",
+      "name": "中國財險",
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance"
+    },
+    {
+      "symbol": "2331.HK",
+      "name": "李寧",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Apparel & Accessories"
+    },
+    {
+      "symbol": "2333.HK",
+      "name": "長城汽車",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers"
+    },
+    {
+      "symbol": "2338.HK",
+      "name": "濰柴動力",
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery"
+    },
+    {
+      "symbol": "2382.HK",
+      "name": "舜宇光學科技",
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Components"
+    },
+    {
+      "symbol": "2388.HK",
+      "name": "中銀香港",
+      "sector": "Financials",
+      "subIndustry": "Regional Banks"
+    },
+    {
+      "symbol": "2600.HK",
+      "name": "中國鋁業",
+      "sector": "Materials",
+      "subIndustry": "Aluminum"
+    },
+    {
+      "symbol": "2601.HK",
+      "name": "中國太保",
+      "sector": "Financials",
+      "subIndustry": "Life Insurance"
+    },
+    {
+      "symbol": "2618.HK",
+      "name": "京東物流",
+      "sector": "Industrials",
+      "subIndustry": "Air Freight & Logistics"
+    },
+    {
+      "symbol": "2628.HK",
+      "name": "中國人壽",
+      "sector": "Financials",
+      "subIndustry": "Life Insurance"
+    },
+    {
+      "symbol": "2688.HK",
+      "name": "新奧能源",
+      "sector": "Utilities",
+      "subIndustry": "Gas Utilities"
+    },
+    {
+      "symbol": "2799.HK",
+      "name": "中信金融資產",
+      "sector": "Financials",
+      "subIndustry": "Asset Management"
+    },
+    {
+      "symbol": "2899.HK",
+      "name": "紫金礦業",
+      "sector": "Materials",
+      "subIndustry": "Gold & Precious Metals"
+    },
+    {
+      "symbol": "3328.HK",
+      "name": "交通銀行",
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks"
+    },
+    {
+      "symbol": "3690.HK",
+      "name": "美團",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Internet Retail"
+    },
+    {
+      "symbol": "3868.HK",
+      "name": "信義能源",
+      "sector": "Utilities",
+      "subIndustry": "Renewable Electricity"
+    },
+    {
+      "symbol": "3888.HK",
+      "name": "金山軟件",
+      "sector": "Information Technology",
+      "subIndustry": "Application Software"
+    },
+    {
+      "symbol": "3968.HK",
+      "name": "招商銀行",
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks"
+    },
+    {
+      "symbol": "3988.HK",
+      "name": "中國銀行",
+      "sector": "Financials",
+      "subIndustry": "Diversified Banks"
+    },
+    {
+      "symbol": "6030.HK",
+      "name": "中信證券",
+      "sector": "Financials",
+      "subIndustry": "Investment Banking"
+    },
+    {
+      "symbol": "6060.HK",
+      "name": "眾安在綫",
+      "sector": "Financials",
+      "subIndustry": "Property & Casualty Insurance"
+    },
+    {
+      "symbol": "6078.HK",
+      "name": "海吉亞醫療",
+      "sector": "Health Care",
+      "subIndustry": "Health Care Facilities"
+    },
+    {
+      "symbol": "6098.HK",
+      "name": "碧桂園服務",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Services"
+    },
+    {
+      "symbol": "6618.HK",
+      "name": "京東健康",
+      "sector": "Health Care",
+      "subIndustry": "Health Care Services"
+    },
+    {
+      "symbol": "6690.HK",
+      "name": "海爾智家",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Household Appliances"
+    },
+    {
+      "symbol": "6862.HK",
+      "name": "海底撈",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Restaurants"
+    },
+    {
+      "symbol": "6865.HK",
+      "name": "福萊特玻璃",
+      "sector": "Industrials",
+      "subIndustry": "Solar Equipment"
+    },
+    {
+      "symbol": "6969.HK",
+      "name": "思摩爾國際",
+      "sector": "Consumer Staples",
+      "subIndustry": "Tobacco"
+    },
+    {
+      "symbol": "6990.HK",
+      "name": "科倫博泰生物",
+      "sector": "Health Care",
+      "subIndustry": "Biotechnology"
+    },
+    {
+      "symbol": "9618.HK",
+      "name": "京東集團",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Internet Retail"
+    },
+    {
+      "symbol": "9626.HK",
+      "name": "嗶哩嗶哩",
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services"
+    },
+    {
+      "symbol": "9633.HK",
+      "name": "農夫山泉",
+      "sector": "Consumer Staples",
+      "subIndustry": "Soft Drinks"
+    },
+    {
+      "symbol": "9666.HK",
+      "name": "金科服務",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Services"
+    },
+    {
+      "symbol": "9698.HK",
+      "name": "萬國數據",
+      "sector": "Information Technology",
+      "subIndustry": "Data Centers"
+    },
+    {
+      "symbol": "9868.HK",
+      "name": "小鵬汽車",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Automobile Manufacturers"
+    },
+    {
+      "symbol": "9888.HK",
+      "name": "百度集團",
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services"
+    },
+    {
+      "symbol": "9898.HK",
+      "name": "微博",
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services"
+    },
+    {
+      "symbol": "9901.HK",
+      "name": "新東方",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Education Services"
+    },
+    {
+      "symbol": "9922.HK",
+      "name": "九毛九",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Restaurants"
+    },
+    {
+      "symbol": "9961.HK",
+      "name": "攜程集團",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Travel Services"
+    },
+    {
+      "symbol": "9988.HK",
+      "name": "阿里巴巴",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Internet Retail"
+    },
+    {
+      "symbol": "9999.HK",
+      "name": "網易",
+      "sector": "Communication Services",
+      "subIndustry": "Interactive Media & Services"
+    },
+    {
+      "symbol": "0004.HK",
+      "name": "九龍倉集團",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0019.HK",
+      "name": "太古股份公司A",
+      "sector": "Industrials",
+      "subIndustry": "Conglomerates"
+    },
+    {
+      "symbol": "0083.HK",
+      "name": "信和置業",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0107.HK",
+      "name": "四川成渝高速公路",
+      "sector": "Industrials",
+      "subIndustry": "Highways & Railtracks"
+    },
+    {
+      "symbol": "0135.HK",
+      "name": "昆侖能源",
+      "sector": "Utilities",
+      "subIndustry": "Gas Utilities"
+    },
+    {
+      "symbol": "0144.HK",
+      "name": "招商局港口",
+      "sector": "Industrials",
+      "subIndustry": "Ports & Services"
+    },
+    {
+      "symbol": "0148.HK",
+      "name": "建滔集團",
+      "sector": "Information Technology",
+      "subIndustry": "Electronic Components"
+    },
+    {
+      "symbol": "0151.HK",
+      "name": "中國旺旺",
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats"
+    },
+    {
+      "symbol": "0168.HK",
+      "name": "青島啤酒",
+      "sector": "Consumer Staples",
+      "subIndustry": "Brewers"
+    },
+    {
+      "symbol": "0177.HK",
+      "name": "江蘇寧滬高速公路",
+      "sector": "Industrials",
+      "subIndustry": "Highways & Railtracks"
+    },
+    {
+      "symbol": "0220.HK",
+      "name": "統一企業中國",
+      "sector": "Consumer Staples",
+      "subIndustry": "Packaged Foods & Meats"
+    },
+    {
+      "symbol": "0270.HK",
+      "name": "粵海投資",
+      "sector": "Utilities",
+      "subIndustry": "Water Utilities"
+    },
+    {
+      "symbol": "0293.HK",
+      "name": "國泰航空",
+      "sector": "Industrials",
+      "subIndustry": "Airlines"
+    },
+    {
+      "symbol": "0323.HK",
+      "name": "馬鞍山鋼鐵",
+      "sector": "Materials",
+      "subIndustry": "Steel"
+    },
+    {
+      "symbol": "0336.HK",
+      "name": "華寶國際",
+      "sector": "Materials",
+      "subIndustry": "Specialty Chemicals"
+    },
+    {
+      "symbol": "0338.HK",
+      "name": "中國石化上海",
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Refining"
+    },
+    {
+      "symbol": "0345.HK",
+      "name": "維他奶國際",
+      "sector": "Consumer Staples",
+      "subIndustry": "Soft Drinks"
+    },
+    {
+      "symbol": "0358.HK",
+      "name": "江西銅業",
+      "sector": "Materials",
+      "subIndustry": "Copper"
+    },
+    {
+      "symbol": "0392.HK",
+      "name": "北京控股",
+      "sector": "Utilities",
+      "subIndustry": "Gas Utilities"
+    },
+    {
+      "symbol": "0410.HK",
+      "name": "SOHO中國",
+      "sector": "Real Estate",
+      "subIndustry": "Real Estate Development"
+    },
+    {
+      "symbol": "0425.HK",
+      "name": "敏實集團",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Auto Parts"
+    },
+    {
+      "symbol": "0460.HK",
+      "name": "四環醫藥",
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals"
+    },
+    {
+      "symbol": "0551.HK",
+      "name": "裕元集團",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Footwear"
+    },
+    {
+      "symbol": "0570.HK",
+      "name": "中國中藥",
+      "sector": "Health Care",
+      "subIndustry": "Pharmaceuticals"
+    },
+    {
+      "symbol": "0586.HK",
+      "name": "海螺創業",
+      "sector": "Industrials",
+      "subIndustry": "Environmental Services"
+    },
+    {
+      "symbol": "0598.HK",
+      "name": "中國外運",
+      "sector": "Industrials",
+      "subIndustry": "Air Freight & Logistics"
+    },
+    {
+      "symbol": "0631.HK",
+      "name": "三一國際",
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery"
+    },
+    {
+      "symbol": "0656.HK",
+      "name": "復星國際",
+      "sector": "Industrials",
+      "subIndustry": "Conglomerates"
+    },
+    {
+      "symbol": "0669.HK",
+      "name": "創科實業",
+      "sector": "Industrials",
+      "subIndustry": "Industrial Machinery"
+    },
+    {
+      "symbol": "0696.HK",
+      "name": "中國民航信息",
+      "sector": "Information Technology",
+      "subIndustry": "IT Services"
+    },
+    {
+      "symbol": "0728.HK",
+      "name": "中國電信",
+      "sector": "Communication Services",
+      "subIndustry": "Telecom Carriers"
+    },
+    {
+      "symbol": "0753.HK",
+      "name": "中國國航",
+      "sector": "Industrials",
+      "subIndustry": "Airlines"
+    },
+    {
+      "symbol": "0763.HK",
+      "name": "中興通訊",
+      "sector": "Information Technology",
+      "subIndustry": "Communications Equipment"
+    },
+    {
+      "symbol": "0780.HK",
+      "name": "同程旅行",
+      "sector": "Consumer Discretionary",
+      "subIndustry": "Travel Services"
+    },
+    {
+      "symbol": "0808.HK",
+      "name": "泓富產業信託",
+      "sector": "Real Estate",
+      "subIndustry": "REITs"
+    },
+    {
+      "symbol": "0836.HK",
+      "name": "華潤電力",
+      "sector": "Utilities",
+      "subIndustry": "Independent Power Producers"
+    },
+    {
+      "symbol": "0867.HK",
+      "name": "中國石油化工股份",
+      "sector": "Energy",
+      "subIndustry": "Oil & Gas Refining"
+    }
+  ]
+}

@@ -716,6 +716,266 @@
     }
   }
 
+  /* ==================== 環境溫度計資料 ====================
+   *
+   * 為什麼要有這一層小快取，而不是每次 renderThermo 都去 fetch：
+   *
+   *   renderThermo 會在「使用者按重新篩選」「切回選股頁」「改排序後
+   *   重繪」等十幾個路徑被呼叫。若每次都打一次 API，三因子要三個
+   *   上游請求（SPY 日線、FRED 利差、FRED VIX），在市集裡很快就會
+   *   撞到 FRED 的速率限制。
+   *
+   * 伺服器端已有 10 分鐘 TTL 快取，所以這裡的價值不是省上游，
+   * 而是省往返與避免「同一次操作觸發三次相同請求」。前端再快取
+   * 一層，語意上就是「這個頁面生命週期內只問一次」。
+   *
+   * 為什麼失敗要記下來（_failed）而不是靜默重試：
+   *   若每次重繪都重試，一個壞掉的端點會變成每個操作都卡幾秒。
+   *   記住失敗，讓同一輪操作只付一次代價。
+   */
+  var thermoState = {
+    data: null,
+    at: 0,
+    loading: false,
+    failed: false,
+    /**
+     * 是否「已經試過」。
+     *
+     * 這個旗標存在的理由是一個容易搞錯的區別：
+     *   · 還沒試過（頁面剛開）→ 藏起來，合理：什麼都還不知道
+     *   · 試過但失敗／不可用 → **必須顯示**「無法判定」
+     *
+     * 若兩者都藏，使用者會以為「這個站沒有這個功能」；若兩者都
+     * 顯示，頁面剛開時會閃一個空框。所以要分開。
+     */
+    attempted: false,
+  };
+  var THERMO_TTL_MS = 10 * 60 * 1000;
+
+  function loadThermo(force) {
+    if (thermoState.loading) return;
+    var fresh = thermoState.data && (Date.now() - thermoState.at) < THERMO_TTL_MS;
+    if (fresh && !force) return;
+    if (thermoState.failed && !force) return;
+
+    thermoState.loading = true;
+    thermoState.failed = false;
+    SA.api('/api/market-thermometer')
+      .then(function (d) {
+        thermoState.loading = false;
+        /*
+         * ⚠ 這裡原本寫：`if (!d || d.available === false) { data=null; failed=true; return; }`
+         *   那個 return 是錯的——它只清掉狀態，**沒有重畫**。
+         *
+         * 後果：使用者先在正常環境看過「逆風 0.5%」，之後端點回
+         * available:false（FRED 掛了），畫面上會**繼續留著上一次的
+         * 逆風結論**。那不是「資料過期」，是「顯示與事實相反」，
+         * 而且方向剛好是最危險的那一邊（明明不知道，卻顯示要砍半）。
+         *
+         * 現在改成：無論成功、不可用、失敗，都一律重畫一次。
+         */
+        var usable = !!(d && d.available !== false && d.temperature);
+        thermoState.data = usable ? d : null;
+        thermoState.attempted = true;
+        if (usable) {
+          thermoState.at = Date.now();
+        } else {
+          thermoState.failed = true;
+        }
+        repaintThermo();
+      })
+      .catch(function () {
+        thermoState.loading = false;
+        thermoState.data = null;
+        thermoState.failed = true;
+        thermoState.attempted = true;
+        /* 失敗也要重畫：把上一次的結論清掉，改成「未取得」。
+           留著舊結論比空白更糟——它會讓使用者以為現在還是那個狀態。 */
+        repaintThermo();
+      });
+  }
+
+  /** 用目前手上的資料重畫溫度計（st 只拿來取 riskBudget，可為空） */
+  function repaintThermo() {
+    if (state.lastStats && Object.keys(state.lastStats).length) {
+      renderThermo(state.lastStats);
+    } else {
+      renderThermo({});
+    }
+  }
+
+  /* 讓 renderThermo 可以取用（不掛在 window 上，避免污染全域；
+     同一個 IIFE 內直接引用變數即可）。 */
+  if (window.SA) {
+    SA.thermo = {
+      data: function () { return thermoState.data; },
+      load: loadThermo,
+      state: thermoState,
+    };
+  }
+
+  /**
+   * 環境溫度計。
+   *
+   * ── 它在畫面上要解決什麼 ────────────────────────────────
+   *
+   * 使用者看到「市場環境：多頭」會得到一個印象：「現在可以進場」。
+   * 但多頭環境裡照樣有 2018Q4、2022H1 那種「均線還在上方、信用
+   * 利差已經在走寬」的階段——那正是最該減碼的時候。
+   *
+   * 這個區塊把「另一個角度看同一件事」擺出來，而且**只給證據，
+   * 不給結論分數**。三個因子各自列出狀態、原始值、門檻，讓使用者
+   * 能自己判斷「這個逆風票我認不認同」。
+   *
+   * ── 為什麼一定要顯示原始值與門檻 ──────────────────────────
+   *
+   * 只寫「信用利差：逆風」是無法驗證的斷言。寫出「3.60pp，
+   * 門檻 3.5 偏緊 / 4.5 正常」使用者就能判斷這句話合不合理。
+   * 這是整個站「不合成單一分數」契約的延伸：可驗證 > 精簡。
+   */
+  function renderThermo(st) {
+    var wrap = $('thermoWrap');
+    if (!wrap) return;
+
+    /*
+     * 溫度計資料有兩個來源：
+     *   ① 篩選回應裡的 stats.regimeAdvice.riskBudget（較新，含合併結果）
+     *   ② 頁面自己抓 /api/market-thermometer 時暫存的（較完整，含因子明細）
+     *
+     * 優先取 ②，因為只有它帶 factors 陣列。① 只用來補「合併後的風險預算」。
+     */
+    var t = (window.SA && SA.thermo) ? SA.thermo.data() : null;
+    var adv = st && st.regimeAdvice;
+    var budget = adv && adv.riskBudget;
+    var attempted = !!(window.SA && SA.thermo && SA.thermo.state && SA.thermo.state.attempted);
+
+    /*
+     * 三種情況，三種處理（這個區別見 thermoState.attempted 的註解）：
+     *   ① 有資料           → 正常呈現三因子
+     *   ② 沒資料但試過了   → 顯示「無法判定」，不要藏
+     *   ③ 沒資料也還沒試   → 藏起來（頁面剛開，什麼都還不知道）
+     *
+     * 第 ② 種是最容易被做錯的：藏起來會讓使用者以為功能不存在，
+     * 而顯示 0 會被讀成「零逆風，很安全」——缺資料看起來像好消息，
+     * 是最危險的偏差方向。
+     */
+    if (!t && !attempted && !budget) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+
+    var pill = $('thermoPill');
+    var sub = $('thermoSub');
+    var summary = $('thermoSummary');
+    var factorsBox = $('thermoFactors');
+    var hint = $('thermoHint');
+
+    if (!t) {
+      /*
+       * 試過了，但沒有因子明細。
+       *
+       * ⚠ 這裡刻意**不**採用 st.regimeAdvice.riskBudget 的數字。
+       *
+       * 那個 budget 是上一次篩選時的合併結果。若它來自一次「當時
+       * 有溫度計資料」的篩選，而現在溫度計掛了，把舊的 0.5% 貼回來
+       * 等於**用過期的環境判斷冒充現在**——而使用者的直覺會是
+       * 「這是現在的建議」。寧可只說「未取得」，讓他去看上面的
+       * 市場環境（那是這次篩選真的算出來的）。
+       */
+      if (pill) {
+        pill.className = 'regime-pill is-muted';
+        /* 「無法判定」比「未取得」誠實：前者說「我們判斷了但判斷不出來」，
+           後者只說「沒拿到」。而使用者真正需要知道的是「現在該怎麼做」，
+           所以語氣要指向「我無法給你建議」，不是「我沒收到資料」。 */
+        pill.textContent = '無法判定';
+      }
+      if (sub) sub.textContent = '三大指標暫不可用';
+      if (summary) {
+        summary.textContent = '信用利差與波動率本次無法取得，'
+          + '環境判斷請以上方「市場環境」為準。';
+      }
+      if (factorsBox) factorsBox.innerHTML = '';
+      if (hint) {
+        /*
+         * 講清楚「沒有調整」而不是「調整成 1%」。
+         * 這兩句話的差別是：前者承認無知，後者暗示我們判斷過了。
+         */
+        hint.textContent = '本次不調整風險預算（缺資料不代表環境變好）';
+        hint.className = 'sf-coverage';
+      }
+      return;
+    }
+
+    if (pill) {
+      pill.className = 'regime-pill ' + toneClass(t.tone);
+      pill.textContent = t.label || t.temperature || '—';
+    }
+    if (sub) {
+      sub.textContent = t.availableCount != null
+        ? (t.availableCount + ' 項可用 · ' + (t.headwindCount || 0) + ' 項逆風')
+        : '';
+    }
+    if (summary) summary.textContent = t.summary || '';
+
+    /* ── 三因子逐條列表 ── */
+    if (factorsBox) {
+      var f = t.factors || [];
+      if (!f.length) {
+        factorsBox.innerHTML = '';
+      } else {
+        factorsBox.innerHTML = f.map(function (x) {
+          var stateTxt = x.state === 'tailwind' ? '順風'
+            : x.state === 'headwind' ? '逆風'
+            : x.state === 'neutral' ? '中性' : '不可用';
+          /*
+           * 原始值 + 單位。利差是 pp，VIX 是點數，趨勢是距均線百分比。
+           * 寫在同一個 span 裡讓它們垂直對齊，掃視時比較容易比較。
+           */
+          var valTxt = x.value == null ? '—'
+            : (x.key === 'trend' ? (x.value >= 0 ? '+' : '') + x.value.toFixed(1) + '%'
+              : x.value.toFixed(2));
+          /*
+           * 百分位只在「有算」的時候顯示。算不出來時寫低調的說明，
+           * 不要留一個空括號——那會讓人以為資料壞了。
+           */
+          var pctTxt = (x.percentile != null && isFinite(x.percentile))
+            ? ' · 百分位 ' + x.percentile.toFixed(0)
+            : '';
+          return '<div class="thermo-row is-' + (x.state || 'unknown') + '">'
+            + '<span class="thermo-dot" aria-hidden="true"></span>'
+            + '<span class="thermo-label">' + esc(x.label || x.key) + '</span>'
+            + '<span class="thermo-val">' + esc(valTxt) + esc(pctTxt) + '</span>'
+            + '<span class="thermo-state">' + esc(stateTxt) + '</span>'
+            + '<span class="thermo-detail">' + esc(x.detail || '') + '</span>'
+            + '</div>';
+        }).join('');
+      }
+    }
+
+    /* ── 底線結論：風險預算 + 規則 ── */
+    if (hint) {
+      var parts = [];
+      if (budget && budget.riskPct != null) {
+        var base = adv && adv.baseRiskPct != null ? adv.baseRiskPct : null;
+        parts.push('建議單筆風險 ' + budget.riskPct + '%'
+          + (base != null && base !== budget.riskPct ? '（基準 ' + base + '%）' : ''));
+      } else if (t.riskPct != null) {
+        parts.push('建議單筆風險 ' + t.riskPct + '%');
+      }
+      if (t.rule) parts.push(t.rule);
+      if (budget && budget.note) parts.push(budget.note);
+      hint.textContent = parts.join('｜');
+      hint.className = 'sf-coverage'
+        + (t.headwindCount >= 2 ? ' is-warn' : '');
+    }
+  }
+
+  /** thermo 的 tone 對應到既有的 regime-pill 樣式 */
+  function toneClass(tone) {
+    if (tone === 'good') return 'is-good';
+    if (tone === 'warn') return 'is-warn';
+    if (tone === 'bad') return 'is-bad';
+    return 'is-muted';
+  }
+
   function renderFunnel(st) {
     var wrap = $('screenFunnelWrap');
     var box = $('screenFunnel');
@@ -867,6 +1127,10 @@
 
     // 市場環境：獨立於漏斗，資料缺失時仍可能顯示「無法判定」
     renderRegime(st);
+
+    /* 環境溫度計：另一個角度（信用利差＋波動率），
+       與上面那個只看價格均線的 regime 是**不同證據**，刻意分開顯示。 */
+    renderThermo(st);
 
     // Gate 漏斗：每一關淘汰幾檔（取代原本的版塊兩張表）
     renderFunnel(st);
@@ -1417,6 +1681,11 @@
     state.loaded = true;
 
     bindEvents();
+
+    /* 環境溫度計：一次載入即快取在模組內，切回選股頁不重抓。
+       伺服器端有 10 分鐘 TTL，所以這裡再抓一次通常也是快取命中。
+       失敗不影響任何功能——它只是加分資訊。 */
+    loadThermo();
 
     // 取回預設值與母體大小（不在前端硬編碼，避免兩邊漂移）
     SA.api('/api/screen/meta')

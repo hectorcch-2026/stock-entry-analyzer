@@ -248,6 +248,96 @@ function mkDeps({ spyDelayMs = 0, spyThrows = false, analyzeDelayMs = 0, symbols
       `有無 regime 延遲的檔數不應差太多（${a} vs ${b}）`);
   });
 
+  console.log('\n=== D 空頭環境不得被靜默改回正常部位 ===\n');
+
+  /*
+   * 這一節鎖住一個真實發生過的 bug。
+   *
+   * 舊程式碼：`const effRiskPct = advice.riskPct > 0 ? advice.riskPct : baseRiskPct;`
+   * 空頭時 regimeAdvice 回 riskPct = 0（「只觀察」），
+   * 而 0 > 0 為 false，於是退回 baseRiskPct = 1。
+   *
+   * 結果：stats 裡 regimeMultiplier 是 0（空頭），
+   * effectiveRiskPct 卻是 1（正常部位），兩個欄位自相矛盾，
+   * 而 positionSize 會照 1% 算出一個「空頭環境下的正常倉位」。
+   *
+   * 這個 bug 在多頭市場完全看不出來（兩邊都是 1）。
+   * 是港股（恆指空頭、SPY 多頭）實測時才暴露出來的。
+   */
+
+  await t('D1 空頭時 effectiveRiskPct 必須是 0，不可退回 1%', async () => {
+    const deps = mkDeps();
+    /* 換成明確下跌的指數序列 → regime 判 bear */
+    deps.datasource.chartWithAdj = async () => {
+      const out = [];
+      for (let i = 0; i < 260; i += 1) out.push({ c: 300 * Math.pow(0.999, i) });
+      return { candles: out };
+    };
+    const res = await screener.screen(deps, {}, { budgetMs: 20000 });
+    const ra = res.stats.regimeAdvice;
+    assert.strictEqual(res.stats.marketRegime.key, 'bear', 'fixture 應判為空頭');
+    assert.strictEqual(ra.riskBudget.regimeMultiplier, 0, '空頭倍率應為 0');
+    assert.strictEqual(ra.effectiveRiskPct, 0,
+      `空頭時有效風險必須是 0，實得 ${ra.effectiveRiskPct}（若為 1 表示 bug 復發）`);
+  });
+
+  await t('D2 空頭時 position 不應產出股數（riskPct=0 → null）', async () => {
+    const deps = mkDeps();
+    deps.datasource.chartWithAdj = async () => {
+      const out = [];
+      for (let i = 0; i < 260; i += 1) out.push({ c: 300 * Math.pow(0.999, i) });
+      return { candles: out };
+    };
+    const res = await screener.screen(deps, {}, { budgetMs: 20000 });
+    const withPos = (res.rows || []).filter((r) => r.position != null);
+    assert.strictEqual(withPos.length, 0,
+      `空頭下不該給出任何部位建議，實得 ${withPos.length} 檔有 position`);
+  });
+
+  console.log('\n=== E 港股必須用恆生指數判定環境，不是 SPY ===\n');
+
+  await t('E1 market=hk 時 benchmark 必須是 ^HSI', async () => {
+    const deps = mkDeps({ symbols: ['0700.HK', '0005.HK'] });
+    const seen = [];
+    deps.datasource.chartWithAdj = async (sym) => {
+      seen.push(sym);
+      return { candles: spyCandles() };
+    };
+    const res = await screener.screen(deps, { market: 'hk' }, { budgetMs: 20000 });
+    assert.ok(seen.includes('^HSI'), `港股應以 ^HSI 為基準，實際請求：${seen.join(',')}`);
+    assert.ok(!seen.includes('SPY'), '港股不應請求 SPY 當環境基準');
+    assert.strictEqual(res.stats.marketRegime.benchmark, '^HSI');
+  });
+
+  await t('E2 market=us 時 benchmark 仍是 SPY（不可被上一個測試污染）', async () => {
+    const deps = mkDeps({ symbols: ['AAA'] });
+    const seen = [];
+    deps.datasource.chartWithAdj = async (sym) => {
+      seen.push(sym);
+      return { candles: spyCandles() };
+    };
+    const res = await screener.screen(deps, { market: 'us' }, { budgetMs: 20000 });
+    assert.ok(seen.includes('SPY'), `美股應以 SPY 為基準，實際：${seen.join(',')}`);
+    assert.strictEqual(res.stats.marketRegime.benchmark, 'SPY');
+  });
+
+  await t('E3 market=hk 時不得套用「擋港股」的母體閘門', async () => {
+    /* 這是港股功能能不能用的關鍵：enforceUniverse 會把所有 .HK 擋掉。
+       若港股路徑仍跑那道閘門，147 檔全數被排除，pool 會是 0。 */
+    const deps = mkDeps({ symbols: ['0700.HK', '0005.HK', '9988.HK'] });
+    const res = await screener.screen(deps, { market: 'hk' }, { budgetMs: 20000 });
+    assert.strictEqual(res.stats.pool, 3, `港股母體應保留 3 檔，實得 ${res.stats.pool}`);
+    assert.strictEqual(res.stats.nonUsExcluded && res.stats.nonUsExcluded.count, 0,
+      '港股請求不該回報「已排除非美股」');
+  });
+
+  await t('E4 market=us 時港股仍必須被擋（原有規則不可破壞）', async () => {
+    const deps = mkDeps({ symbols: ['AAA', '0700.HK'] });
+    const res = await screener.screen(deps, { market: 'us' }, { budgetMs: 20000 });
+    assert.strictEqual(res.stats.pool, 1, `美股請求應只剩 1 檔，實得 ${res.stats.pool}`);
+    assert.strictEqual(res.stats.nonUsExcluded.count, 1);
+  });
+
   console.log('\n' + '─'.repeat(58));
   console.log(`  ${pass} passed / ${fail} failed`);
   if (fail) {

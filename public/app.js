@@ -164,6 +164,38 @@
     return PEAK_STYLE[stage] || '#991b1b';
   }
 
+  /**
+   * 見底信號的顏色（▲ 標記）。
+   *
+   * ── 為什麼用綠色而不是紅色 ──────────────────────────────
+   * 本專案慣例是「紅漲綠跌」，但那套慣例管的是**價格變動的方向**。
+   * 見底標記表達的不是價格變動，而是「這裡可能是買點」——
+   * 它是一個**進場機會**的註記，不是一根下跌的 K 線。
+   *
+   * 若用紅色，畫面上會出現「紅色向上箭頭標在低點」，
+   * 與同一個位置的綠色 K 線直接矛盾，使用者第一眼會讀錯。
+   * 若用紅色標在「因反彈而上漲」的位置，又會跟見頂的紅箭頭混淆。
+   *
+   * 所以用綠色系：與「下跌」的視覺語言一致（那是它發生的背景），
+   * 而箭頭方向（▲）負責表達「機會」。兩者不衝突。
+   *
+   * ── 深淺與見頂對稱 ──────────────────────────────────────
+   * 見頂：越深 = 該訊號越晚確認、越確定（STRUCT 最深）。
+   * 見底：同理鏡像——STRUCT（結構修復）最難成立、成立最可靠 → 最深。
+   * 但整體比見頂淺一階，理由是可靠度來源不同（見底未經回測）。
+   * 這個「淺一階」是刻意的視覺暗示：它比見頂的證據弱。
+   */
+  var TROUGH_STYLE = {
+    STRUCT: '#14532d',     // 最深：結構修復，需吃掉整個壓力區
+    RECLAIM: '#166534',    // 次深：趨勢收復
+    OVERSOLD: '#16a34a',   // 中：超賣恐慌
+    FAILED_BD: '#4ade80',  // 最淺（亮綠）：失敗破底，最靈敏也最容易假
+  };
+
+  function troughColor(stage) {
+    return TROUGH_STYLE[stage] || '#15803d';
+  }
+
   var state = {
     data: null,
     /**
@@ -177,7 +209,7 @@
      *
      * 預設 true：需求要求「疊加三條線」是這張圖的預設樣貌。
      */
-    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false },
+    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false },
     hoverIndex: null,
     chartGeom: null,
     suggestTimer: null,
@@ -202,6 +234,16 @@
      */
     peaks: null,
     /**
+     * 見底信號快取（見頂的鏡像）。
+     *
+     * 一樣獨立存放，且理由多一層：見底是**後加的可選圖層**。
+     * 若與 peaks 共用一個快取物件，當 TroughCore 未載入時
+     * （舊版靜態檔），整個物件會被標成 ok:false 而連帶讓
+     * 見頂也畫不出來。分開存放讓「少一個新功能」不會變成
+     * 「兩個功能都沒了」。
+     */
+    troughs: null,
+    /**
      * 時間區間切換的額外序列。
      *
      * null 表示「用 /api/analyze 附帶的 250 根」（預設，與既有行為完全一致）。
@@ -211,6 +253,17 @@
     kline: null,
     klineRange: null,
     klineLoading: false,
+    /**
+     * K 線週期：'day' | 'week'。
+     *
+     * 週線資料不是另外抓的 —— analyze 的回應本來就帶 `series.weekly`
+     * （120 根），只是先前沒有任何入口用到它。切週線時直接換序列來源，
+     * 不打上游、不改後端契約。
+     *
+     * 注意：這是「一根 K 線代表多久」，與 klineRange（看多長的一段）
+     * 是兩個獨立維度。切週線時區間仍然有效（週線 + 1 年 = 52 根）。
+     */
+    tf: 'day',
     /**
      * 視窗（縮放 / 平移）。
      *
@@ -551,6 +604,75 @@
     $('searchBtn').querySelector('.btn-label').textContent = '查詢分析';
   }
 
+  /**
+   * 把一份 /api/analyze 的結果套用到畫面上。
+   *
+   * ── 為什麼要抽成獨立函式 ────────────────────────────────
+   *
+   * 因為它有兩個呼叫點：
+   *   1. 網路請求成功（最新資料）
+   *   2. 本地快取命中（舊資料，緊接著仍會發請求）
+   *
+   * 兩者必須**走完全相同的路徑**。若快取分支自己寫一份簡化版的
+   * 渲染，兩邊遲早會漂移——最常見的症狀是「從快取打開時，
+   * 某個按鈕沒有出現 / 某個面板忘了重置」，而且只有冷啟動時才看得到。
+   *
+   * 注意：這裡刻意**不**碰 loading 狀態與快取提示，
+   * 那些由呼叫端決定（快取路徑要保留 loading 動畫，
+   * 網路路徑要收掉它）。
+   *
+   * @param {object} data /api/analyze 的回應
+   */
+  function applyAnalyzeData(data) {
+    if (!data || !data.meta) return;
+    state.data = data;
+    // 換標的必須重置區間與視窗：5y 序列是上一檔的，留著會畫錯股價
+    state.kline = null;
+    state.klineRange = null;
+    state.klineLoading = false;
+    state.view = { start: 0, count: null };
+    /* 趨勢信號快取一併清掉。理由見下方成功分支的原註解：
+       不清不會「算錯」（快取鍵含序列指紋），但會「留錯」。 */
+    state.trend = null;
+    state.peaks = null;
+    state.troughs = null;
+    setRangeActive('1y');
+    setRangeStatus('');
+    /* 換標的必須回到日線。
+       週線序列是「上一檔的」，留著會畫錯股價——這與上面清 kline 同一個理由。 */
+    setTimeframe('day', { silent: true });
+    if (data.assumedMarket === 'HK') {
+      $('symbolInput').value = data.meta.symbol;
+    }
+    // 詳情頁的網址要跟著更新，否則重新整理會回到上一檔
+    if (document.body.classList.contains('detail-mode') && data.meta.symbol) {
+      var want = '#/detail/' + encodeURIComponent(data.meta.symbol);
+      if (location.hash !== want) history.replaceState(null, '', '#' + want.slice(1));
+    }
+    render(data);
+    syncDetailResearchBtn();
+    // 這一檔被推介過就補上「推薦依據」（含標記過的 K 線圖）
+    loadRecBasis(data.meta && data.meta.symbol);
+  }
+
+  /**
+   * 顯示「目前顯示的是快取」的提示條。
+   *
+   * 放在結果區最上方而不是狀態燈裡，因為使用者會盯著結果看，
+   * 不會一直看右上角的燈。價格有沒有可能是舊的，是必須被看見的資訊。
+   */
+  function showCacheHint(text) {
+    var el = $('cacheHint');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+  }
+
+  function hideCacheHint() {
+    var el = $('cacheHint');
+    if (el) el.hidden = true;
+  }
+
   function analyze(rawSymbol) {
     var raw = (rawSymbol || $('symbolInput').value || '').trim();
     var v = validateInput(raw);
@@ -588,58 +710,71 @@
       $('loadingText').textContent = msgs[Math.min(ticks, msgs.length - 1)];
     }, 1100);
 
+    /*
+     * ══════════════════════════════════════════════════════════
+     *  Stale-While-Revalidate
+     * ══════════════════════════════════════════════════════════
+     *
+     * 有本地快取時，先用它把畫面填起來（標明「幾分鐘前」），
+     * 同時背景仍發同一個請求。後端回來就無縫換成新資料。
+     *
+     * 為什麼這件事值得做（不只為了 Render 冷啟動）：
+     *   使用者按「查詢」的心理預期是「看到東西」。
+     *   只差 3 分鐘的同一檔股票，先給他看舊的再換成新的，
+     *   感受上遠好過空等 8 秒。而且快取還標了年齡，
+     *   他清楚知道自己在看什麼。
+     *
+     * 什麼情況**不**用快取：
+     *   · swr 模組不可用（無痕模式、被封鎖）
+     *   · 快取超過 6 小時（跨交易日了，舊資料會誤導）
+     *   · 使用者剛按了重試（他明確想要新的）
+     */
+    var cacheKey = null;
+    var cached = null;
+    if (window.SA && SA.swr && SA.swr.available) {
+      cacheKey = SA.swr.key('analyze', raw);
+      /* 6 小時上限：超過就不採用。
+         為什麼不是「當日」：跨日的舊價格疊上今天的日期是最糟的組合，
+         使用者會以為那是今天的走勢。 */
+      cached = SA.swr.get(cacheKey, 6 * 60 * 60 * 1000);
+      if (cached && cached.stale) cached = null;
+    }
+
+    if (cached && cached.data && cached.data.meta) {
+      try {
+        applyAnalyzeData(cached.data);
+        /* 標明資料年齡——這是整個機制誠實的關鍵。
+           不標的話，使用者會把 5 分鐘前的價格當成即時價。 */
+        showCacheHint('快取於 ' + (cached.ageMin < 1 ? '不到 1 分鐘前' : cached.ageMin + ' 分鐘前')
+          + '，正在同步最新行情…');
+        setStatus('顯示快取，同步中…', 'busy');
+      } catch (e) {
+        /* 快取內容若與當前版本的 render 不相容（改版後舊格式），
+           直接丟掉重新抓，不要讓一個舊快取把整頁卡死。 */
+        SA.swr.remove(cacheKey);
+        cached = null;
+      }
+    }
+
     api('/api/analyze?symbol=' + encodeURIComponent(raw))
       .then(function (data) {
         clearInterval(timer);
         endLoading();
-        state.data = data;
-        // 換標的必須重置區間與視窗：5y 序列是上一檔的，留著會畫錯股價
-        state.kline = null;
-        state.klineRange = null;
-        state.klineLoading = false;
-        state.view = { start: 0, count: null };
-        /**
-         * 趨勢信號快取一併清掉。
-         *
-         * computeTrend 的鍵已含 symbol 與序列指紋，理論上不清也不會取到錯的。
-         * 但那是「不會算錯」，不是「不會留錯」：
-         * 若新標的資料抓取失敗（走 catch 分支，state.data = null），
-         * 舊快取還躺在記憶體裡，下一次 drawChart 若因任何理由被呼叫，
-         * 畫出來的會是**上一檔的 EMA 線與轉折箭頭**疊在空圖上。
-         * 這種殘影比全空更難察覺，也更難解釋。這裡直接清空，讓狀態單一。
-         */
-        state.trend = null;
-        state.peaks = null;
-        setRangeActive('1y');
-        setRangeStatus('');
-        if (data.assumedMarket === 'HK') {
-          $('symbolInput').value = data.meta.symbol;
+        hideCacheHint();
+        /* 寫入快取。失敗不影響流程（put 自己會處理容量問題）。 */
+        if (cacheKey && window.SA && SA.swr) {
+          try {
+            SA.swr.put(cacheKey, data, { symbol: data.meta && data.meta.symbol });
+          } catch (e) { /* 忽略 */ }
         }
-        // 詳情頁的網址要跟著更新，否則重新整理會回到上一檔
-        if (document.body.classList.contains('detail-mode') && data.meta.symbol) {
-          var want = '#/detail/' + encodeURIComponent(data.meta.symbol);
-          if (location.hash !== want) history.replaceState(null, '', '#' + want.slice(1));
-        }
-        render(data);
         /*
-         * 分析成功後同步一次「研究」按鈕的顯示狀態。
+         * 狀態重置與渲染全部走 applyAnalyzeData，與快取路徑共用。
          *
-         * 要在這裡同步而不是只在 onDetail 裡同步，是因為還有兩條
-         * 路徑會走到「畫面上剛出現一份完整分析、但沒有經過 onDetail」
-         * 的狀態：
-         *   · 直接帶 ?symbol= 進來（不經過 router 的 onDetail）
-         *   · 在 #/predict 頁用輸入框查一檔，之後手動轉成詳情
-         * 少了這一行，這些路徑下按鈕不會出現，而從選股頁點進來的
-         * 同一檔卻看得到——變成時好時壞。
-         *
-         * 注意這裡呼叫的是 sync（對帳）而不是「打開」：
-         * 在 #/predict 頁查一檔時，按鈕必須保持隱藏，因為那不是
-         * 詳情模式。是否顯示由 currentDetailSymbol() 依當下的
-         * hash 與 detail-mode 判斷，這裡只負責在正確的時機重新問一次。
+         * 那段「換標的必須重置區間／趨勢快取」的細節註解已移到
+         * applyAnalyzeData 上方——它現在是兩個呼叫點的共同契約，
+         * 留在這裡只會讓人以為只有網路路徑需要遵守。
          */
-        syncDetailResearchBtn();
-        // 這一檔被推介過就補上「推薦依據」（含標記過的 K 線圖）
-        loadRecBasis(data.meta && data.meta.symbol);
+        applyAnalyzeData(data);
         setStatus('已更新', 'ok');
       })
       .catch(function (err) {
@@ -659,6 +794,7 @@
          */
         state.trend = null;
         state.peaks = null;
+        state.troughs = null;
         handleAnalyzeError(err, raw);
       });
   }
@@ -762,7 +898,15 @@
     };
     var badge = $('recBasisBadge');
     if (badge) {
-      var bits = [`推介日 ${rec.pickDate || '—'}`];
+      /*
+       * 這裡原本是 [`推介日 ${rec.pickDate || '—'}`] —— 一個模板字面量。
+       * 前言全篇是 ES5（無 let/const/箭頭/模板），只有這一行漏掉。
+       * 後果不是「這行壞掉」而是「整支 app.js 語法錯誤」：舊版 Safari
+       * 與任何沒有 template literal 的引擎會在 parse 階段就拋 SyntaxError，
+       * 於是所有前端功能一起消失，連錯誤訊息都只留在 console。
+       * 改成字串串接即可，輸出結果完全一樣。
+       */
+      var bits = ['推介日 ' + (rec.pickDate || '—')];
       bits.push(statusMap[rec.status] || rec.status || '—');
       badge.textContent = bits.join('　');
     }
@@ -1635,13 +1779,25 @@
     if (!d) return;
 
     /**
-     * 序列來源：預設 `d.series.daily`（250 根，既有行為）；
-     * 使用者切換時間區間後改用 `state.kline.candles`（更長）。
-     * 兩者欄位結構相同（t/o/h/l/c/v），因此下游完全不必分支。
+     * 序列來源，三個層次（優先序由高到低）：
+     *   ① 週線模式 → `d.series.weekly`（120 根，analyze 已附帶）
+     *   ② 使用者切了時間區間 → `state.kline.candles`（更長的日線）
+     *   ③ 預設 → `d.series.daily`（250 根，既有行為）
+     *
+     * 三者欄位結構相同（t/o/h/l/c/v），因此下游完全不必分支。
+     *
+     * 為什麼週線優先於 kline：kline 是「日線的另一個長度」，
+     * 而週線是不同的週期。使用者切到週線時期待看到週 K，
+     * 若此時還因為 klineRange=5y 而畫出日 K，那就是看錯了圖。
      */
-    var full = (state.kline && state.kline.candles && state.kline.candles.length)
-      ? state.kline.candles
-      : d.series.daily;
+    var full;
+    if (state.tf === 'week') {
+      full = d.series && d.series.weekly;
+    } else if (state.kline && state.kline.candles && state.kline.candles.length) {
+      full = state.kline.candles;
+    } else {
+      full = d.series.daily;
+    }
     if (!full || full.length < 2) return;
 
     /**
@@ -1965,6 +2121,38 @@
     }
 
     /**
+     * ==================== 見底信號（▲） ====================
+     *
+     * 與見頂同一層、同一個繪製位置，但**畫在見頂之後**。
+     *
+     * ── 為什麼順序是「先見頂後見底」 ────────────────────────
+     * canvas 後畫的在上層。兩者極少重疊（見頂在價格上方、
+     * 見底在下方），但真的重疊時（窄幅震盪的區間），
+     * 讓見底蓋住見頂是錯的——風險提示被機會提示遮住，
+     * 正好違反 R1「風險優先於機會」的視覺表達。
+     *
+     * 所以見頂先畫、見底後畫，看似違反 R1？不是。
+     * 這裡畫的是**箭頭**，不是判讀。見底箭頭的 Y 在低點下方、
+     * 見頂箭頭的 Y 在高點上方，兩者在正常價差下不會碰。
+     * 唯一會碰的情況是「同一根 K 線既是頂又是底」——那在
+     * 幾何上不可能（同一根的 high 與 low 相差至少一個 tick，
+     * 而兩個標記各自偏移 2%）。所以這個順序只是防禦性寫法。
+     *
+     * 與趨勢、見頂圖層互不依賴：關掉其他層仍可單獨看底。
+     */
+    var trough = state.overlays.trough
+      ? computeTroughs(full, d.meta && d.meta.symbol)
+      : null;
+    if (trough && trough.ok && trough.troughs && trough.troughs.length) {
+      drawTroughMarkers(ctx, trough.troughs, {
+        xOf: xOf, yOf: yOf,
+        padL: padL, padT: padT, plotW: plotW, plotH: plotH,
+        viewStart: viewStart, viewCount: viewCount,
+        lo: lo, hi: hi,
+      });
+    }
+
+    /**
      * ==================== 技術位水平線（L1–L3） ====================
      *
      * 依規格書 B1／B2 實作：
@@ -2066,6 +2254,33 @@
     // --- B7：超出視口的決策線，以邊緣箭頭呈現 ---
     drawEdgeMarkers(ctx, edgeMarks, yOf, padL, plotW, padT, plotH, hi, lo);
 
+    /*
+     * --- AI 委員會裁決價位線 ---
+     *
+     * ── 為什麼畫在這裡（L0 之前），而不是併進 drawnLines ──
+     *
+     * drawnLines 受 B2 配額限制（總數上限 5，L1 三條保留）。
+     * 若把觸發價與停損價塞進去，當支撐壓力已經佔滿時，它們會被
+     * **靜默降級成 hover-only**——使用者按了「畫入圖表」，線卻
+     * 沒出現，而畫面上沒有任何解釋。
+     *
+     * 這條線是使用者主動要求畫的，優先級高於自動偵測的支撐壓力，
+     * 所以獨立繪製、不佔配額。
+     *
+     * ── 為什麼代碼要比對 ────────────────────────────────
+     *
+     * committee.js 的 chartLines() 已經比對過一次，但這裡再比對
+     * 一次不嫌多：它是一個「寧可多檢查」的地方。從 NVDA 換到 AAPL
+     * 時若留下 NVDA 的價位線，使用者會拿錯的價位去掛單。
+     */
+    if (window.SA && SA.cm && typeof SA.cm.chartLines === 'function') {
+      var cmLines = null;
+      try { cmLines = SA.cm.chartLines(); } catch (e) { cmLines = null; }
+      if (cmLines && String(cmLines.symbol || '').toUpperCase() === String(d.meta.symbol || '').toUpperCase()) {
+        drawCommitteeLevels(ctx, cmLines, yOf, padL, plotW, padT, plotH, hi, lo);
+      }
+    }
+
     // --- L0 現價線（最高優先級，最後繪製；不佔配額） ---
     if (isFinite(d.meta.price) && d.meta.price >= lo && d.meta.price <= hi) {
       var yP = Math.round(yOf(d.meta.price)) + 0.5;
@@ -2151,6 +2366,7 @@
      */
     renderTrendStats();
     renderPeakStats();
+    renderTroughStats();
     renderResearchDigest();
   }
 
@@ -2425,6 +2641,88 @@
    * B3：標籤垂直錯位。
    * 同側任兩標籤 y 距離 < 12px 即視為碰撞，後者下移；超過 4 層併入。
    */
+  /**
+   * 畫 AI 委員會裁決的兩條價位線（確認觸發 / 證偽停損）。
+   *
+   * ── 視覺契約（與自動偵測的支撐壓力必須明顯不同）─────────
+   *
+   *   觸發價：藍色實線 + 粗（2px）+ 標籤在**左側**
+   *   停損價：紅色實線 + 粗（2px）+ 標籤在**左側**
+   *
+   * 為什麼不用虛線：虛線是「參考價位」的語言（支撐壓力、POC 都用虛線）。
+   * 這兩條是使用者主動要求畫的**行動價位**，用實線區分開才有意義。
+   *
+   * ── 為什麼標籤放左側 ──────────────────────────────────
+   *
+   * 右側是價格刻度區，L0 現價 pill 也佔在那裡。三個標籤擠在同一
+   * 個 x 座標上，只要價格接近就會完全疊死。左側只有支撐壓力線的
+   * 標籤（那些在 hover 或配額內才出現），衝突機會小得多。
+   *
+   * @returns {Array} 實際畫出的線（供 __geom 驗證）
+   */
+  function drawCommitteeLevels(ctx, lines, yOf, padL, plotW, padT, plotH, hi, lo) {
+    var drawn = [];
+
+    var specs = [
+      /* 觸發價用 l1（決策藍）：它與「進場上緣」同語意——價格到這裡才算成立。
+         停損價用 down（跌綠）而不是某個「停損專用色」：全站的跌都用這個綠，
+         再創一個新色只會讓圖上的顏色語義變模糊。 */
+      { v: lines.trigger, key: 'cm-trigger', label: '確認', color: COLORS.l1, dash: [] },
+      { v: lines.invalidation, key: 'cm-inval', label: '證偽', color: COLORS.down, dash: [] },
+    ];
+
+    for (var i = 0; i < specs.length; i++) {
+      var sp = specs[i];
+      var v = Number(sp.v);
+      if (!isFinite(v) || v <= 0) continue;
+      /* 超出視窗就不畫。硬畫在框外只會被裁掉，而且會讓標籤
+         出現在看起來無意義的位置。 */
+      if (v > hi || v < lo) {
+        drawn.push({ key: sp.key, v: v, offscreen: true });
+        continue;
+      }
+
+      var y = Math.round(yOf(v)) + 0.5;
+
+      ctx.save();
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash(sp.dash);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.restore();
+
+      /* 標籤：文字 + 底色 pill，放在左側內縮 4px */
+      var txt = sp.label + ' ' + fmtPrice(v);
+      ctx.save();
+      ctx.font = '600 10px ui-monospace, monospace';
+      var tw = ctx.measureText(txt).width;
+      var boxW = tw + 10;
+      var boxH = 15;
+      var bx = padL + 4;
+      var by = y - boxH - 2;
+      /* 太貼上緣就改畫在線下方 */
+      if (by < padT) by = y + 3;
+
+      ctx.fillStyle = sp.color;
+      roundRect(ctx, bx, by, boxW, boxH, 3);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, bx + 5, by + boxH / 2 + 0.5);
+      ctx.restore();
+
+      drawn.push({ key: sp.key, v: v, y: y, label: sp.label });
+    }
+
+    /* 供回歸測試讀取：確認線真的畫了、畫在正確價格座標 */
+    if (state.chartGeom) state.chartGeom.committee = drawn;
+    return drawn;
+  }
+
   function drawLineLabels(ctx, lines, yOf, padL, plotW, padT, plotH) {
     if (!lines.length) return;
     var MIN_GAP = 12;
@@ -3043,13 +3341,6 @@
     });
   }
 
-  /** 型態的顯示名（優先用核心的定義，核心沒載入才退回代碼） */
-  function stageLabelOf(code) {
-    var core = typeof window !== 'undefined' ? window.PeakCore : null;
-    if (core && core.PEAK_STAGES && core.PEAK_STAGES[code]) return core.PEAK_STAGES[code].label;
-    return code;
-  }
-
   /**
    * 把「檢查時已回落多少」翻成一句人話。
    *
@@ -3195,6 +3486,173 @@
     if (d.medianDrawdown != null) return d.medianDrawdown;
     if (d.meanDrawdown != null) return d.meanDrawdown;
     return null;
+  }
+
+  /**
+   * 見底信號的統計卡。與 renderPeakStats 對稱，但**刻意不同步照抄**。
+   *
+   * ── 為什麼這張卡不給精確率 ────────────────────────────────
+   * 見頂卡的核心數字是「精確率 41.9%」，來自 496 檔、23,748 筆信號的
+   * 母體回測。見底目前**沒有對應的回測報告**（scripts/trough-backtest
+   * 是本輪才建的，reports/trough-backtest/latest.json 還不存在）。
+   *
+   * 在這種情況下把 TroughCore 宣告的先驗值（0.40~0.60）印成「精確率」，
+   * 就是在編造統計——使用者會拿它跟見頂的 41.9% 比較，甚至做決策。
+   * 所以這裡只講：① 型態構成 ② 可靠度來源是宣告值而非實測
+   * ③ 該怎麼用。
+   *
+   * 等回測報告產生後，這個函式應該改成讀 /api/trough-backtest，
+   * 結構與 renderPeakStats 一致。在那之前，讓它誠實地說「不知道」。
+   */
+  function renderTroughStats() {
+    var box = $('troughStats');
+    if (!box) return;
+
+    if (!state.overlays.trough) { box.hidden = true; return; }
+
+    var res = state.troughs;
+    if (!res || !res.ok) {
+      box.hidden = false;
+      box.className = 'trend-stats trough-stats is-empty';
+      box.innerHTML = '<div class="ts-head">見底信號</div>'
+        + '<p class="ts-note">見底核心尚未就緒'
+        + (res && res.note ? '（' + esc(res.note) + '）' : '')
+        + '。請重新整理以取得最新版前端。</p>';
+      return;
+    }
+
+    var list = res.troughs || [];
+    if (!list.length) {
+      box.hidden = false;
+      box.className = 'trend-stats trough-stats is-empty';
+      box.innerHTML = '<div class="ts-head">見底信號</div>'
+        + '<p class="ts-note">這條序列上目前沒有任何見底型態成立。'
+        + '這不代表不會見底，只代表四種規則都沒有觸發。</p>';
+      return;
+    }
+
+    /* ---- 型態分佈（真正的證據是「哪些型態成立過」） ---- */
+    var counts = { STRUCT: 0, RECLAIM: 0, OVERSOLD: 0, FAILED_BD: 0 };
+    for (var i = 0; i < list.length; i++) {
+      if (counts[list[i].stage] != null) counts[list[i].stage]++;
+    }
+
+    var ORDER = ['STRUCT', 'RECLAIM', 'OVERSOLD', 'FAILED_BD'];
+    var PRIOR = (typeof window !== 'undefined' && window.TroughCore)
+      ? window.TroughCore.TROUGH_STAGE_PRIOR : {};
+
+    var bits = [];
+    for (var j = 0; j < ORDER.length; j++) {
+      var st = ORDER[j];
+      if (!counts[st]) continue;
+      bits.push(
+        '<span class="ts-m">'
+        + '<b style="color:' + troughColor(st) + '">' + esc(troughStageLabel(st)) + '</b>'
+        + '<i>' + counts[st] + ' 次</i>'
+        + '</span>'
+      );
+    }
+
+    var last = list[list.length - 1];
+    var rows = [];
+
+    rows.push(
+      '<div class="ts-row">'
+      + '<div class="ts-label"><b style="color:' + troughColor('STRUCT') + '">▲</b>階段性低點</div>'
+      + '<div class="ts-metrics">'
+      + '<span class="ts-m"><b>' + list.length + '</b><i>本段序列</i></span>'
+      + '<span class="ts-m"><b>' + esc(last.date) + '</b><i>最近一次確認</i></span>'
+      + '<span class="ts-m"><b>' + (last.reboundFromTrough != null
+        ? (last.reboundFromTrough * 100).toFixed(1) + '%' : '—') + '</b><i>該次已反彈</i></span>'
+      + '</div>'
+      + '<div class="ts-verdict weak">未回測</div>'
+      + '</div>'
+    );
+
+    if (bits.length) {
+      rows.push(
+        '<div class="ts-row"><div class="ts-label">分型態</div>'
+        + '<div class="ts-metrics">' + bits.join('') + '</div></div>'
+      );
+    }
+
+    /*
+     * 先驗值只以「排序依據」的形式出現，且明講它不是機率。
+     * 若直接印「結構修復 60%」，讀者會理解成「六成會成功」——
+     * 那是這個數字唯一不能代表的事。
+     */
+    var priorBits = [];
+    for (var k = 0; k < ORDER.length; k++) {
+      var s2 = ORDER[k];
+      if (!counts[s2] || PRIOR[s2] == null) continue;
+      priorBits.push(esc(troughStageLabel(s2)) + ' ' + PRIOR[s2].toFixed(2));
+    }
+    if (priorBits.length) {
+      rows.push('<p class="ts-note">型態可靠度（<b>宣告的先驗值，非實測</b>）：'
+        + priorBits.join('、') + '。'
+        + '這些數字只用来決定「同一天多個型態成立時，標題敘述取哪一個」，'
+        + '<b>不可以</b>讀成「有六成機率見底」。</p>');
+    }
+
+    rows.push(
+      '<p class="ts-warn">這些箭頭<b>還沒有母體回測支持</b>。'
+      + '見頂的四種型態有 496 檔、23,748 筆信號的實測精確率；'
+      + '見底目前只有規則定義與先驗值，'
+      + '尚未驗證「箭頭出現後實際上漲的比率」。'
+      + '在回測報告產生之前，請把它當成<b>需要自己核對的觀察點</b>，'
+      + '而不是進場依據。</p>'
+    );
+
+    rows.push(
+      '<p class="ts-warn">也不要用它<b>對抗見頂訊號</b>。'
+      + '兩者同時出現時，系統一律以見頂為準'
+      + '（漏掉風險的代價不可逆，錯過進場可以再等），'
+      + '而見底會留在觀察清單裡，等它被證實或否證。</p>'
+    );
+
+    box.hidden = false;
+    box.className = 'trend-stats trough-stats';
+    box.innerHTML = '<div class="ts-head">見底信號'
+      + '<span class="ts-scale">四種型態：超賣恐慌／失敗破底／趨勢收復／結構修復</span>'
+      + '</div>' + rows.join('');
+  }
+
+  /**
+   * 型態代碼 → 中文標籤。
+   *
+   * ── 這個函式為什麼一定要收 side 參數 ──────────────────────
+   * `STRUCT` 在見頂與見底**都存在，但意思相反**：
+   *   見頂 STRUCT = 結構破壞（跌破前低）
+   *   見底 STRUCT = 結構修復（站上前高）
+   *
+   * 一開始我寫成「先查 PEAK_STAGES，查不到再查 TROUGH_STAGES」，
+   * 結果見底統計卡把「結構修復 5 次」印成「結構破壞 5 次」——
+   * 意思剛好相反的兩個詞，而且畫面上看不出是錯的。
+   * 這種錯誤只能靠明確區分方向來避免，不能靠查表順序。
+   *
+   * side: 'peak' | 'trough'（不給時兩邊都查，僅用於真的無方向語境的場合）
+   */
+  function stageLabelOf(code, side) {
+    var P = (typeof window !== 'undefined' && window.PeakCore) ? window.PeakCore.PEAK_STAGES : null;
+    var T = (typeof window !== 'undefined' && window.TroughCore) ? window.TroughCore.TROUGH_STAGES : null;
+    if (side === 'trough') {
+      if (T && T[code] && T[code].label) return T[code].label;
+      if (P && P[code] && P[code].label) return P[code].label;
+      return code;
+    }
+    if (side === 'peak') {
+      if (P && P[code] && P[code].label) return P[code].label;
+      if (T && T[code] && T[code].label) return T[code].label;
+      return code;
+    }
+    if (P && P[code] && P[code].label) return P[code].label;
+    if (T && T[code] && T[code].label) return T[code].label;
+    return code;
+  }
+
+  /** 見底專用的型態標籤（`STRUCT` 必須是「結構修復」而不是「結構破壞」） */
+  function troughStageLabel(code) {
+    return stageLabelOf(code, 'trough');
   }
 
   /* ---- 指標（前端副本，供圖表用） ---- */
@@ -3368,6 +3826,70 @@
       d.swingLookback, d.closePosMax, d.upperWickMin, d.cooldownBars,
       d.priorGainLookback, d.priorGainPct, d.trendPeakLookback,
     ].join('|');
+  }
+
+  /**
+   * 見底信號的快取鍵（與 peakCacheKey 同構，參數集合不同）。
+   *
+   * 單獨一個函式而不是給 peakCacheKey 加 side 參數，理由與
+   * 「不做合併的 computePeaksAndTroughs」相同：兩邊的參數名
+   * 有一半不一樣（biasPct vs biasPctDrop、closePosMax vs closePosMin、
+   * trendPeakLookback vs trendTroughLookback）。合併會變成
+   * 一個到處 if 的函式，而下一次改參數時很容易只改到一邊。
+   */
+  function troughCacheKey(full, symbol) {
+    var a = full[0] || {}, b = full[full.length - 1] || {};
+    var d = (typeof window !== 'undefined' && window.TroughCore)
+      ? window.TroughCore.TROUGH_DEFAULTS : {};
+    return [
+      'trough', symbol || '', full.length, a.t, b.t,
+      d.trendMa, d.slopeLookback, d.lowLookback, d.rsiOversold, d.biasPctDrop,
+      d.swingLookback, d.closePosMin, d.lowerWickMin, d.cooldownBars,
+      d.priorDropLookback, d.priorDropPct, d.trendTroughLookback,
+    ].join('|');
+  }
+
+  /**
+   * 計算階段低點（在完整序列上算）。與 computePeaks 精確對稱。
+   *
+   * 回傳 { ok, key, troughs, note }，每筆：
+   *   { idx, t, date, stage, stageLabel, markerPrice,
+   *     troughIdx, troughDate, troughPrice, reboundFromTrough, reason }
+   *
+   * ── 為什麼 idx 與 troughIdx 是兩個欄位（與見頂同一個理由）──
+   * 觸發日與真正的最低點不是同一天：
+   *   失敗破底／超賣恐慌 → 差 0~1 天（當天就看得出來）
+   *   趨勢收復           → 差 5~25 天（等站上均線才確認）
+   *   結構修復           → 差 5~20 天（等站上前高才確認）
+   *
+   * 箭頭畫在 troughIdx（真正的低點），文字寫觸發日 —— 雙軸資訊。
+   * 若畫在觸發日，使用者會以為那天是最低點（其實已經反彈了）；
+   * 若只寫 troughIdx，使用者不知道這個訊號是「事後」才確認的。
+   */
+  function computeTroughs(full, symbol) {
+    var key = troughCacheKey(full, symbol);
+    if (state.troughs && state.troughs.key === key) return state.troughs;
+
+    var core = typeof window !== 'undefined' ? window.TroughCore : null;
+    if (!core || typeof core.computeTroughs !== 'function') {
+      var missing = {
+        ok: false, key: key, troughs: [],
+        note: '見底核心未載入（請重新整理以取得最新版前端）',
+      };
+      state.troughs = missing;
+      return missing;
+    }
+
+    var r = core.computeTroughs(full, null);
+    var res = {
+      ok: r.ok,
+      key: key,
+      troughs: r.troughs || [],
+      note: r.note || '',
+      cfg: r.cfg,
+    };
+    state.troughs = res;
+    return res;
   }
 
   /**
@@ -3548,6 +4070,128 @@
     ctx.restore();
 
     if (state.chartGeom) state.chartGeom.peaks = drawn;
+  }
+
+  /**
+   * 畫見底信號標記（▲ + 型態名稱）。與 drawPeakMarkers 精確對稱。
+   *
+   * 幾何上的三處鏡像（每一處都是「反過來」，不是複製貼上）：
+   *
+   *   ① 三角形朝上，尖端指著最低點：tipY = y，baseY = y + 9
+   *      （見頂是 tipY = y，baseY = y - 9 —— 尖端也指著峰值，
+   *        但身體在另一側）
+   *   ② 文字膠囊在黑K下方：ty = baseY + 9
+   *      （見頂在 baseY - 9，也就是箭頭上方）
+   *   ③ 第二行「第 N 根後確認」再往下一層：ty + 22 / ty + 16
+   *
+   * 為什麼②③要往下：低點的標記若往上長，會蓋住 K 線本體；
+   * 而低點通常是「下影線很長」的那根，往上蓋等於把最重要的
+   * 視覺特徵遮掉。高點同理但方向相反。
+   *
+   * 定位與邊界規則與見頂完全一致：位置用 troughIdx，
+   * 若真底在左邊界外就跳過（不釘在邊緣），Y 超出範圍就不畫。
+   */
+  function drawTroughMarkers(ctx, troughs, opts) {
+    if (!troughs || !troughs.length) return;
+
+    var xOf = opts.xOf, yOf = opts.yOf;
+    var padL = opts.padL, plotW = opts.plotW, padT = opts.padT, plotH = opts.plotH;
+    var viewStart = opts.viewStart, viewCount = opts.viewCount;
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    var lastLabelRight = -Infinity;
+    var drawn = [];
+
+    for (var i = 0; i < troughs.length; i++) {
+      var p = troughs[i];
+      /* 用 troughIdx（真底日）換算可見位置，理由同見頂的 peakIdx */
+      var vi = p.troughIdx - viewStart;
+      if (vi < 0 || vi >= viewCount) continue;
+
+      var x = xOf(vi);
+      var y = yOf(p.markerPrice);
+      if (y < padT - 2 || y > padT + plotH + 2) continue;
+
+      var col = troughColor(p.stage);
+
+      /* --- 三角形（尖端朝上，指向低點） --- */
+      var tipY = y;
+      var baseY = y + 9;
+      ctx.beginPath();
+      ctx.moveTo(x, tipY);
+      ctx.lineTo(x - 5, baseY);
+      ctx.lineTo(x + 5, baseY);
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      /* --- 文字膠囊（在箭頭下方） --- */
+      var text = p.stageLabel;
+      ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      var tw = ctx.measureText(text).width;
+      var pillW = tw + 10;
+      var pillLeft = x - pillW / 2;
+      var pillRight = x + pillW / 2;
+
+      var fitsLeft = pillLeft > padL && pillRight < padL + plotW;
+      var noOverlap = pillLeft >= lastLabelRight + PEAK_CFG.labelMinGap;
+      var labeled = fitsLeft && noOverlap;
+
+      if (labeled) {
+        var ty = baseY + 9;
+
+        ctx.fillStyle = 'rgba(255,255,255,.94)';
+        roundRect(ctx, pillLeft, ty - 7.5, pillW, 15, 4);
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.fillText(text, x, ty);
+
+        /**
+         * 第二行：確認日（往下）。
+         *
+         * 只在「確認日與真底日不同」時才印，理由同見頂：
+         * 失敗破底與超賣恐慌是當天成立（idx == troughIdx），
+         * 再印一個一樣的日期只是噪音。
+         */
+        if (p.stage !== 'OVERSOLD' && p.stage !== 'FAILED_BD' && p.idx !== p.troughIdx) {
+          var sub = '第' + (p.idx - p.troughIdx + 1) + '根後確認';
+          ctx.font = '500 9px ui-sans-serif, system-ui, -apple-system, sans-serif';
+          var sw = ctx.measureText(sub).width;
+          ctx.fillStyle = 'rgba(255,255,255,.88)';
+          roundRect(ctx, x - sw / 2 - 3, ty + 10, sw + 6, 12, 3);
+          ctx.fill();
+          ctx.fillStyle = '#6b7280';
+          ctx.fillText(sub, x, ty + 16);
+        }
+
+        lastLabelRight = pillRight;
+      }
+
+      drawn.push({
+        stage: p.stage,
+        troughIdx: p.troughIdx,
+        idx: p.idx,
+        troughDate: p.troughDate,
+        date: p.date,
+        x: Math.round(x), y: Math.round(y),
+        labeled: !!labeled,
+      });
+    }
+
+    ctx.restore();
+
+    if (state.chartGeom) state.chartGeom.troughs = drawn;
   }
 
   /**
@@ -3765,6 +4409,58 @@
     return lines;
   }
 
+  /**
+   * hover 時找出「這根 K 線是不是某個見底信號的底」。與 hoverPeakLines 對稱。
+   *
+   * 比對 troughIdx 對應的日期（箭頭畫在真底上），也反查觸發日
+   * （使用者 hover 到確認日時要能查到「這裡確認了 8 天前的底」）。
+   *
+   * ── 一個刻意的不對稱：這裡多印一行「未回測」 ─────────────
+   * 見頂的數字（回落幅度）有回測支撐，直接給沒問題。
+   * 見底的「已反彈 N%」只是一個事實描述（從低點算到確認日），
+   * 但使用者很容易把它讀成「這訊號有效」的證據。
+   * 所以在 tooltip 這種最容易被快速掃過的地方，明確標一次來源，
+   * 成本是一行灰字，收益是不讓人把觀察當結論。
+   */
+  function hoverTroughLines(bar) {
+    if (!bar || !state.overlays.trough) return '';
+    var tr = state.troughs;
+    if (!tr || !tr.ok || !tr.troughs || !tr.troughs.length) return '';
+    var key = isoDate(bar.t);
+    var hit = null, atTrough = false;
+    for (var i = 0; i < tr.troughs.length; i++) {
+      if (tr.troughs[i].troughDate === key) { hit = tr.troughs[i]; atTrough = true; break; }
+      if (tr.troughs[i].date === key) { hit = tr.troughs[i]; atTrough = false; break; }
+    }
+    if (!hit) return '';
+
+    var col = troughColor(hit.stage);
+    var lines = '<br><span style="color:' + col + ';font-weight:600">▲ '
+      + hit.stageLabel + '</span>';
+
+    if (atTrough) {
+      lines += '<br><span style="opacity:.75">谷值：</span>' + fmtPrice(hit.troughPrice);
+      if (hit.idx !== hit.troughIdx) {
+        lines += '<br><span style="opacity:.75">於 </span>' + hit.date
+          + '<span style="opacity:.75"> 確認（' + (hit.idx - hit.troughIdx + 1) + ' 根後）</span>';
+      }
+    } else {
+      lines += '<br><span style="opacity:.75">此處確認了 </span>' + hit.troughDate
+        + '<span style="opacity:.75"> 的低點 ' + fmtPrice(hit.troughPrice) + '</span>';
+    }
+
+    /* 從谷值到確認日的反彈幅度（正數）。對稱見頂的 drawdownFromPeak。 */
+    var rb = hit.reboundFromTrough;
+    if (rb != null && isFinite(rb) && rb > 0.001) {
+      lines += '<br><span style="opacity:.75">確認時已反彈 </span>'
+        + (rb * 100).toFixed(1) + '%';
+    }
+
+    lines += '<br><span style="opacity:.7;font-size:11px">' + hit.reason + '</span>';
+    lines += '<br><span style="opacity:.55;font-size:10px">未經回測，僅為規則觸發</span>';
+    return lines;
+  }
+
   /* ---- 滑鼠互動 ---- */
   /**
    * A1：三種模式對應框架的三層濾網。
@@ -3828,6 +4524,81 @@
     });
   }
 
+  /**
+   * 切換 K 線週期（日線／週線）。
+   *
+   * ── 為什麼不需要額外請求 ────────────────────────────────
+   *
+   * analyze 的回應本來就同時帶 `series.daily`（250 根）與
+   * `series.weekly`（120 根）。先前沒有任何入口用到週線，
+   * 等於每檔股票白傳約 30% 的資料。切週線只是換一個陣列來源。
+   *
+   * ── 為什麼要清掉視窗與趨勢快取 ──────────────────────────
+   *
+   * 視窗是「索引區間」：日線的 start=200 在週線裡是完全不同的日期。
+   * 不清的話切過去會看到一段隨機的歷史——而且畫面上沒有任何提示
+   * 告訴使用者他不是在看最近 120 週。
+   *
+   * 趨勢／見頂／見底快取同理：那些是「以日線為輸入」算出來的訊號，
+   * 疊到週線上會出現價位對不上的標記。
+   *
+   * @param {'day'|'week'} tf
+   * @param {{silent?:boolean}} [opts] silent=true 時不重繪（由呼叫端負責）
+   */
+  function setTimeframe(tf, opts) {
+    var want = tf === 'week' ? 'week' : 'day';
+    var changed = state.tf !== want;
+    state.tf = want;
+
+    Array.prototype.forEach.call(document.querySelectorAll('.tf-btn'), function (b) {
+      b.classList.toggle('active', b.dataset.tf === want);
+    });
+
+    if (opts && opts.silent) return;
+
+    if (changed) {
+      /* 週期換了，索引與訊號全部失效 */
+      state.view = { start: 0, count: null };
+      state.hoverIndex = null;
+      state.trend = null;
+      state.peaks = null;
+      state.troughs = null;
+    }
+
+    var d = state.data;
+    if (want === 'week') {
+      var w = d && d.series && d.series.weekly;
+      if (!w || w.length < 2) {
+        setRangeStatus('此標的沒有可用的週線資料，已顯示日線', 'warn');
+        state.tf = 'day';
+        Array.prototype.forEach.call(document.querySelectorAll('.tf-btn'), function (b) {
+          b.classList.toggle('active', b.dataset.tf === 'day');
+        });
+        drawChart();
+        updateZoomUi();
+        return;
+      }
+      setRangeStatus(w.length + ' 根週線 · 每根代表一週', 'ok');
+    } else {
+      /*
+       * 回到日線：狀態要反映「現在畫的是哪一段日線」。
+       *
+       * 若使用者之前點過 5y，state.kline 還在，切回日線畫的就是
+       * 那份 1255 根。這裡不能一律清成空白——那會讓畫面看起來像
+       * 「資料不見了」。重建同一段文字，語意才一致。
+       */
+      if (state.kline && state.klineRange && state.klineRange !== '1y' && state.kline.candles) {
+        var kr = state.kline;
+        setRangeStatus(kr.bars + ' 根日線 · ' + (kr.source === 'yahoo' ? 'Yahoo' : kr.source), 'ok');
+      } else {
+        setRangeStatus('');
+      }
+    }
+
+    drawChart();
+    updateZoomUi();
+  }
+
   function setRangeStatus(text, kind) {
     var el = $('rangeStatus');
     if (!el) return;
@@ -3886,7 +4657,22 @@
         state.kline = res;
         state.klineRange = key;
         state.view = { start: 0, count: null };
-        setRangeStatus(res.bars + ' 根日線 · ' + (res.source === 'yahoo' ? 'Yahoo' : res.source), 'ok');
+        /*
+         * ⚠ 狀態文字必須描述「畫面上真正畫的東西」。
+         *
+         * 在週線模式下點 5y，圖上仍然是 120 根週線（週線優先於 kline，
+         * 見 drawChart 的序列優先序）。若這裡照舊寫「1255 根日線」，
+         * 那句話描述的是我們剛下載的資料，不是使用者看到的圖——
+         * 而使用者會用它來判斷自己看的是哪個週期。
+         *
+         * 兩個數字都講出來，就不會有歧義：週線是主體，日線是「已備妥」。
+         */
+        var base = res.bars + ' 根日線 · ' + (res.source === 'yahoo' ? 'Yahoo' : res.source);
+        setRangeStatus(state.tf === 'week'
+          ? base + '（已備妥，切回日線即可查看；目前顯示 ' 
+            + ((state.data && state.data.series && state.data.series.weekly)
+              ? state.data.series.weekly.length : 0) + ' 根週線）'
+          : base, 'ok');
         drawChart();
         updateZoomUi();
       })
@@ -4056,6 +4842,7 @@
        */
       extra += hoverTrendLines(b);
       extra += hoverPeakLines(b);
+      extra += hoverTroughLines(b);
 
       if (isNarrow() && infoBar && infoBody) {
         // A7：行動端資訊置於圖表下方固定列，不遮擋手指
@@ -4525,6 +5312,31 @@
       try { renderResearchDigest(); } catch (e) { /* 摘要壞了不影響研究面板 */ }
     };
 
+    /*
+     * 對外暴露 state 與重繪入口，供 committee.js 使用。
+     *
+     * ── 為什麼要暴露 state（而不是給一個 getter）──────────
+     *
+     * committee.js 需要讀 snapshot / levels / peaks / troughs。
+     * 若為每一項寫一個 getter，會有五個幾乎一樣的函式，而且
+     * 每次新增欄位就要再加一個。state 本身是穩定的（它就是
+     * 這支檔案的核心狀態），直接給比較誠實。
+     *
+     * 這裡不擔心外部改壞它：committee.js 只讀不寫
+     * （它自己的狀態放在 SA.cm.state）。
+     *
+     * ── redrawChart 為什麼不直接給 drawChart ─────────────
+     *
+     * drawChart 假設 state.data 已存在，且不處理「只在需要時重繪」
+     * 的判斷。包一層可以做防護：沒有資料時不重繪，避免 committee
+     * 在頁面還沒載入完時呼叫而炸掉。
+     */
+    SA.state = state;
+    SA.redrawChart = function () {
+      if (!state.data) return;
+      try { drawChart(); } catch (e) { /* 重繪失敗不該讓呼叫端崩潰 */ }
+    };
+
     Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (b) {
       b.addEventListener('click', function () {
         input.value = b.dataset.symbol;
@@ -4560,6 +5372,17 @@
       b.addEventListener('click', function () {
         if (state.klineLoading) return;
         applyRange(b.dataset.range);
+      });
+    });
+
+    /* ---------------- K 線週期切換（日線／週線） ----------------
+     * 週線不需要請求，所以不必像 range 那樣擋 klineLoading。
+     * 但如果日線的長區間正在載入，切到週線再切回來時，
+     * applyRange 的快取會自己接上（state.kline 仍在）。
+     */
+    Array.prototype.forEach.call(document.querySelectorAll('.tf-btn'), function (b) {
+      b.addEventListener('click', function () {
+        setTimeframe(b.dataset.tf);
       });
     });
 
@@ -4859,8 +5682,40 @@
 
     if (sym) SA.startRouter();
 
-    api('/api/health').then(function () { setStatus('就緒', 'ok'); })
-      .catch(function () { setStatus('服務未連線', 'err'); });
+    /*
+     * ══════════════════════════════════════════════════════════
+     *  開頁喚醒（Render 冷啟動）
+     * ══════════════════════════════════════════════════════════
+     *
+     * 原本這裡只是一行 `api('/api/health')`：成功就綠燈、失敗就紅燈。
+     * 問題是它在冷啟動時要等 25 秒才會變紅，而那 25 秒裡
+     * 使用者看到的是「就緒」的綠燈——一個正在說謊的狀態燈。
+     *
+     * 現在交給 wake.js：
+     *   · 立刻發 health，順便叫醒實例
+     *   · 2 秒沒回應 → 琥珀燈 + 「正在喚醒（約 20–30 秒）」
+     *   · 醒來 → 綠燈
+     *   · 60 秒還沒醒 → 紅燈並說明可能是服務異常
+     *
+     * 這裡也順便把 swr 的統計印出來（僅在 console），
+     * 方便排查「快取有沒有在運作」——沒有這個，快取失效時
+     * 只能靠使用者回報「好像變慢了」。
+     */
+    if (window.SA && SA.wake) {
+      SA.wake.start();
+    } else {
+      /* wake.js 沒載入（理論上不該發生）時退回舊行為，
+         至少不要讓狀態燈永遠停在「就緒」。 */
+      api('/api/health').then(function () { setStatus('就緒', 'ok'); })
+        .catch(function () { setStatus('服務未連線', 'err'); });
+    }
+    if (window.SA && SA.swr && SA.swr.available) {
+      var st = SA.swr.stats();
+      if (st.count) {
+        console.info('[swr] 本地快取 ' + st.count + ' / ' + st.max + ' 筆，'
+          + Math.round(st.bytes / 1024) + ' KB');
+      }
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

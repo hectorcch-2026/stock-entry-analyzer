@@ -30,6 +30,13 @@
   <button type="button" id="offlineRetry" class="ob-retry">重試連線</button>
 </div>
 
+<!-- 冷啟動喚醒提示。
+     刻意與 offlineBar 分開：一個是「伺服器在睡覺」，一個是
+     「你的網路斷了」。合併成同一個橫幅會讓使用者去檢查錯的東西。 -->
+<div id="wakeBanner" class="wake-banner" role="status" aria-live="polite" hidden>
+  <span id="wakeText">🟡 伺服器正在從休眠中喚醒，請稍候…</span>
+</div>
+
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand">
@@ -179,6 +186,12 @@
 
   <!-- ============ 分析結果 ============ -->
   <div id="result" hidden>
+
+    <!-- 快取年齡提示。
+         有本地快取時先渲染舊資料並顯示這一行，同時背景同步最新行情。
+         放在結果區最上方是刻意的：使用者會盯著結果，不會一直看右上角的狀態燈，
+         而「這個價格可能是幾分鐘前的」是必須被看見的資訊。 -->
+    <div id="cacheHint" class="cache-hint" role="status" aria-live="polite" hidden></div>
 
     <!-- ============ 子分頁導覽 ============
          為什麼要分子分頁：本頁原有 13 個區塊，單欄到底要滾很久，
@@ -427,6 +440,17 @@
 
         <!-- 時間區間切換 + 縮放控制 -->
         <div class="chart-tools">
+          <!-- 週期切換（日線／週線）。
+               刻意與右邊的「時間區間」分成兩組，因為它們是不同的維度：
+                 週期 = 一根 K 線代表多久（日／週）
+                 區間 = 看多長的一段（3 個月／1 年）
+               合併成一組會讓人以為「週線」是某個時間長度。
+               週線資料 analyze 已經一起回傳（series.weekly），
+               所以切過去不必再打一次上游。 -->
+          <div class="range-group tf-group" role="group" aria-label="K 線週期">
+            <button class="tf-btn active" data-tf="day" title="每根 K 線代表一個交易日">日線</button>
+            <button class="tf-btn" data-tf="week" title="每根 K 線代表一週（分析中期趨勢用）">週線</button>
+          </div>
           <div class="range-group" role="group" aria-label="時間區間">
             <button class="range-btn" data-range="3m">3 個月</button>
             <button class="range-btn" data-range="6m">6 個月</button>
@@ -450,6 +474,7 @@
           <button class="tab active" data-overlay="ma">均線</button>
           <button class="tab active" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
           <button class="tab" data-overlay="peak" title="階段性高點（四種型態：過熱噴出／失敗突破／結構破壞／趨勢破線）">見頂</button>
+          <button class="tab" data-overlay="trough" title="階段性低點（四種型態：超賣恐慌／失敗破底／趨勢收復／結構修復）">見底</button>
           <button class="tab active" data-overlay="levels">支撐壓力</button>
           <button class="tab active" data-overlay="vp">籌碼分佈</button>
           <button class="tab active" data-overlay="fvg">FVG 缺口</button>
@@ -475,11 +500,67 @@
            趨勢信號算「勝率」（未來往哪走），見頂信號算「精確率」（是不是真的頂）。
            兩者混在一起會讓讀者把 45% 的精確率當成 45% 的勝率。 -->
       <div class="trend-stats peak-stats" id="peakStats" hidden></div>
+      <!-- 見底信號的統計。與見頂分開一格，且**刻意不放精確率**：
+           見底目前沒有母體回測報告（reports/trough-backtest/ 尚未產生），
+           只有 TroughCore 宣告的先驗值。放一個「精確率 60%」在那裡，
+           會被當成實測統計量引用——那是這一輪最不能犯的錯。
+           所以這一格只講型態構成與可靠度來源。 -->
+      <div class="trend-stats trough-stats" id="troughStats" hidden></div>
       <!-- 最近一次多智能體研究的結論摘要。
            只在使用者「這一檔」按過研究之後才出現，不自動觸發。
            放在統計區塊之後，是因為它是外掛資訊（LLM 產生的判斷），
            而上面兩塊是規則層的可驗證統計——後者更該先被看到。 -->
       <div class="trend-stats research-digest" id="researchDigest" hidden></div>
+    </section>
+
+    <!-- ⚖️ AI 多空委員會（見頂／見底）
+         ─────────────────────────────────────────────────────
+         為什麼放在「價格走勢與技術位」正下方：
+           委員會的結論是**對上面那張圖的解讀**。放在圖下面，
+           使用者的動線是「看圖 → 看 AI 怎麼讀這張圖」，然後
+           按「畫入圖表」把價位疊回去，視線不需要離開這個區塊。
+           放到「新聞」分頁則會斷開這個關係。
+
+         為什麼預設不自動執行：
+           一次診斷 = 3 次 LLM 呼叫（2 次帶圖）、15–30 秒。
+           若換一檔就跑一次，使用者光是比較五檔股票就燒掉
+           15 次呼叫。這與 researchDigest 那裡的取捨完全一致：
+           高成本操作一律手動觸發。 -->
+    <section class="card cm-card" id="committeeCard" aria-labelledby="cmTitle">
+      <header class="card-head cm-card-head">
+        <div class="cm-title-wrap">
+          <h2 id="cmTitle">⚖️ AI 多空委員會</h2>
+          <span class="cm-subtitle">見頂／逃頂預警　·　多模態對抗式診斷</span>
+        </div>
+        <div class="cm-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="cmRefresh"
+                  title="強制重新診斷（會再次呼叫三個 AI 角色，消耗額度）">
+            重跑
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="cmRun">
+            <span class="spinner" hidden aria-hidden="true"></span>
+            <span class="btn-label">啟動多模態委員會診斷</span>
+          </button>
+        </div>
+      </header>
+
+      <p class="cm-lead">
+        🐂 多頭結構獵人 與 🐻 空頭風險審計員 會同時讀取<b>上方這張 K 線圖</b>與已計算的量化數據，
+        各自提出最強的論點；再交由 ⚖️ 首席風控總監 逐條查證、區分
+        <b>左側警戒</b>與<b>右側確認</b>，並給出確認觸發價與證偽停損價。
+      </p>
+
+      <p class="cm-meta" id="cmMeta" hidden></p>
+
+      <div class="cm-body" id="cmBody">
+        <div class="cm-idle">
+          <span class="cm-idle-icon" aria-hidden="true">⚖️</span>
+          <p>尚未啟動診斷。按上方按鈕開始（約 15–30 秒）。</p>
+          <p class="cm-idle-note">
+            同一天同一檔只會實際運算一次，之後直接讀取當日快取，不會重複消耗額度。
+          </p>
+        </div>
+      </div>
     </section>
 
     <!-- 技術位表格 -->
@@ -960,6 +1041,35 @@
             <span class="regime-detail" id="screenRegimeDetail"></span>
           </div>
           <p class="sf-coverage" id="screenRegimeHint"></p>
+        </div>
+
+        <!-- ============ 市場環境溫度計 ============
+             為什麼獨立於「市場環境」而不是塞進同一張卡：
+
+             上面那個 regime 只看價格與均線（技術面）。溫度計多看
+             信用利差與波動率——那兩個更早轉向，也更容易在均線
+             還沒反應時就惡化。兩者是**不同的證據**，合併成一張卡
+             會讓使用者以為它們是同一件事的兩個部分。
+
+             這裡刻意不顯示任何 0–100 的綜合分數，只列三個因子
+             各自的狀態與原始值＋門檻。理由是：分數需要權重，
+             而權重需要回測驗證；三因子頻率與樣本區間都不同，
+             硬套權重會生出一個「看起來精確、實際無法驗證」的數字。
+             使用者要的是「該不該用滿風險預算」，不是一個假分數。
+
+             由 JS 決定 hidden，理由與上面相同：unknown 也要顯示，
+             「不知道」本身是資訊。 -->
+        <div class="sf-block" id="thermoWrap" hidden>
+          <h3 class="sf-block-title">
+            環境溫度計
+            <span class="sf-block-sub" id="thermoSub"></span>
+          </h3>
+          <div class="regime-line">
+            <span class="regime-pill" id="thermoPill"></span>
+            <span class="regime-detail" id="thermoSummary"></span>
+          </div>
+          <div class="thermo-factors" id="thermoFactors"></div>
+          <p class="sf-coverage" id="thermoHint"></p>
         </div>
 
         <div class="sf-block">
@@ -1883,6 +1993,12 @@
 </main>
 
 <script src="/common.js"></script>
+<!-- 冷啟動緩衝層：必須排在 app.js 之前。
+     · swr.js  — Stale-While-Revalidate 本地快取（localStorage）
+     · wake.js — 開頁喚醒 /api/health，2 秒未回應顯示「正在喚醒」
+     兩者都不依賴 app.js，但 app.js 會用它們。 -->
+<script src="/swr.js"></script>
+<script src="/wake.js"></script>
 <!-- 趨勢信號核心：必須排在 app.js 之前。回測腳本 require 的是同一支檔案，
      前端若自己再實作一份，回測報告就不再描述「使用者看到的箭頭」。 -->
 <script src="/lib/trend-core.js"></script>
@@ -1890,10 +2006,16 @@
      預設關閉（見 state.overlays.peak），因為它與趨勢信號回答的是
      兩個不同問題，同時全開會讓圖上一團箭頭。使用者要看得頂才開。 -->
 <script src="/lib/peak-core.js"></script>
-<!-- 信號整合層：把趨勢、見頂、綜合評分合成「方向 + 風險 + 衝突清單」。
+<!-- 見底信號核心：peak-core 的鏡像（四種型態的階段性低點）。
+     刻意獨立成一支而不是給 peak-core 加 side 參數，因為兩邊有
+     四處本質不對稱（RSI 門檻、乖離、結構方向、冷卻期取代條件），
+     合併會變成一支到處 if 的函式，而下一次改參數時很容易只改到一邊。
+     必須在 signal-bundle 之前載入（後者會讀 window.TroughCore）。 -->
+<script src="/lib/trough-core.js"></script>
+<!-- 信號整合層：把趨勢、見頂、見底、綜合評分合成「方向 + 風險 + 衝突清單」。
      同樣是單一來源——後端研究員的 kline_signals 工具呼叫的是同一支檔案，
      前端的摘要區塊也呼叫它，兩邊措辭與判定才會一致。
-     必須排在 trend-core、peak-core 之後（它 require 這兩者），
+     必須排在 trend-core、peak-core、trough-core 之後（它 require 這三者），
      且必須在 app.js 之前（app.js 載入時就會用到）。 -->
 <script src="/lib/signal-bundle.js"></script>
 <script src="/app.js"></script>
@@ -1908,5 +2030,10 @@
 <script src="/news-ai.js"></script>
 <script src="/stock-fin.js"></script>
 <script src="/research.js"></script>
+<!-- AI 多空委員會。必須排在 app.js 之後：
+     它讀 SA.state 與 SA.redrawChart，這兩者是 app.js 的 init 建立的。
+     若顛倒順序，committee.js 的 init 會在 SA.state 還不存在時執行，
+     那時它只是「按鈕按了沒反應」，不會報錯——最難查的那種失敗。 -->
+<script src="/committee.js"></script>
 </body>
 </html>

@@ -67,6 +67,19 @@ const watchlist = require('./lib/watchlist');
 const candleChart = require('./lib/candle-chart');
 const vcpStore = require('./lib/vcp-store');
 const vcpPoolFormat = require('./lib/vcp-pool-format');
+const committee = require('./lib/committee/engine');
+const committeeChart = require('./lib/committee/chart');
+const committeeCache = require('./lib/committee/cache');
+const marketThermometer = require('./lib/market-thermometer');
+
+/*
+ * 環境溫度計的記憶體快取。
+ *
+ * 只有一個槽位（不是 Map）：溫度計描述的是「全市場環境」，
+ * 不分標的，所以整台機器只需要一份。用 Map 反而要處理
+ * 「什麼時候該清」，而那個問題沒有好答案。
+ */
+let thermometerCache = { at: 0, data: null };
 
 /*
  * 啟動時刻。放在模組層級（而非 health 請求時算 Date.now()），
@@ -334,7 +347,15 @@ const LIB_STATIC_ALLOW = new Set([
   '/lib/trend-core.js',
   '/lib/peak-core.js',
   /*
-   * signal-bundle 是把「趨勢 + 見頂 + 綜合評分」合成單一判讀的模組。
+   * trough-core 是 peak-core 的鏡像（階段性低點）。
+   *
+   * 與 peak-core 同等對待：它參與前端繪圖、回測與 signal-bundle
+   * 的判讀，若前端自己再寫一份，回測報告就不再描述「使用者看到的箭頭」。
+   * 不含任何密鑰或評分權重。
+   */
+  '/lib/trough-core.js',
+  /*
+   * signal-bundle 是把「趨勢 + 見頂 + 見底 + 綜合評分」合成單一判讀的模組。
    *
    * 它必須供應給瀏覽器，否則前端只能自己再寫一份整合邏輯——
    * 那就是本專案最不想重演的事：同一件事有兩個實作，
@@ -401,6 +422,191 @@ function serveStatic(req, res, pathname) {
   });
 }
 
+/**
+ * 從 analyzer.analyze() 的結果抽出委員會需要的量化上下文。
+ *
+ * ── 為什麼要獨立一支，而不是讓前端傳就好 ─────────────────
+ *
+ * 前端一定會傳（它有最完整的資訊，含已載入的新聞）。
+ * 但這支端點也要能被 curl / Power BI / 外部服務呼叫——
+ * 那時沒有前端，若不能自己組 context，功能就只存在於網頁裡。
+ *
+ * ── 欄位挑選的原則 ──────────────────────────────────────
+ *
+ * 只放「模型看得懂、且能據此下判斷」的東西。不放：
+ *   · 原始 250 根 K 線（模型讀不了那麼多數字，只會稀釋重點）
+ *   · 內部分數（score / scoreBreakdown）——那些是本系統的推論，
+ *     不是事實。給模型只會讓它覆述我們的結論，失去獨立性。
+ *
+ * 放的是「可觀察的量測」：均線位置與斜率、RSI、ATR、支撐壓力、
+ * 已偵測的見頂/見底標記、FVG 缺口。模型要做的是「解讀這些量測」，
+ * 而不是「重算一次」。
+ */
+function buildServerQuantContext(d) {
+  const safe = (fn, fallback) => { try { const v = fn(); return v == null ? fallback : v; } catch (e) { return fallback; } };
+
+  const snap = d.snapshot || {};
+  const levels = d.levels || {};
+  const price = Number(d.meta && d.meta.price);
+
+  /* 均線：analyzer 已算好 value 與 slopePct，直接搬。
+     distancePct 若沒有就自己算——模型需要「距現價多遠」才能判斷乖離。 */
+  const mas = (Array.isArray(snap.mas) ? snap.mas : []).map((m) => {
+    const v = Number(m.value);
+    let dist = Number(m.distancePct);
+    if (!isFinite(dist) && isFinite(v) && isFinite(price) && price > 0) {
+      dist = ((price - v) / v) * 100;
+    }
+    return {
+      period: m.period,
+      label: m.label || ('MA' + m.period),
+      value: isFinite(v) ? v : null,
+      distancePct: isFinite(dist) ? Math.round(dist * 100) / 100 : null,
+      slopePct: isFinite(Number(m.slopePct)) ? Math.round(Number(m.slopePct) * 100) / 100 : null,
+    };
+  });
+
+  const sup = (Array.isArray(levels.supports) ? levels.supports : [])
+    .slice(0, 5).map((s) => ({ price: Number(s.price), touches: Number(s.touches) || 0 }));
+  const res = (Array.isArray(levels.resistances) ? levels.resistances : [])
+    .slice(0, 5).map((s) => ({ price: Number(s.price), touches: Number(s.touches) || 0 }));
+
+  /* ---- 規則層訊號 ----
+     signal-bundle 是「見頂 + 見底 + 趨勢」的唯一判定來源（前端也用它）。
+     這裡直接呼叫，確保委員會看到的訊號與 K 線圖上的箭頭是同一套。 */
+  let signals = { peakCount: 0, troughCount: 0, bias: null, risk: null, lastPeak: null, lastTrough: null };
+  const sb = safe(() => require('./lib/signal-bundle'), null);
+  const daily = safe(() => (d.series && d.series.daily) || [], []);
+
+  if (sb && typeof sb.build === 'function' && daily.length > 20) {
+    const bundle = safe(() => sb.build(daily, { symbol: d.meta && d.meta.symbol }), null);
+    if (bundle) {
+      const peaks = Array.isArray(bundle.peaks) ? bundle.peaks : [];
+      const troughs = Array.isArray(bundle.troughs) ? bundle.troughs : [];
+      signals = {
+        peakCount: peaks.length,
+        troughCount: troughs.length,
+        bias: (bundle.bias && (bundle.bias.side || bundle.bias)) || null,
+        risk: (bundle.risk && (bundle.risk.level || bundle.risk)) || null,
+        lastPeak: peaks.length ? {
+          date: peaks[peaks.length - 1].date || peaks[peaks.length - 1].t || null,
+          price: peaks[peaks.length - 1].price || peaks[peaks.length - 1].c || null,
+          stage: peaks[peaks.length - 1].stage || null,
+        } : null,
+        lastTrough: troughs.length ? {
+          date: troughs[troughs.length - 1].date || troughs[troughs.length - 1].t || null,
+          price: troughs[troughs.length - 1].price || troughs[troughs.length - 1].c || null,
+          stage: troughs[troughs.length - 1].stage || null,
+        } : null,
+      };
+      /* bias/risk 可能是物件，抽成字串避免模型看到 [object Object] */
+      if (signals.bias && typeof signals.bias === 'object') {
+        signals.bias = signals.bias.side || signals.bias.code || null;
+      }
+      if (signals.risk && typeof signals.risk === 'object') {
+        signals.risk = signals.risk.level || signals.risk.code || null;
+      }
+    }
+  }
+
+  /* ---- FVG 缺口 ----
+     advtools 的輸出結構在不同版本略有差異，因此兩種都嘗試。 */
+  const fvg = [];
+  const adv = safe(() => (d.advancedTools && d.advancedTools.fvg) || null, null);
+  const gaps = adv && (Array.isArray(adv.gaps) ? adv.gaps : (Array.isArray(adv.zones) ? adv.zones : []));
+  if (Array.isArray(gaps)) {
+    for (const g of gaps.slice(-6)) {
+      const low = Number(g.low != null ? g.low : g.bottom);
+      const high = Number(g.high != null ? g.high : g.top);
+      if (!isFinite(low) || !isFinite(high)) continue;
+      fvg.push({ low, high, side: g.side === 'bear' || g.type === 'bear' ? 'bear' : 'bull' });
+    }
+  }
+
+  return {
+    meta: {
+      symbol: d.meta && d.meta.symbol,
+      name: d.meta && (d.meta.name || d.meta.shortName),
+      price: isFinite(price) ? price : null,
+      currency: d.meta && d.meta.currency,
+      changePercent: Number(d.meta && d.meta.changePercent) || null,
+      dayHigh: Number(d.meta && d.meta.dayHigh) || null,
+      dayLow: Number(d.meta && d.meta.dayLow) || null,
+      volume: Number(d.meta && d.meta.volume) || null,
+    },
+    snapshot: {
+      rsi: isFinite(Number(snap.rsi)) ? Number(snap.rsi) : null,
+      atr: isFinite(Number(snap.atr)) ? Number(snap.atr) : null,
+      atrPct: isFinite(Number(snap.atrPct)) ? Number(snap.atrPct) : null,
+      macd: isFinite(Number(snap.macd)) ? Number(snap.macd) : null,
+    },
+    mas,
+    supports: sup.filter((x) => isFinite(x.price)),
+    resistances: res.filter((x) => isFinite(x.price)),
+    signals,
+    fvg,
+    /* 新聞：後端自己組 context 時沒有新聞（那是另一個端點抓的）。
+       明確標 loaded:false，prompts 會告訴模型「無法判斷利多不漲」。 */
+    news: { loaded: false, bull: [], bear: [], sentiment: null, focus: null },
+  };
+}
+
+/**
+ * 後端自己畫一張委員會用的 K 線圖（前端沒傳圖時的退路）。
+ *
+ * @returns {string|null} 純 base64（不含 data: 前綴）
+ */
+function buildServerChart(symbol, d) {
+  try {
+    const daily = (d && d.series && Array.isArray(d.series.daily)) ? d.series.daily : [];
+    if (daily.length < 20) return null;
+
+    const bars = 120;
+    const view = daily.slice(-bars);
+
+    /* 訊號索引換算：
+       signal-bundle 給的是絕對索引（相對完整序列），
+       chart.js 要的是相對「顯示區間」的索引。
+       兩者不一致時箭頭會畫在錯誤的 K 線上——這是這類整合最常見的 bug。 */
+    const offset = daily.length - view.length;
+    const toLocal = (arr) => (Array.isArray(arr) ? arr : [])
+      .map((p) => {
+        const abs = Number(p.index != null ? p.index : p.i);
+        if (!isFinite(abs)) return null;
+        const local = abs - offset;
+        if (local < 0 || local >= view.length) return null;
+        return { index: local, price: Number(p.price != null ? p.price : p.c) };
+      })
+      .filter(Boolean);
+
+    let peaks = [];
+    let troughs = [];
+    const sb = require('./lib/signal-bundle');
+    if (sb && typeof sb.build === 'function') {
+      const bundle = sb.build(daily, { symbol });
+      if (bundle) {
+        peaks = toLocal(bundle.peaks);
+        troughs = toLocal(bundle.troughs);
+      }
+    }
+
+    const levels = (d && d.levels) || {};
+    const png = committeeChart.renderCommitteeChart({
+      symbol: String(symbol || '').replace(/\.HK$/i, ''),
+      candles: view,
+      bars: view.length,
+      peaks,
+      troughs,
+      supports: (Array.isArray(levels.supports) ? levels.supports : []).slice(0, 3),
+      resistances: (Array.isArray(levels.resistances) ? levels.resistances : []).slice(0, 3),
+    });
+
+    return png && png.length ? png.toString('base64') : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
     let data = '';
@@ -461,6 +667,55 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 資料來源連線診斷：部署環境若封鎖對外網路，可由此確認
+    /*
+     * ══════════════════════════════════════════════════════════
+     *  GET /api/market-thermometer
+     * ══════════════════════════════════════════════════════════
+     *
+     * 三個因子：SPY 相對 200MA、高收益債利差、VIX。
+     * 逆風因子 >= 2 個時，單筆風險預算由 1% 降至 0.5%。
+     *
+     * ── 為什麼要在此層加記憶體快取 ──────────────────────
+     *   這個端點會在「開頁」時被呼叫。Render 免費實例冷啟動時，
+     *   若同時有三個使用者開頁，就是 3 × 3 = 9 個上游請求
+     *   （SPY + FRED × 2），而 FRED 對短時間重複請求會限流。
+     *   快取 10 分鐘：三個因子的資料頻率都是日線，
+     *   10 分鐘不會讓結論失真，卻能把上游請求量壓到 1/9。
+     */
+    if (pathname === '/api/market-thermometer' && req.method === 'GET') {
+      const force = q.refresh === '1';
+      const TTL = 10 * 60 * 1000;
+      const now = Date.now();
+      if (!force && thermometerCache.data && (now - thermometerCache.at) < TTL) {
+        return sendJSON(res, 200, {
+          ok: true,
+          ...thermometerCache.data,
+          cached: true,
+          cacheAgeMs: now - thermometerCache.at,
+        });
+      }
+      try {
+        const data = await marketThermometer.read({
+          datasource,
+          baseRiskPct: Number(q.riskPct) > 0 ? Number(q.riskPct) : undefined,
+        });
+        thermometerCache = { at: now, data };
+        return sendJSON(res, 200, { ok: true, ...data, cached: false });
+      } catch (e) {
+        /* 溫度計失敗不是致命錯誤：它只是「建議倉位」的加成資訊。
+           回 200 + available:false，讓前端能顯示「本次無法判定」
+           而不是讓整頁掛在一個非必要的區塊上。 */
+        return sendJSON(res, 200, {
+          ok: true,
+          available: false,
+          error: e.message,
+          temperature: 'unknown',
+          riskPct: marketThermometer.RISK_BASE_PCT,
+          note: '環境溫度計暫時無法取得資料，本次不做環境判斷',
+        });
+      }
+    }
+
     if (pathname === '/api/diag') {
       const targets = [
         ['yahoo', 'https://query1.finance.yahoo.com/v8/finance/chart/AAPL?range=5d&interval=1d'],
@@ -953,23 +1208,60 @@ const server = http.createServer(async (req, res) => {
           + `sortBy（${[...screener.SORTABLE].join('/')}）、sortDir（asc/desc）`);
       }
 
-      // 母體僅美股；market=hk 會回空陣列（母體已不含港股）
+      // market=hk 現在回港股核心池；all/us 仍是美股母體
       const symbols = pool.byMarket(norm.opts.market);
       const p = pool.summary();
       if (!symbols.length) {
+        /* 走到這裡只剩兩種可能：港股池快照遺失，或呼叫端傳了預期外的市場。
+           兩者都要說清楚是「母體檔有問題」，而不是「今天沒有符合條件的標的」——
+           後者會讓使用者一直重試，而重試永遠不會成功。 */
+        const isHKAsk = String(norm.opts.market).toLowerCase() === 'hk';
         return sendJSON(res, 200, {
           ok: true, opts: norm.opts, rows: [],
           stats: {
             pool: 0, checked: 0, passed: 0, returned: 0, excluded: 0, failed: 0,
             excludeReasons: [],
-            notes: ['標的池僅納入在美國交易所上市的個股，因此 market=hk 沒有成員'],
+            notes: [isHKAsk
+              ? '港股核心池快照（lib/pool-hk-core.json）遺失或內容無效，無法執行港股篩選'
+              : '標的池僅納入在美國交易所上市的個股，因此該市場沒有成員'],
           },
           poolSummary: p,
         });
       }
 
+      /*
+       * 把環境溫度計傳給篩選器。
+       *
+       * 這裡刻意**不等待**溫度計太久：它是加分資訊，不該讓篩選
+       * 多等一次 FRED。但也不能完全不傳，否則風險預算只看得到
+       * 價格趨勢，看不到信用市場。
+       *
+       * 做法：若快取還新鮮就直接用；否則給一個短上限（3.5 秒）
+       * 去抓，逾時就當作沒有這一層——篩選照常跑完，只是風險預算
+       * 退回 regime 的結論。
+       */
+      let thermoForScreen = null;
+      {
+        const TTL = 10 * 60 * 1000;
+        if (thermometerCache.data && (Date.now() - thermometerCache.at) < TTL) {
+          thermoForScreen = thermometerCache.data;
+        } else {
+          try {
+            const p = marketThermometer.read({ datasource });
+            const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 3500));
+            const got = await Promise.race([p, timeout]);
+            if (got) {
+              thermometerCache = { at: Date.now(), data: got };
+              thermoForScreen = got;
+            }
+          } catch (_) {
+            thermoForScreen = null;
+          }
+        }
+      }
+
       const out = await screener.screen(
-        { analyzer, forecast, datasource, symbols },
+        { analyzer, forecast, datasource, symbols, thermometer: thermoForScreen },
         q,
         {
           concurrency: Number(process.env.SCREEN_CONCURRENCY) || screener.DEFAULT_CONCURRENCY,
@@ -1025,20 +1317,41 @@ const server = http.createServer(async (req, res) => {
 
       // 輪詢用：只回狀態，不帶任何資料。前端每 2 秒打一次，回應必須極小。
       if (statusOnly) {
+        /* 輪詢也必須帶同一個 market，否則港股頁會輪詢到美股的 key，
+           永遠等不到自己那一份快照完成（表現是「一直轉圈」）。 */
+        const pollMarket = String(q.market || 'us').toLowerCase() === 'hk' ? 'hk' : 'us';
         const st = vcpStore.getStatus();
-        const keyNow = scheduler.dateKey(scheduler.lastSettledCutoff());
+        const baseNow = scheduler.dateKey(scheduler.lastSettledCutoff());
+        const keyNow = pollMarket === 'hk' ? `${baseNow}-hk` : baseNow;
         const existing = vcpStore.readSnapshot(keyNow);
         return sendJSON(res, 200, {
           ok: true,
           ...st,
+          market: pollMarket,
           hasSnapshot: !!existing,
           key: st.key || keyNow,
         });
       }
 
-      const status = vcpStore.getStatus();
-      const cutoff = scheduler.lastSettledCutoff();
-      const key = status.key || scheduler.dateKey(cutoff);
+      /*
+       * ══════════════════════════════════════════════════════════
+       * 快照 key 必須分市場
+       * ══════════════════════════════════════════════════════════
+       *
+       * 原本 key 就是日期（`2026-12-02`），一份快照。
+       * 支援港股之後，若兩邊共用同一個 key，第一個掃完的市場會寫檔，
+       * 第二個市場的使用者讀到的是**另一個市場的候選**——而且是
+       * 「今日已有快照」的鎖擋著，讓它永遠不會被修正。
+       *
+       * 這種錯誤的表現是「港股候選裡出現 NVDA」，但畫面上完全正常，
+       * 沒有任何欄位會洩漏它其實是美股快照。所以 key 必須含市場。
+       *
+       * 美股的 key 保持原樣（不帶後綴），這樣既有的歷史快照檔
+       * 仍然讀得到，不會因為改版而讓過去 7 天的紀錄變成孤兒。
+       */
+      const vcpMarket = String(q.market || 'us').toLowerCase() === 'hk' ? 'hk' : 'us';
+      const baseKey = status.key || scheduler.dateKey(scheduler.lastSettledCutoff());
+      const key = vcpMarket === 'hk' ? `${baseKey}-hk` : baseKey;
       let snapshot = vcpStore.readSnapshot(key);
 
       /*
@@ -1047,9 +1360,22 @@ const server = http.createServer(async (req, res) => {
        */
       let triggered = null;
       if (!previewOnly && (force || !snapshot)) {
+        /*
+         * 母體依 ?market= 選擇。港股池只有 147 檔（美股 500 檔的 30%），
+         * 以同樣併發度掃描約需 5–7 秒，在需求要求的 15–20 秒內。
+         */
         triggered = vcpStore.startScan(
-          { datasource, universe: pool.byMarket('us') },
-          { force, concurrency: Number(process.env.VCP_CONCURRENCY) || undefined }
+          { datasource, universe: pool.byMarket(vcpMarket), market: vcpMarket },
+          {
+            force,
+            /* key 是「快照檔名」，date 是「用哪一根 K 線當基準」。
+               兩者必須分開：港股 key 是 `2026-12-02-hk`，但 buildPool
+               會拿 date 去跟 K 線的 ISO 日期做**字串精確比對**，
+               傳 `-hk` 進去會讓每一檔都 findIndex 不到 → 全部退回
+               最後一根，等於港股快照悄悄用了錯誤的基準日。 */
+            key,
+            concurrency: Number(process.env.VCP_CONCURRENCY) || undefined,
+          }
         );
         // 剛啟動時再讀一次：若是「已在進行中」，snapshot 仍是 null
         if (!snapshot) snapshot = vcpStore.readSnapshot(key);
@@ -2657,6 +2983,166 @@ const server = http.createServer(async (req, res) => {
         }
         return sendError(res, 502, 'RESEARCH_FAILED', '研究流程失敗', e.message);
       }
+    }
+
+    /* ============================================================
+       多角色多模態投資委員會（見頂／見底）
+       ============================================================
+       為什麼是 POST 而不是 GET：
+
+         GET 的語意是「取一個資源」，而且**必須可重複**——瀏覽器、
+         中間的快取層、預覽器都可以自己重送。但這支端點會花掉
+         三次 LLM 呼叫的錢，而且 chart_base64 可以有幾十 KB，
+         塞進 query string 會超過多數伺服器的 URL 長度上限。
+
+         所以 POST。但**語意上它是 idempotent 的**（同一天同一檔
+         回傳同一份結果），這也是當日快取的正當性來源。
+
+       為什麼 chart_base64 由前端傳：
+
+         前端已經有一張畫好的 canvas（使用者當下看到的圖層組合）。
+         讓後端重畫會產生兩張不同的圖——使用者看到的與模型看到的
+         不是同一張，這在除錯時極難解釋。
+
+         但前端截圖有另一個問題：快取以 symbol+date 為 key，
+         而截圖會隨使用者開關圖層而變。所以本端點的做法是：
+           · 前端傳了 → 用它（尊重使用者當下所見）
+           · 前端沒傳 → 後端用 analyzer 的日線 + 訊號自己重畫
+         兩條路徑都會讓模型拿到一張有效的圖，不會因為截圖失敗
+         就整個功能不能用。
+       ============================================================ */
+    if (pathname === '/api/committee-diagnosis' && req.method === 'POST') {
+      let body = {};
+      try {
+        // 圖是 base64，限額要放大到 8MB（超過就代表不是正常的圖）
+        body = JSON.parse((await readBody(req, 8e6)) || '{}');
+      } catch (e) {
+        return sendError(res, 400, 'BAD_JSON', '請求內容不是合法 JSON',
+          e && e.message === '請求內容過大'
+            ? '圖表 base64 過大（上限 8MB），請降低圖表解析度後重試'
+            : '請確認 Content-Type 為 application/json 且內容格式正確');
+      }
+
+      const rawSymbol = String(body.symbol || '').trim();
+      if (!rawSymbol) {
+        return sendError(res, 400, 'EMPTY', '請提供股票代碼',
+          '例如 {"symbol":"NVDA","chart_base64":"...","quant_context":{}}');
+      }
+
+      /* 代碼必須正規化。使用者可能送 "700"（港股）、"nvda"（小寫）、
+         或完整名稱。走既有 normalizeSymbol 才能與其他端點一致。 */
+      const norm = normalizeSymbol(rawSymbol);
+      if (!norm.ok) return sendError(res, 400, norm.code, norm.message, norm.hint);
+      const symbol = norm.value;
+
+      /* ---- 當日 key 必須用「市場當地日期」----
+         美股 16:00 ET 收盤 = UTC 20:00–21:00。若用 UTC 日期，
+         台北時間早上 8 點查美股會落到前一個 UTC 日，
+         拿到的是前天交易日的快取——使用者會覺得資料沒更新。
+         港股用 HKT（UTC+8）當日，美股用 ET 當日。 */
+      const isHK = /\.HK$/i.test(symbol) || norm.market === 'HK';
+      let dateKey;
+      try {
+        dateKey = isHK
+          ? new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Hong_Kong' })
+          : new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+      } catch (e) {
+        // 某些極簡執行環境沒有完整 ICU，toLocaleDateString 帶 timeZone 會拋
+        dateKey = new Date().toISOString().slice(0, 10);
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey))) {
+        dateKey = new Date().toISOString().slice(0, 10);
+      }
+
+      const forceRefresh = body.force_refresh === true
+        || body.force_refresh === '1' || body.force_refresh === 1;
+
+      /* ---- 量化上下文 ----
+         前端會帶完整的 quant_context。若沒帶（curl / 外部呼叫），
+         後端自己從 analyzer 補一份——否則模型什麼都不知道。
+         這一步比較慢（要抓行情），但只在缺 context 時發生。 */
+      let quantContext = body.quant_context && typeof body.quant_context === 'object'
+        ? body.quant_context
+        : null;
+      let analysis = null;
+
+      if (!quantContext) {
+        try {
+          analysis = await analyzer.analyze(symbol);
+          quantContext = buildServerQuantContext(analysis);
+        } catch (e) {
+          return sendError(res, 502, 'ANALYZE_FAILED',
+            `無法取得 ${symbol} 的行情資料，無法執行委員會診斷`,
+            e && e.message);
+        }
+      }
+
+      /* ---- 圖表 ----
+         前端有傳就用前端的；沒傳就用後端重畫。
+         重畫需要日線 + 訊號，兩者都在 analysis 裡（若前面已抓過就重用）。 */
+      let chartBase64 = null;
+      const rawChart = typeof body.chart_base64 === 'string' ? body.chart_base64 : '';
+      if (rawChart) {
+        // 允許帶或不帶 data: 前綴；統一只留純 base64 給模型
+        chartBase64 = rawChart.replace(/^data:image\/[a-z]+;base64,/i, '').trim();
+        // 太小的不是圖（多半是空字串或壞掉的 canvas）
+        if (chartBase64.length < 500) chartBase64 = null;
+      }
+
+      let chartSource = chartBase64 ? 'client' : 'none';
+      if (!chartBase64) {
+        try {
+          if (!analysis) analysis = await analyzer.analyze(symbol);
+          const built = buildServerChart(symbol, analysis);
+          if (built) { chartBase64 = built; chartSource = 'server'; }
+        } catch (e) {
+          /* 重畫失敗不阻擋：模型仍可基於結構化數據判斷，
+             但 prompts 會明確告知「沒有圖」，它就不會假裝看過圖。 */
+          chartSource = 'failed';
+        }
+      }
+
+      let out;
+      try {
+        out = await committee.diagnose({
+          symbol,
+          dateKey,
+          quantContext,
+          chartBase64,
+          forceRefresh,
+        });
+      } catch (e) {
+        return sendError(res, 502, 'COMMITTEE_FAILED',
+          '委員會診斷失敗', e && e.message);
+      }
+
+      if (!out || !out.ok) {
+        return sendError(res, 502, 'COMMITTEE_FAILED',
+          '委員會診斷未產生結果',
+          (out && out.error && out.error.message) || null);
+      }
+
+      return sendJSON(res, 200, {
+        ok: true,
+        symbol,
+        dateKey,
+        market: isHK ? 'HK' : 'US',
+        cacheHit: Boolean(out.cacheHit),
+        ageSec: out.ageSec || 0,
+        cachedAt: out.cachedAt || null,
+        chartIncluded: Boolean(out.chartIncluded),
+        chartSource,
+        elapsedMs: out.elapsedMs,
+        warnings: out.warnings || [],
+        result: out.result,
+      });
+    }
+
+    /* 快取狀態：讓使用者能查「今天跑過哪幾檔」，也方便排查
+       「為什麼這檔沒有重新呼叫」——沒有這個端點時，快取命中
+       與模型失敗在畫面上長得一樣。 */
+    if (pathname === '/api/committee-cache' && req.method === 'GET') {
+      return sendJSON(res, 200, { ok: true, cache: committeeCache.info() });
     }
 
     if (pathname === '/api/notify' && req.method === 'POST') {

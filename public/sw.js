@@ -132,7 +132,37 @@
 //          且 app.js／research.js／styles.css／index.html 全都改了。
 //          舊 shell 會供應沒有摘要區塊的 app.js 與沒有信號區塊的 research.js，
 //          使用者按完研究只會覺得「怎麼沒有反應」——而且沒有任何錯誤訊息。
-const VERSION = 'v1.0.31';
+// v1.0.32：見底（底部反轉）信號上線（新增 lib/trough-core.js）
+//          · 新增 trough-core：peak-core 的鏡像，四種型態的階段性低點
+//            （超賣恐慌／失敗破底／趨勢收復／結構修復）
+//          · index.html 新增 <script src="/lib/trough-core.js">、見底圖層按鈕
+//            與 #troughStats 統計區塊；app.js 新增 drawTroughMarkers、
+//            computeTroughs、renderTroughStats、hoverTroughLines
+//          · signal-bundle 納入見底觀察項，新增 peak-vs-trough /
+//            peak-stale-vs-trough / trough-multi 三種衝突型態
+//          必須升版：shell 清單多了一支必要資產（trough-core.js）。
+//          舊 shell 沒有預快取它，離線時 trough-core 取不到；線上則會出現
+//          「見底按鈕在、但點了什麼都不畫」——那比沒有按鈕更難解釋。
+// v1.0.33：多智能體匯總上線（research.js / styles.css）
+//          · lib/agents/consensus.js 新增 answer 對照：把主 agent 的彙整
+//            結論也讀一次立場，與證據面比對（agree / diverge / independent）
+//          · research.js 新增 renderConsensus：傾向、三分法計數（證據面／
+//            對抗面／未完成）、逆著角色講、證據面分歧、結論對照、規則層對照
+//          · research.js 的 renderRuns 改為可展開卡片：角色徽章、立場徽章、
+//            摘要、完整報告 <details>
+//          必須升版：research.js 與 styles.css 都改了，但**沒有新增檔案**
+//          （consensus.js 不進瀏覽器——角色定義改由後端隨回應送出，
+//          避免在 ES5 前端塞入一支 ES6 模組只為了三個字串）。
+//          舊 shell 會供應沒有匯總區塊的 research.js：使用者按完研究，
+//          看到的仍是「一排研究員名字 + 一句 LLM 結論」，
+//          也就是這個版本要修掉的那個問題本身。
+//   v1.0.36  週期切換（日線／週線）。
+//          app.js 新增 setTimeframe 與 drawChart 的序列三層優先序，
+//          index.html 新增 .tf-btn 按鈕組，styles.css 新增 .tf-btn 樣式。
+//          三者必須**同時**到位：只拿到新 app.js（沒有按鈕）等於功能不存在，
+//          只拿到新 index.html（沒有 setTimeframe）則是按鈕點了沒反應。
+//          快取卻照舊供應舊組合，使用者會看到一組死按鈕。
+const VERSION = 'v1.0.36';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -148,8 +178,15 @@ const SHELL_ASSETS = [
   '/app.js',
   '/lib/trend-core.js',
   '/lib/peak-core.js',
+  '/lib/trough-core.js',
   '/lib/signal-bundle.js',
   '/common.js',
+  /* Phase 3：冷啟動緩衝。
+     這兩支必須進預快取，否則離線開頁時 fetch 失敗 → SA.swr 與
+     SA.wake 都是 undefined，整套 stale-while-revalidate 靜默失效
+     （app.js 有守衛，所以不會報錯，只會「功能悄悄不見」）。 */
+  '/swr.js',
+  '/wake.js',
   '/screen.js',
   '/vcp.js',
   '/tracker.js',

@@ -284,7 +284,19 @@
     if (isRule) parts.push(renderRuleLayer(body));
     else if (body.answer) parts.push(renderAnswer(body));
 
-    if (body.research && body.research.length) parts.push(renderRuns(body.research));
+    /*
+     * 匯總放在逐份報告**之前**。
+     *
+     * 順序即論述：先給「這六份放在一起是什麼關係」，再給「每個人
+     * 各自說了什麼」。反過來的話，使用者得先讀完六份才能判斷匯總
+     * 是否忠於原文——實際上他會直接滑到結論，然後不回捲。
+     * 先匯總、後逐份，才是「先看可信度，再點開驗證」。
+     */
+    if (body.consensus) parts.push(renderConsensus(body.consensus, body));
+
+    if (body.research && body.research.length) {
+      parts.push(renderRuns(body.research, body.consensus));
+    }
 
     parts.push(renderStats(body));
 
@@ -597,6 +609,271 @@
     failed: { cn: '失敗', cls: 'rs-st-fail' },
   };
 
+  /* ==================== 匯總（跨份關係） ==================== */
+
+  /**
+   * 六份報告放在一起看，是什麼關係。
+   *
+   * ── 這一塊解決的問題──────────────────────────────────────
+   *
+   * 只有逐份報告時，使用者要自己回答三個問題：
+   *   ① 這些人到底同不同意？（不是「幾個說多」）
+   *   ② 有沒有誰的意見其實被我漏掉了？
+   *   ③ 主 agent 的結論是從這些證據推出來的，還是它自己講的？
+   *
+   * 三個問題各自對應下面三塊：
+   *   tally / lean  → ①（並且明確標示哪些人不算票）
+   *   againstRole   → ②（逆著角色講的那幾位最有資訊量）
+   *   answer/vsRules→ ③（結論與證據面、與圖形訊號的對照）
+   *
+   * ── 為什麼這一塊放在逐份報告**之前** ──────────────────────
+   * 使用者的預設動線是「我看到一句結論 → 我想知道它有沒有根據」。
+   * 若先給他六份報告，他得先讀完才敢看結論；實際上他會滑過去
+   * 直接看結論，然後不回捲。先給匯總、再給逐份，順序才是
+   * 「先看結論的可信度，再點開驗證」。
+   */
+  function renderConsensus(c, body) {
+    if (!c || !c.ok) return '';
+
+    var parts = [];
+
+    /* ---- ① 傾向 ---- */
+    /*
+     * lean 有七種值，語氣差很多：
+     *   bullish / bearish            —— 證據面一致（>= 2 份同向）
+     *   bullish-weak / bearish-weak  —— 只有部分同向
+     *   divided                      —— 證據面自己打起來
+     *   undetermined                 —— 有報告但都讀不出方向
+     *   no-evidence                  —— 根本沒有證據面研究
+     * 全部都要有對應的顯示，不能只寫「偏多／偏空」然後把其餘四種
+     * 塞進同一個樣式——那會讓「分歧」看起來像「偏多」。
+     */
+    var LEAN_CLS = {
+      bullish: 'pos', 'bullish-weak': 'pos-weak',
+      bearish: 'neg', 'bearish-weak': 'neg-weak',
+      divided: 'div', undetermined: 'flat', 'no-evidence': 'flat',
+    };
+    /*
+     * 用 hasOwnProperty 而不是 `LEAN_CLS[c.lean] || 'flat'`。
+     *
+     * lean 是從 JSON 來的（後端組的字串），理論上只會是上面七個值之一。
+     * 但如果它哪天變成 'constructor' 或 '__proto__'，`obj[key]` 會沿著
+     * 原型鏈取到 Object 的成員——不是安全漏洞（值會被 esc 成字串），
+     * 而是一個 class="[object Object]" 的顯示錯誤，而且不會有任何錯誤訊息。
+     * 一行 hasOwnProperty 就把這條路封住。
+     */
+    var LEAN_KEYS = { bullish: 1, 'bullish-weak': 1, bearish: 1, 'bearish-weak': 1,
+      divided: 1, undetermined: 1, 'no-evidence': 1 };
+    var leanCls = (LEAN_KEYS[c.lean] && LEAN_CLS[c.lean]) || 'flat';
+
+    parts.push('<div class="rs-cons-head">'
+      + '<span class="rs-cons-lean ' + esc(leanCls) + '">' + esc(leanLabel(c.lean)) + '</span>'
+      + '<span class="rs-cons-lean-text">' + esc(c.leanText || '') + '</span>'
+      + '</div>');
+
+    /* ---- ② 分佈（三個互不混淆的數字）---- */
+    /*
+     * 為什麼要分成三塊而不是一行「3 多 2 空」：
+     * 因為 advocate 的票**不該被算**。把 bull 的「偏多」與 technical 的
+     * 「偏多」並排成「2 票」，等於把「刻意偏頗的角色扮演」升級成
+     * 民意調查結果——那個數字會被當成共識強度的證據，而它什麼都不是。
+     *
+     * 所以三塊的語意分別是：
+     *   證據面   —— 唯一可以當方向參考的計數
+     *   對抗面   —— 只做展示，並在標題上寫明「不計入」
+     *   未完成   —— 分母要誠實：失敗的不算意見，截斷的要標記
+     */
+    var t = c.tally || {};
+    var ev = t.evidence || { bullish: 0, bearish: 0, neutral: 0, total: 0 };
+    var adv = t.advocates || { bullish: 0, bearish: 0, neutral: 0, total: 0 };
+
+    var tallyHtml = '<div class="rs-cons-tally">';
+
+    tallyHtml += '<div class="rs-cons-col rs-cons-col-ev">'
+      + '<div class="rs-cons-col-h">證據面'
+      +   '<span class="rs-cons-col-n">' + esc(ev.total) + ' 份</span>'
+      + '</div>'
+      + (ev.total
+        ? '<div class="rs-cons-counts">'
+          + countChip('偏多', ev.bullish, 'pos')
+          + countChip('偏空', ev.bearish, 'neg')
+          + (ev.neutral ? countChip('未表態', ev.neutral, 'flat') : '')
+          + '</div>'
+        : '<p class="rs-cons-col-empty">沒有可用的證據面研究</p>')
+      + '<p class="rs-cons-col-note">技術／基本面／消息。這三份才是方向參考。</p>'
+      + '</div>';
+
+    tallyHtml += '<div class="rs-cons-col rs-cons-col-adv">'
+      + '<div class="rs-cons-col-h">對抗面'
+      +   '<span class="rs-cons-col-n">' + esc(adv.total) + ' 份 · 不計入</span>'
+      + '</div>'
+      + (adv.total
+        ? '<div class="rs-cons-counts">'
+          + countChip('偏多', adv.bullish, 'pos')
+          + countChip('偏空', adv.bearish, 'neg')
+          + (adv.neutral ? countChip('未表態', adv.neutral, 'flat') : '')
+          + '</div>'
+        : '<p class="rs-cons-col-empty">—</p>')
+      + '<p class="rs-cons-col-note">多方／空方是被指派的立場，'
+      +   '把它們各算一票會製造出不存在的共識。</p>'
+      + '</div>';
+
+    /* 未完成：只有真的有失敗或截斷時才顯示這一欄。
+       永遠顯示一個「0 份失敗」的欄位，會讓人以為失敗是常態。 */
+    if (t.failed || t.partial) {
+      tallyHtml += '<div class="rs-cons-col rs-cons-col-bad">'
+        + '<div class="rs-cons-col-h">未完成</div>'
+        + '<div class="rs-cons-counts">'
+        + (t.failed ? '<span class="rs-cons-chip rs-cons-chip-bad">失敗 ' + esc(t.failed) + '</span>' : '')
+        + (t.partial ? '<span class="rs-cons-chip rs-cons-chip-part">截斷 ' + esc(t.partial) + '</span>' : '')
+        + '</div>'
+        + '<p class="rs-cons-col-note">失敗的不算意見；截斷的只是半份報告。</p>'
+        + '</div>';
+    }
+
+    tallyHtml += '</div>';
+    parts.push(tallyHtml);
+
+    /* ---- ③ 逆著角色講（最高資訊量）---- */
+    var ar = c.againstRole || [];
+    if (ar.length) {
+      parts.push('<div class="rs-cons-against">'
+        + '<h4 class="rs-cons-h4">逆著角色講</h4>'
+        + '<ul class="rs-cons-against-list">'
+        + ar.map(function (a) {
+          return '<li><b>' + esc(a.label) + '</b>'
+            + '（被指派為' + (a.priorSide === 'bullish' ? '多方' : '空方') + '）'
+            + '的結論是<b>' + (a.actualSide === 'bullish' ? '偏多' : '偏空') + '</b>'
+            + '——它自己承認了對立面。</li>';
+        }).join('')
+        + '</ul>'
+        + '<p class="rs-cons-against-note">這是對抗結構逼出來的誠實揭露，'
+        + '比對立方自己講的意見更有資訊量。</p>'
+        + '</div>');
+    }
+
+    /* ---- ④ 分歧 ---- */
+    /*
+     * 只列「證據面之間」的相反，不列 bull vs bear。
+     * 那個對立是設計出來的，不是發現——把它列成「分歧」會讓
+     * 使用者以為系統抓到了矛盾，實際上那只是劇本。
+     */
+    var dg = c.disagreements || [];
+    if (dg.length) {
+      parts.push('<div class="rs-cons-diverge">'
+        + '<h4 class="rs-cons-h4">證據面存在相反判讀（' + esc(dg.length) + ' 組）</h4>'
+        + '<ul class="rs-cons-diverge-list">'
+        + dg.map(function (d) {
+          return '<li>' + esc(d.note) + '</li>';
+        }).join('')
+        + '</ul>'
+        + '<p class="rs-cons-diverge-note">這不代表其中一方錯了，'
+        + '代表這檔標的在不同面向上的事實互相拉扯。'
+        + '分歧本身不是結論，是一個要繼續追問的地方。</p>'
+        + '</div>');
+    }
+
+    /* ---- ⑤ 結論 vs 證據面 ---- */
+    /*
+     * 這是「最終結論如何整合」的答案落地處。
+     *
+     * 主 agent 的彙整是**一次權衡**，不是六份報告的交集。
+     * 若它與證據面同向，使用者可以放心把結論當摘要看；
+     * 若它與證據面反向，那是最該停下來確認的地方——
+     * 可能彙整時納入了證據面以外的因素（例如風險面），
+     * 也可能其中一邊讀錯了。系統不判斷是哪一種，只把落差攤開。
+     */
+    var ans = c.answer;
+    if (ans && ans.side && ans.side !== 'neutral') {
+      var relCls = ans.relation === 'diverge' ? 'warn'
+        : (ans.relation === 'agree' ? 'ok' : 'flat');
+      var relTxt = ans.relation === 'diverge' ? '與證據面相反'
+        : (ans.relation === 'agree' ? '與證據面一致' : '與證據面無明確對應');
+      parts.push('<div class="rs-cons-answer ' + esc(relCls) + '">'
+        + '<h4 class="rs-cons-h4">彙整結論 <span class="rs-cons-rel">' + esc(relTxt) + '</span></h4>'
+        + '<p class="rs-cons-answer-note">' + esc(ans.note || '') + '</p>'
+        + '</div>');
+    }
+
+    /* ---- ⑥ 與圖形訊號的對照 ---- */
+    var vr = c.vsRules;
+    if (vr) {
+      var B = { bullish: '偏多', bearish: '偏空', neutral: '中性' };
+      /* 白名單查表（同上）：不讓 'constructor' 之類的鍵顯示成函式原始碼 */
+      var ruleBiasTxt = Object.prototype.hasOwnProperty.call(B, vr.ruleBias)
+        ? B[vr.ruleBias] : (vr.ruleBias || '—');
+      var REL = {
+        agree: { cls: 'ok', txt: '一致' },
+        oppose: { cls: 'warn', txt: '相反' },
+        conflicted: { cls: 'warn', txt: '內部已分歧' },
+        independent: { cls: 'flat', txt: '無明確對應' },
+      };
+      /* 同 leanCls 的理由：走白名單，不讓原型鏈上的鍵決定樣式 */
+      var r2 = (REL[vr.relation] && Object.prototype.hasOwnProperty.call(REL, vr.relation))
+        ? REL[vr.relation] : REL.independent;
+      parts.push('<div class="rs-cons-rules ' + esc(r2.cls) + '">'
+        + '<h4 class="rs-cons-h4">與 K 線訊號的關係'
+        + '<span class="rs-cons-rel">' + esc(r2.txt) + '</span></h4>'
+        + '<p class="rs-cons-rules-line">'
+        + '規則層判定 <b>' + esc(ruleBiasTxt) + '</b>'
+        + '，研究員匯總 <b>' + esc(leanLabel(c.lean)) + '</b>'
+        + '</p>'
+        + '<p class="rs-cons-rules-note">' + esc(vr.note || '') + '</p>'
+        + '</div>');
+    }
+
+    /* ---- ⑦ 怎麼讀這張表（擋住「投票」誤讀）---- */
+    /*
+     * 這一段是給人看的，不是裝飾。
+     * 沒有它，整個版面會被讀成「3 票對 2 票 → 偏多」，
+     * 而那正是這一層存在的理由：拒絕把角色扮演當民意。
+     */
+    var htr = c.howToRead || [];
+    if (htr.length) {
+      parts.push('<details class="rs-cons-how">'
+        + '<summary>這張表怎麼讀（' + esc(htr.length) + ' 點）</summary>'
+        + '<ul class="rs-cons-how-list">'
+        + htr.map(function (h) { return '<li>' + inline(h) + '</li>'; }).join('')
+        + '</ul>'
+        + '</details>');
+    }
+
+    return '<div class="rs-block rs-consensus">'
+      + '<h3 class="rs-h3">多智能體匯總'
+      + '<span class="rs-h3-note">' + esc(consensusSub(c)) + '</span></h3>'
+      + parts.join('')
+      + '</div>';
+  }
+
+  /** 傾向的中文標籤。七種 lean 值各有一句，不可合併。 */
+  function leanLabel(lean) {
+    var M = {
+      bullish: '證據面一致偏多',
+      bearish: '證據面一致偏空',
+      'bullish-weak': '部分偏多',
+      'bearish-weak': '部分偏空',
+      divided: '證據面分歧',
+      undetermined: '無法判讀',
+      'no-evidence': '沒有證據面研究',
+    };
+    return M[lean] || '無法判讀';
+  }
+
+  /** 標題右側的一句說明：讓人一眼知道有幾份進來了 */
+  function consensusSub(c) {
+    var t = c.tally || {};
+    var ev = (t.evidence && t.evidence.total) || 0;
+    var adv = (t.advocates && t.advocates.total) || 0;
+    var n = ev + adv;
+    return n + ' 份報告 · 僅 ' + ev + ' 份計入方向';
+  }
+
+  function countChip(label, n, cls) {
+    if (!n) return '';
+    return '<span class="rs-cons-chip rs-cons-chip-' + cls + '">'
+      + esc(label) + ' <b>' + n + '</b></span>';
+  }
+
   /*
    * run.error 不是字串，是 `{kind, message}`。
    *
@@ -614,39 +891,178 @@
     try { return JSON.stringify(err); } catch (e) { return '未知錯誤'; }
   }
 
-  function renderRuns(runs) {
+  function renderRuns(runs, c) {
+    /*
+     * 從 consensus.members 建一張 agent → 角色定位 的表。
+     *
+     * ── 為什麼不讓前端自己維護一份角色定義 ────────────────────
+     * 「誰是被指派立場、誰不給方向」這件事的**定義**在
+     * lib/agents/consensus.js 的 STANCE_ROLE，而那支模組是 Node 端
+     * 的 ES6 檔案——把它也載進瀏覽器，等於在一個全站 ES5 的前端裡
+     * 多插 600 行 ES6，只為了拿三個字串。
+     *
+     * 更直接的作法：後端已經把 consensus.members 隨回應一起送來了，
+     * 那就是**同一次執行**的角色資料，比前端的靜態表更權威
+     * （它還帶著這一次的 againstRole 判定）。前端只做查表。
+     *
+     * 只有在拿不到 consensus 時（前後端版本不一致）才走第 3 個參數
+     * 的降級判定——那時角色徽章仍應正確，因為它是定義，不是結果。
+     */
+    var byAgent = {};
+    if (c && c.members) {
+      for (var i = 0; i < c.members.length; i++) {
+        byAgent[c.members[i].agent] = c.members[i];
+      }
+    }
+
     return '<div class="rs-block">'
       + '<h3 class="rs-h3">研究員 <span class="rs-h3-sub">' + runs.length + ' 位</span></h3>'
       + '<div class="rs-runs">'
-      + runs.map(function (r) {
-        var st = STATUS[r.status] || { cn: r.status || '未知', cls: 'rs-st-part' };
-        var calls = r.toolCalls || [];
-        var okCount = calls.filter(function (c) { return c.ok; }).length;
-
-        var detail = '';
-        if (calls.length) {
-          detail = '<p class="rs-run-tools">'
-            + '工具呼叫 ' + calls.length + ' 次（成功 ' + okCount + '）'
-            + (calls.some(function (c) { return !c.ok; })
-              ? '：' + calls.filter(function (c) { return !c.ok; })
-                  .map(function (c) { return esc(c.name); }).join('、') + ' 失敗'
-              : '')
-            + '</p>';
-        }
-        if (r.error) detail += '<p class="rs-run-err">' + esc(errText(r.error)) + '</p>';
-
-        return '<div class="rs-run">'
-          + '<div class="rs-run-head">'
-          +   '<span class="rs-run-label">' + esc(r.label || r.agent || '') + '</span>'
-          +   '<span class="rs-run-st ' + st.cls + '">' + esc(st.cn) + '</span>'
-          +   (r.ms != null ? '<span class="rs-run-ms">' + fmt(r.ms / 1000, 1) + 's</span>' : '')
-          + '</div>'
-          + detail
-          + '</div>';
-      }).join('')
+      + runs.map(function (r) { return renderRun(r, byAgent[r.agent]); }).join('')
       + '</div>'
       + '</div>';
   }
+
+  /*
+   * ── 為什麼每一位研究員都要變成一張可展開的卡 ────────────────
+   *
+   * 原本這裡只印「名稱 ＋ 完成／失敗 ＋ 秒數」。那個版本在功能上
+   * 沒有錯，但它讓「多智能體」變成一個**看不見的機制**：
+   * 使用者看到六個名字跑完，卻看不到任何一個人的結論，
+   * 於是只能相信下面那句 LLM 彙整——而那正是本專案一路在避免的模式。
+   *
+   * 現在每一張卡帶三層資訊，由外往內：
+   *   ① 這一位負責什麼（角色）＋ 它讀出來的立場（stance）
+   *   ② 前 160 字摘要（不展開也看得到重點）
+   *   ③ 完整報告（展開才載入到畫面）
+   *
+   * ── 為什麼用 <details> 而不是自己寫展開邏輯 ────────────────
+   * 原生 <details>/<summary> 免費提供鍵盤操作、螢幕閱讀器語意、
+   * 以及「不加 JS 也能用」。自己寫一個 div + click 會漏掉前兩者，
+   * 而這個專案已經有版面問題的歷史，不需要再加一個自製元件。
+   *
+   * 預設收起：六份完整報告全部展開會是幾萬字，把彙整結論擠到
+   * 螢幕外——那等於把「先看結論、再驗證」倒過來變成「先看雜訊」。
+   */
+  function renderRun(r, member) {
+    var st = STATUS[r.status] || { cn: r.status || '未知', cls: 'rs-st-part' };
+    var calls = r.toolCalls || [];
+    var okCount = calls.filter(function (c) { return c.ok; }).length;
+    var stance = r.stance || {};
+    var role = member || roleFallback(r.agent);
+
+    /* ---- ① 角色徽章：這一位是「被指派立場」還是「提供證據」 ---- */
+    /*
+     * 這一格存在的唯一理由是防止誤讀。
+     * 使用者看到「bull：偏多 / bear：偏空」時，若不標明它們是被指派的，
+     * 會自然讀成「兩票對兩票」。加了這行才知道那兩個立場不是證據。
+     */
+    var roleTag = '';
+    if (role.role === 'advocate') {
+      roleTag = '<span class="rs-role rs-role-adv" title="'
+        + esc('此研究員的職責是被指派一個立場並把它講到最強，立場本身不構成投票')
+        + '">被指派立場</span>';
+    } else if (role.stanceFree) {
+      roleTag = '<span class="rs-role rs-role-free" title="'
+        + esc('風險管理不給方向，只說明什麼情況下會虧') + '">不給方向</span>';
+    } else {
+      roleTag = '<span class="rs-role rs-role-ev">證據面</span>';
+    }
+
+    /* ---- ② 立場徽章 ---- */
+    var sideTag = '';
+    if (stance.side && stance.side !== 'neutral') {
+      var isBull = stance.side === 'bullish';
+      sideTag = '<span class="rs-stance ' + (isBull ? 'rs-stance-pos' : 'rs-stance-neg') + '">'
+        + (isBull ? '偏多' : '偏空')
+        + (Math.abs(stance.score) >= 3 ? '（明確）' : '')
+        + '</span>';
+    } else if (r.report) {
+      sideTag = '<span class="rs-stance rs-stance-flat">未表態</span>';
+    }
+
+    /* ---- ③ 逆著角色講：整個對抗結構最有價值的產出 ---- */
+    /*
+     * bull 讀出「偏空」代表它找不到多方理由；
+     * bear 讀出「偏多」代表空方自己認輸。
+     * 這兩種情況要在卡片上直接講出來，不能只靠讀者自己比對
+     * 「角色是多方論點、立場是偏空」——那個對照太隱晦。
+     */
+    var against = '';
+    if (role.priorSide && stance.side && stance.side !== 'neutral'
+        && stance.side !== role.priorSide) {
+      against = '<span class="rs-against" title="'
+        + esc('這一位被指派的方向與它自己讀出的結論相反——那是誠實揭露，比對立方的意見更有資訊量')
+        + '">逆著角色講</span>';
+    }
+
+    var detail = '';
+    if (r.tier) {
+      detail += '<span class="rs-run-tier">' + (r.tier === 'deep' ? '深度' : '快速') + '</span>';
+    }
+    if (calls.length) {
+      detail += '<p class="rs-run-tools">'
+        + '工具呼叫 ' + calls.length + ' 次（成功 ' + okCount + '）'
+        + (calls.some(function (c) { return !c.ok; })
+          ? '：' + calls.filter(function (c) { return !c.ok; })
+              .map(function (c) { return esc(c.name); }).join('、') + ' 失敗'
+          : '')
+        + '</p>';
+    }
+    if (r.error) detail += '<p class="rs-run-err">' + esc(errText(r.error)) + '</p>';
+
+    /* ---- ④ 摘要與完整報告 ---- */
+    var excerpt = stance.excerpt || '';
+    var bodyHtml = '';
+    if (r.report) {
+      bodyHtml = '<details class="rs-run-more">'
+        + '<summary>展開完整報告（' + r.report.length + ' 字）</summary>'
+        + '<div class="rs-report rs-run-full">' + renderText(r.report) + '</div>'
+        + '</details>';
+    } else if (r.status !== 'completed') {
+      /*
+       * 沒有報告要說清楚是「失敗」而不是「沒東西可講」。
+       * 靜默留白會讓使用者以為這一位查了但沒發現異常——
+       * 那與「根本沒跑成功」是完全不同的兩件事。
+       */
+      bodyHtml = '<p class="rs-run-empty">這一位沒有產出報告。</p>';
+    }
+
+    return '<div class="rs-run">'
+      + '<div class="rs-run-head">'
+      +   '<span class="rs-run-label">' + esc(r.label || r.agent || '') + '</span>'
+      +   roleTag
+      +   sideTag
+      +   against
+      +   '<span class="rs-run-st ' + st.cls + '">' + esc(st.cn) + '</span>'
+      +   (r.ms != null ? '<span class="rs-run-ms">' + fmt(r.ms / 1000, 1) + 's</span>' : '')
+      + '</div>'
+      + detail
+      + (excerpt ? '<p class="rs-run-excerpt">' + esc(excerpt) + '</p>' : '')
+      + bodyHtml
+      + '</div>';
+  }
+
+  /**
+   * 角色定位的**降級**判定。
+   *
+   * 正常路徑是讀 consensus.members（同一次執行的權威資料）。
+   * 這裡只在後端沒送 consensus 時才用到——那種情況通常代表
+   * 前端已更新而伺服器還沒（或反向），使用者仍應該看到正確的
+   * 角色徽章，因為「誰被指派立場」是定義，不是執行結果。
+   *
+   * 三個欄位與 lib/agents/consensus.js 的 STANCE_ROLE 同義。
+   * 刻意只列這三個 agent：其餘（technical/fundamental/news）的
+   * 定位都是 evidence，靠預設值就對；把六個全抄一份反而製造
+   * 「兩份定義要同步維護」的問題。
+   */
+  function roleFallback(agent) {
+    if (agent === 'bull') return { role: 'advocate', priorSide: 'bullish', stanceFree: false };
+    if (agent === 'bear') return { role: 'advocate', priorSide: 'bearish', stanceFree: false };
+    if (agent === 'risk') return { role: 'evidence', priorSide: null, stanceFree: true };
+    return { role: 'evidence', priorSide: null, stanceFree: false };
+  }
+
 
   /* ---- 統計 ---- */
 

@@ -289,7 +289,16 @@ function fresh() {
       return;
     }
 
-    assert.strictEqual(r.status, 'holding', `應已建倉，實際 ${r.status}`);
+    /*
+     * 狀態不能硬編成 'holding'。
+     *
+     * 建倉之後市場怎麼走，取決於上游資料長到哪一天：11-30 那根
+     * （h=261.52）一旦補上來，zoneTarget 260 就被合法觸及、正常結案。
+     * 那時候硬編 'holding' 會紅字，而程式完全正確。
+     */
+    assert.ok(r.status === 'holding' || r.status === 'target_hit' || r.status === 'stopped',
+      `應已建倉（或已結案），實際 ${r.status}`);
+    assert.ok(r.entry && r.entry.price, `必須有建倉記錄，實際 ${r.status}`);
     assert.ok(r.entry.price > 200 && r.entry.price <= 216,
       `成交價 ${r.entry.price} 應落在買區上沿 216 以內`);
     assert.ok(isFinite(r.entry.shares) && r.entry.shares > 0);
@@ -298,8 +307,13 @@ function fresh() {
     assert.ok(Math.abs(notional - 10000) < 1,
       `股數 × 價格 = ${notional.toFixed(2)}，應約為 10000`);
     assert.ok(Math.abs(r.entry.costUsd - 10000) < 1);
+    // 若已結案，出場日必須嚴格晚於建倉日（不可同日進出）
+    if (r.exit) {
+      assert.ok(r.exit.date > r.entry.date,
+        `出場日 ${r.exit.date} 必須晚於建倉日 ${r.entry.date}`);
+    }
     console.log(`      以 ${r.entry.price} 成交 ${r.entry.shares} 股，`
-      + `名目 ${notional.toFixed(2)} USD（${r.entry.date}）`);
+      + `名目 ${notional.toFixed(2)} USD（${r.entry.date}），狀態 ${r.status}`);
   });
 
   await ok('真實 K 線：建倉當天不判出場（出場日必定晚於建倉日）', async () => {

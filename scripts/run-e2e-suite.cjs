@@ -39,7 +39,7 @@ const ROOT = path.join(__dirname, '..');
 const HEALTH_TIMEOUT_MS = 60000;
 
 /** e2e 測試會用到的埠。與各測試檔的預設值一致，改測試時這裡要同步。 */
-const PORTS = [5177, 5199, 5299];
+const PORTS = [5177, 5199, 5299, 5301];
 
 /**
  * 預設要跑的 e2e 清單。
@@ -61,6 +61,14 @@ const DEFAULT_E2E = [
   'tests/e2e-macro-charts.mjs',
   'tests/e2e-tracker.cjs',
   'tests/e2e-watchlist.cjs',
+  /* Phase 3：冷啟動緩衝。這兩支用 5301，上面 PORTS 必須含它。 */
+  'tests/e2e-committee.cjs',
+  'tests/e2e-swr-wake.cjs',
+  'tests/e2e-thermometer-ui.cjs',
+  /* 日線／週線切換。這支斷言「畫出來的根數與首尾日期」，
+     而不是按鈕 class —— 只改旗標沒換序列時按鈕照樣會高亮，
+     不讀幾何根本抓不到。 */
+  'tests/e2e-timeframe.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

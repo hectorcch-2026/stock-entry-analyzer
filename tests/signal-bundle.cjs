@@ -610,24 +610,40 @@ t('G1 觀察項按 age 由新到舊排序', () => {
   }
 });
 
-t('G2 同 age 時見頂排在趨勢之前（風險先被看到）', () => {
+t('G2 同 age 時見頂排在見底與趨勢之前（風險先被看到）', () => {
   /*
    * 這不是外觀偏好：使用者由上往下讀，先看到的會被當成重點。
    * 同等新鮮度時把風險放在機會前面，與 R1 的不對稱性同一個理由。
+   *
+   * 加入見底（第三種 kind）後，這個位置的排序變成三段：
+   *   peak（風險） < trough（機會事件） < trend（方向狀態）
+   * 原本的測試假設「非 peak 即 trend」，那個二分在第三種 kind
+   * 出現後失效——所以這裡改成檢查完整次序，而不是只檢查後者。
    */
+  const ORDER = { peak: 0, trough: 1, trend: 2 };
   let checked = 0;
+  let sawTroughPair = 0;
   for (let i = 60; i < NVDA.length; i += 7) {
     const b = SB.build({ bars: NVDA.slice(0, i + 1) });
     for (let j = 1; j < b.observations.length; j++) {
-      if (b.observations[j].age === b.observations[j - 1].age
-        && b.observations[j].kind !== b.observations[j - 1].kind) {
-        eq(b.observations[j].kind, 'trend',
-          '同 age 時見頂沒有排在前面');
-        checked++;
-      }
+      const prev = b.observations[j - 1];
+      const cur = b.observations[j];
+      if (prev.age !== cur.age || prev.kind === cur.kind) continue;
+      const a = ORDER[prev.kind];
+      const c = ORDER[cur.kind];
+      ok(a != null && c != null, '出現未定義的 kind：' + prev.kind + ' / ' + cur.kind);
+      ok(a < c, '同 age 時排序錯誤：' + prev.kind + ' 排在 ' + cur.kind
+        + ' 之前（應為 peak < trough < trend）');
+      checked++;
+      if (prev.kind === 'peak' || cur.kind === 'trough') sawTroughPair++;
     }
   }
   ok(checked > 0, '掃描期間沒有遇到「同 age 不同 kind」的情況，這條規則沒被驗到');
+  /* 這條不是硬性要求（樣本裡可能剛好沒有），但把它印出來便於判斷 */
+  if (sawTroughPair === 0) {
+    console.log('    （註：本次掃描未遇到含 trough 的同 age 組合，'
+      + 'peak<trough 這一段僅由規則保證，未被樣本覆蓋）');
+  }
 });
 
 /* ==================================================================
@@ -938,6 +954,273 @@ t('K4 三個基準日的 prompt 區塊都帶出「偏空」與「高風險」', 
     ok(txt.indexOf('偏空') >= 0, `${c.date} 的 prompt 沒有寫出偏空`);
     ok(txt.indexOf('風險等級：**高**') >= 0, `${c.date} 的 prompt 沒有寫出風險高`);
   }
+});
+
+/* ==================================================================
+ * L. 見底訊號整合（與見頂對稱，且不得影響見頂）
+ * ================================================================== */
+
+section('L. 見底整合');
+
+const TRC = require(path.join(ROOT, 'lib', 'trough-core.js'));
+
+/**
+ * 在「見底核心缺席」的狀態下跑一次 build，然後把模組快取完全還原。
+ *
+ * 為什麼要這樣做而不是比對 gold 檔案：這裡要驗的命題是
+ * 「見底的加入沒有改變任何結論」。最直接的證明就是**同一份資料、
+ * 同一個版本，只把見底關掉**，看兩邊是否相同。gold 檔案會隨
+ * 其他參數漂移，反而遮住真正的差異。
+ */
+function buildWithoutTrough(bars) {
+  const SB_PATH = require.resolve(path.join(ROOT, 'lib', 'signal-bundle.js'));
+  const TR_PATH = require.resolve(path.join(ROOT, 'lib', 'trough-core.js'));
+  const Module = require('module');
+
+  const m = new Module(TR_PATH, null);
+  m.filename = TR_PATH;
+  m.loaded = true;
+  m.exports = {};
+  require.cache[TR_PATH] = m;
+  delete require.cache[SB_PATH];
+  try {
+    return require(SB_PATH).build({ bars });
+  } finally {
+    delete require.cache[SB_PATH];
+    delete require.cache[TR_PATH];
+  }
+}
+
+t('L1 見底核心已載入，且 build() 有實際產出見底觀察項', () => {
+  ok(TRC && typeof TRC.computeTroughs === 'function', 'trough-core 未匯出 computeTroughs');
+  const b = SB.build({ bars: NVDA });
+  eq(b.sources.trough.ok, true, 'sources.trough 不是 ok'
+    + '（note: ' + b.sources.trough.note + '）');
+  ok(b.sources.trough.signals > 0, '全序列沒有任何見底訊號，這條測試等於沒驗到');
+  ok(b.counts.trough !== undefined, 'counts 缺 trough 欄位');
+});
+
+t('L2 見底觀察項的欄位與見頂對稱', () => {
+  const b = SB.build({ bars: NVDA });
+  const t1 = b.observations.filter((o) => o.kind === 'trough');
+  ok(t1.length > 0, '找不到見底觀察項');
+  const PEAK_FIELDS = ['idx', 'date', 'age', 'fresh', 'label', 'detail', 'reliability', 'immediacy'];
+  for (const o of t1.slice(0, 5)) {
+    for (const f of PEAK_FIELDS) {
+      ok(Object.prototype.hasOwnProperty.call(o, f),
+        '見底觀察項缺欄位 ' + f + '（與見頂不對稱）');
+    }
+    ok(o.direction === 'bullish', '見底方向不是 bullish');
+    /* 真底欄位（對稱 peakDate/peakPrice/drawdownFromPeak） */
+    ok(o.troughDate != null && o.troughPrice != null, '缺 troughDate／troughPrice');
+    ok(o.reboundFromTrough != null, '缺 reboundFromTrough（對稱 drawdownFromPeak）');
+  }
+});
+
+t('L3 見底可靠度必須標記來源為 prior（未經回測）', () => {
+  /*
+   * 這條是防止最危險的誤讀：把宣告值當成實測精確率。
+   * 若哪天跑完回測、把來源改成 backtest，這條會失敗——那時
+   * 應該改成驗證新來源，而不是直接刪掉測試。
+   */
+  const b = SB.build({ bars: NVDA });
+  eq(b.sources.trough.reliabilitySource, 'prior',
+    'reliabilitySource 不是 prior，但回測報告還不存在（reports/trough-backtest/）');
+  for (const o of b.observations.filter((x) => x.kind === 'trough')) {
+    eq(o.reliabilitySource, 'prior', '觀察項沒帶 reliabilitySource');
+  }
+});
+
+t('L4 見底可靠度與 TroughCore 宣告的先驗值一致（不是另外填的）', () => {
+  const b = SB.build({ bars: NVDA });
+  const ts = b.observations.filter((o) => o.kind === 'trough');
+  ok(ts.length > 0, '沒有見底觀察項');
+  for (const o of ts) {
+    const prior = TRC.TROUGH_STAGE_PRIOR[o.stage];
+    ok(prior != null, '未知的見底型態：' + o.stage);
+    eq(o.reliability, prior,
+      `${o.stage} 的可靠度 ${o.reliability} 與核心宣告的 ${prior} 不一致`);
+  }
+});
+
+t('L5 見底 immediacy 的方向與見頂相反（已反彈越多越晚）', () => {
+  /*
+   * 見頂：drawdownFromPeak 接近 0 → immediate。
+   * 見底：reboundFromTrough 接近 0 → immediate。
+   * 兩者符號相反，這裡釘住見底那一側，防止有人照抄見頂的比較式。
+   */
+  const b = SB.build({ bars: NVDA });
+  const ts = b.observations.filter((o) => o.kind === 'trough');
+  ok(ts.length > 0, '沒有見底觀察項');
+  let sawImm = 0;
+  let sawLate = 0;
+  for (const o of ts) {
+    if (o.reboundFromTrough < 0.03) {
+      eq(o.immediacy, 'immediate', `${o.date} 反彈 ${o.reboundFromTrough} 卻標成 late`);
+      sawImm++;
+    } else {
+      eq(o.immediacy, 'late', `${o.date} 反彈 ${o.reboundFromTrough} 卻標成 immediate`);
+      sawLate++;
+    }
+  }
+  ok(sawImm + sawLate > 0, '沒有可驗證的樣本');
+  ok(sawImm > 0, '整個序列沒有任何「還追得上」的見底，樣本不足');
+});
+
+t('L6 有見頂時，見底絕不改寫 bias／risk／winner（需求硬約束）', () => {
+  /*
+   * 這是本次改動最核心的契約，也是唯一真正的「回歸」防線。
+   *
+   * 做法不是自己猜「應該是 bearish」，而是**與停用見底的結果逐項比對**。
+   * 理由：某些切點上，原本 winner 就是 trend 而不是 peak
+   * （例如見頂已過生鮮期、同時有多頭轉折——那是 freshBull 分支的
+   * 既有行為）。若硬寫「必須是 peak」，測的就不是回歸，而是我
+   * 對舊行為的誤解。
+   *
+   * 真正要釘住的性質是：**只要該切點有任何見頂觀察項，
+   * 見底在場與否都不得改變 bias／risk／winner。**
+   */
+  let checked = 0;
+  let sawPeakWinner = 0;
+  for (let i = 60; i < NVDA.length; i += 11) {
+    const bars = NVDA.slice(0, i + 1);
+    const withT = SB.build({ bars });
+    if (!withT.counts.peak) continue;
+
+    const without = buildWithoutTrough(bars);
+    const d = TC.isoDate(bars[bars.length - 1].t);
+
+    eq(withT.bias, without.bias,
+      `${d} 有見頂，但見底把 bias 從 ${without.bias} 改成 ${withT.bias}`);
+    eq(withT.risk, without.risk,
+      `${d} 有見頂，但見底把 risk 從 ${without.risk} 改成 ${withT.risk}`);
+    eq(withT.confidence, without.confidence,
+      `${d} 有見頂，但見底把 confidence 改了`);
+    eq(withT.winner ? withT.winner.kind : null,
+      without.winner ? without.winner.kind : null,
+      `${d} 有見頂，但見底把 winner 換掉了`);
+    if (without.winner && without.winner.kind === 'peak') sawPeakWinner++;
+    checked++;
+  }
+  ok(checked > 0, '掃描期間沒有遇到「有見頂」的切點，L6 等於沒驗');
+  ok(sawPeakWinner > 0,
+    '掃描期間沒有任何「見頂當 winner」的切點——這條最關鍵的分支沒被覆蓋到');
+});
+
+t('L7 沒有見頂時，新鮮見底能把 bias 轉多（對稱能力真的存在）', () => {
+  /*
+   * 與 L6 一體兩面：若見底永遠不能改方向，那它就是個沒用的裝飾。
+   * 這條證明「在沒有見頂的世界裡，見底確實能定調」。
+   *
+   * 注意不斷言 winner 一定是 trough：多頭轉折與見底同向且可能更新，
+   * winner 只是「代表敘述」。方向（bias）與風險才是判讀。
+   */
+  let found = 0;
+  for (let i = 60; i < NVDA.length; i += 5) {
+    const bars = NVDA.slice(0, i + 1);
+    const b = SB.build({ bars });
+    if (b.counts.peak > 0) continue;
+    if (!b.counts.trough) continue;
+    const fresh = b.observations.some((o) => o.kind === 'trough' && o.fresh);
+    if (!fresh) continue;
+    const d = TC.isoDate(bars[bars.length - 1].t);
+    eq(b.bias, 'bullish', `${d} 無見頂＋新鮮見底，bias 應為 bullish，實得 ${b.bias}`);
+    ok(b.risk !== 'none', `${d} 見底不該把風險歸零（可靠度未經回測）`);
+    found++;
+  }
+  ok(found > 0, '整個序列找不到「無見頂＋新鮮見底」的樣本，L7 等於沒驗');
+});
+
+t('L8 見頂與見底同時新鮮時，必須出現 peak-vs-trough 衝突', () => {
+  let found = 0;
+  for (let i = 60; i < NVDA.length; i += 3) {
+    const b = SB.build({ bars: NVDA.slice(0, i + 1) });
+    const fp = b.observations.some((o) => o.kind === 'peak' && o.fresh);
+    const ft = b.observations.some((o) => o.kind === 'trough' && o.fresh);
+    if (!fp || !ft) continue;
+    found++;
+    const c = b.conflicts.filter((x) => x.id === 'peak-vs-trough' || x.id === 'peak-stale-vs-trough');
+    ok(c.length > 0, '同時有新鮮見頂與見底，卻沒有產生任何 peak-vs-trough 類衝突'
+      + '——兩者矛盾被靜默掉了');
+    eq(c[0].severity, 'high', '這個衝突的嚴重度必須是 high');
+    /* 衝突必須真的處理，不是只列出 */
+    ok(/以見頂/.test(c[0].resolution) || /見頂訊號為準/.test(c[0].resolution),
+      '衝突的 resolution 沒有說明以見頂為準：' + c[0].resolution);
+    if (found >= 20) break;
+  }
+  ok(found > 0, '樣本裡沒遇到「同時新鮮」的情況，L8 等於沒驗');
+});
+
+t('L9 見底核心缺席時，整個 bundle 仍可運作（可選依賴的降級）', () => {
+  /*
+   * 模擬「靜態檔還沒更新」：把 trough-core 換成空 exports。
+   * 這時 build() 不能拋錯、不能讓 ok 變 false，
+   * 只能在 sources.trough 標記不可用。
+   */
+  const b = buildWithoutTrough(NVDA.slice(0, 400));
+
+  eq(b.sources.trough.ok, false, '見底缺席時 sources.trough 應為 ok:false');
+  eq(b.counts.trough, 0, '見底缺席時不該有見底觀察項');
+  ok(/未載入/.test(b.sources.trough.note), '沒有說明缺席原因：' + b.sources.trough.note);
+  /*
+   * 關鍵：ok **不能**因此變 false。
+   * 見底是後加的可選能力，缺席等於「少一個新功能」，不是「壞了」。
+   */
+  eq(b.ok, true, '見底缺席害得整個 bundle 變成 ok:false'
+    + '（把「少一個新功能」誤報成「壞了」）');
+});
+
+t('L10 見底缺席不影響判讀：與空 trough 的結果一致', () => {
+  /*
+   * 對照組：正常載入但序列本身沒有見底訊號。
+   * 兩者的 bias／risk／confidence 必須相同——否則代表
+   * 「見底核心在場與否」本身會改變結論，那是不該有的耦合。
+   *
+   * 切點是動態找的（不能硬寫第幾根）：見底的觸發位置會隨
+   * TroughCore 的參數變動，硬寫會讓測試在別人的改動下
+   * 以「前提變了」的形式失敗，看起來像程式壞了。
+   */
+  let bars = null;
+  for (let i = 60; i < NVDA.length; i += 3) {
+    const cand = NVDA.slice(0, i + 1);
+    const b = SB.build({ bars: cand });
+    /* 要「沒有見底」且「有見頂」，才算驗到耦合 */
+    if (b.counts.trough === 0 && b.counts.peak > 0) { bars = cand; break; }
+  }
+  ok(bars != null, '找不到「有見頂但無見底」的切點，L10 無法驗證');
+
+  const ref = SB.build({ bars });
+  eq(ref.counts.trough, 0, '動態挑到的切點其實有見底，邏輯錯誤');
+
+  const b = buildWithoutTrough(bars);
+
+  eq(b.bias, ref.bias, '見底核心缺席改變了 bias');
+  eq(b.risk, ref.risk, '見底核心缺席改變了 risk');
+  eq(b.confidence, ref.confidence, '見底核心缺席改變了 confidence');
+  eq(b.winner ? b.winner.kind : null, ref.winner ? ref.winner.kind : null,
+    '見底核心缺席改變了 winner');
+});
+
+t('L11 K1–K3 三個見頂基準日，加入見底後結論完全不變', () => {
+  for (const c of BASE) {
+    const b = SB.build({ bars: cutAt(c.date).bars });
+    eq(b.bias, 'bearish', `${c.date} 的 bias 被見底改寫成 ${b.bias}`);
+    eq(b.risk, 'high', `${c.date} 的 risk 被見底改寫成 ${b.risk}`);
+    ok(b.winner && b.winner.kind === 'peak', `${c.date} 的 winner 不是見頂`);
+  }
+});
+
+t('L12 prompt 區塊帶出見底的「未經回測」警語（防止 LLM 編造機率）', () => {
+  /* 找一個 winner 是見底的切點 */
+  let target = null;
+  for (let i = 60; i < NVDA.length; i += 5) {
+    const b = SB.build({ bars: NVDA.slice(0, i + 1) });
+    if (b.winner && b.winner.kind === 'trough') { target = b; break; }
+  }
+  ok(target != null, '找不到 winner 為見底的切點，無法驗證警語');
+  const txt = SB.toPromptBlock(target);
+  ok(/未經回測的先驗值/.test(txt), 'prompt 沒有警告見底可靠度未經回測');
+  ok(/真底/.test(txt), 'prompt 沒有寫出真底價位（與見頂的真頂不對稱）');
 });
 
 /* ==================================================================
