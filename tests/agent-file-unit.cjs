@@ -201,7 +201,7 @@ console.log('\n=== D 內建定義檔全部可載入 ===\n');
 
 t('D1 lib/agents/defs 下每個 .md 都能解析', () => {
   resetCache();
-  const agents = loadAgents({ toolNames: ['quote', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'], refresh: true });
+  const agents = loadAgents({ toolNames: ['quote', 'kline_signals', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'], refresh: true });
   if (!Array.isArray(agents) || agents.length < 4) {
     throw new Error(`內建 agent 太少（${agents ? agents.length : 0}），應至少 4 個`);
   }
@@ -213,7 +213,7 @@ t('D1 lib/agents/defs 下每個 .md 都能解析', () => {
 });
 
 t('D2 每個內建 agent 宣告的工具都真實存在（不是幻想）', () => {
-  const names = ['quote', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'];
+  const names = ['quote', 'kline_signals', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'];
   const agents = loadAgents({ toolNames: names, refresh: true });
   for (const a of agents) {
     for (const tn of a.resolvedTools) {
@@ -223,7 +223,7 @@ t('D2 每個內建 agent 宣告的工具都真實存在（不是幻想）', () =
 });
 
 t('D3 至少有一個 deep 與一個 quick（tier 影響預算，不能全部同一級）', () => {
-  const agents = loadAgents({ toolNames: ['quote', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'], refresh: true });
+  const agents = loadAgents({ toolNames: ['quote', 'kline_signals', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'], refresh: true });
   const tiers = new Set(agents.map((a) => a.tier));
   if (!tiers.has('deep') || !tiers.has('quick')) {
     throw new Error(`tier 分佈不對：${[...tiers].join(',')}`);
@@ -231,7 +231,7 @@ t('D3 至少有一個 deep 與一個 quick（tier 影響預算，不能全部同
 });
 
 t('D4 name 不重複（重複會讓白名單行為取決於 Map 插入序）', () => {
-  const agents = loadAgents({ toolNames: ['quote', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'], refresh: true });
+  const agents = loadAgents({ toolNames: ['quote', 'kline_signals', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'], refresh: true });
   const seen = new Set();
   for (const a of agents) {
     if (seen.has(a.name)) throw new Error(`重複的 agent 名稱：${a.name}`);
@@ -240,7 +240,7 @@ t('D4 name 不重複（重複會讓白名單行為取決於 Map 插入序）', (
 });
 
 t('D5 每個 agent 的 description 長度在可用範圍（10–400）', () => {
-  const agents = loadAgents({ toolNames: ['quote', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'], refresh: true });
+  const agents = loadAgents({ toolNames: ['quote', 'kline_signals', 'price_history', 'statements', 'news', 'market_regime', 'position_size', 'exit_plan'], refresh: true });
   for (const a of agents) {
     if (a.description.length < 10 || a.description.length > 400) {
       throw new Error(`${a.name} 的 description 長度 ${a.description.length} 超範圍`);

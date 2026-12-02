@@ -2151,6 +2151,191 @@
      */
     renderTrendStats();
     renderPeakStats();
+    renderResearchDigest();
+  }
+
+  /* ==================== 最近一次研究的摘要 ==================== */
+
+  /**
+   * 把「研究覆蓋層」跑完的結論，摘要顯示在 K 線頁。
+   *
+   * ── 為什麼需要這個區塊 ────────────────────────────────────
+   * 整合前，研究是一個關掉就消失的覆蓋層。使用者的動線是
+   * 「看 K 線 → 按研究 → 讀完 → 關掉 → 回到 K 線」，
+   * 回到 K 線時，剛剛那 60 秒得到的三個研究員結論只剩記憶。
+   * 而圖上那些箭頭還在——兩個都還在畫面上，卻無法互相對照。
+   *
+   * ── 為什麼不自動觸發研究 ──────────────────────────────────
+   * 一次研究要 20–60 秒、數次上游請求、以及 LLM 費用。
+   * 換一檔就自動跑一次，等於把「使用者主動要求」變成「每次換股都扣錢」。
+   * 所以只顯示**已存在的**摘要，沒有就整塊隱藏。
+   *
+   * ── 為什麼要能分辨「哪一檔的研究」────────────────────────
+   * 這是這類快取最經典的錯誤：從 NVDA 換到 AAPL，摘要還是 NVDA 的，
+   * 而畫面上沒有任何提示。使用者會把 NVDA 的結論讀成 AAPL 的。
+   * 所以 symbol 必須嚴格比對，不符就隱藏。
+   */
+  function renderResearchDigest() {
+    var box = $('researchDigest');
+    if (!box) return;
+
+    var d = window.SA && SA.research && typeof SA.research.lastDigest === 'function'
+      ? SA.research.lastDigest()
+      : null;
+
+    /* 沒有摘要、或摘要不是這一檔 → 隱藏。後者是防「張冠李戴」。 */
+    if (!d || !d.symbol) {
+      box.hidden = true;
+      /*
+       * 隱藏時**必須清空內容**，不能只設 hidden。
+       *
+       * 三個理由，都不是理論問題：
+       *   ① innerText 對 hidden 元素仍會回傳文字。任何讀取文字的功能
+       *      （瀏覽器 Ctrl+F、朗讀、複製整頁、無障礙工具）都會拿到
+       *      上一檔的結論——那正是這個區塊最該避免的事。
+       *   ② 若日後有人加了 `[hidden]{display:block}` 這類覆蓋樣式，
+       *      內容會直接漏出來，而測試只看 hidden 屬性是不會發現的。
+       *   ③ 換檔後留在 DOM 裡的舊結論，是一個「看不見但存在」的狀態：
+       *      任何人之後要排查「為什麼顯示錯的股票」，都會先被它誤導。
+       *
+       * 清空很便宜（這個區塊只有幾百字），而留著要付出解釋成本。
+       */
+      box.innerHTML = '';
+      return;
+    }
+
+    var cur = currentDetailSymbol();
+    if (!cur || String(cur).toUpperCase() !== String(d.symbol).toUpperCase()) {
+      box.hidden = true;
+      box.innerHTML = '';   /* 同上：隱藏就清空，不留殘影 */
+      return;
+    }
+
+    box.hidden = false;
+    box.className = 'trend-stats research-digest';
+
+    var ago = Math.round((Date.now() - d.studiedAt) / 60000);
+    var agoText = ago < 1 ? '剛剛' : (ago < 60 ? ago + ' 分鐘前' : Math.round(ago / 60) + ' 小時前');
+
+    var badge = d.mode === 'rule'
+      ? '<span class="ts-verdict weak">未經彙整</span>'
+      : '<span class="ts-verdict ok">AI 已彙整</span>';
+
+    var parts = [];
+    parts.push('<div class="ts-head">最近一次研究結論'
+      + '<span class="ts-scale">' + esc(d.symbol) + ' · ' + esc(agoText)
+      + ' · ' + d.agents + ' 位研究員'
+      + (d.failed ? '（' + d.failed + ' 位失敗）' : '')
+      + '</span>' + badge + '</div>');
+
+    /*
+     * 訊號與研究結論的一致性提示。
+     *
+     * 這是整個整合的核心價值：使用者能一眼看出「研究員的判斷」
+     * 與「圖上的箭頭」是否相符。若不符，那是他該去讀完整報告的訊號。
+     * 相符也不要說「已驗證」——兩者都不保證未來。
+     *
+     * ── 為什麼一定要呼叫 SignalBundle，不能在這裡自己判斷 ──────
+     * 這裡要比對的是「當時 SignalBundle 算出的 bias」與「現在 SignalBundle
+     * 算出的 bias」。若現在這一半自己寫（例如「有見頂就看空」），
+     * 那就變成拿 A 模組的輸出跟 B 模組的判定比——不一致時，
+     * 畫面會說「方向已改變」，但真正改變的其實是**算法**。
+     * 那種 bug 看起來像資料問題，實際上永遠不會自己好。
+     */
+    if (d.signals && d.signals.bias) {
+      var nowBias = currentSignalBias();
+
+      var same = nowBias && nowBias === d.signals.bias;
+      parts.push('<p class="ts-note">研究時的方向判定：<b>'
+        + esc(d.signals.biasLabel || d.signals.bias) + '</b>'
+        + '，風險 <b>' + esc(SIG_RISK_TXT[d.signals.risk] || d.signals.risk) + '</b>'
+        + (d.signals.conflicts ? '，當時有 ' + d.signals.conflicts + ' 項訊號衝突' : '')
+        + '。'
+        + (same
+          ? '目前圖上的訊號方向與之一致。'
+          : (nowBias ? '目前圖上的訊號方向已與研究時不同——請以最新圖形為準。' : ''))
+        + '</p>');
+    }
+
+    if (d.lead) {
+      /* 只顯示前兩段，全文在覆蓋層裡。用 <br> 保留段落感。 */
+      parts.push('<p class="ts-note rd-lead">'
+        + esc(d.lead).replace(/\n+/g, '<br>')
+        + '</p>');
+    }
+
+    parts.push('<p class="ts-foot rd-foot">'
+      + '<button type="button" class="rd-open" id="researchDigestOpen">重新開啟完整研究 →</button>'
+      + '<span class="rd-hint">摘要僅保留結論前兩段。重新整理頁面後消失。</span>'
+      + '</p>');
+
+    box.innerHTML = parts.join('');
+
+    var btn = $('researchDigestOpen');
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var sym = currentDetailSymbol();
+        if (sym && window.SA && SA.research) SA.research.open(sym);
+      });
+    }
+  }
+
+  /** 風險等級的中文（與 signal-bundle 的 riskText 一致） */
+  var SIG_RISK_TXT = { high: '高', elevated: '偏高', none: '未特別升高' };
+
+  /** SignalBundle.build 的結果快取（理由見 currentSignalBundle） */
+  var signalBundleCache = { key: null, res: null };
+
+  /**
+   * 用「與研究員完全相同的那一份判讀」算出目前圖上的 bias。
+   *
+   * ── 為什麼不沿用 state.peaks ───────────────────────────────
+   * state.peaks 只有見頂，沒有趨勢轉折、沒有綜合評分，
+   * 用它推 bias 等於「只看一半的證據卻下一個完整的結論」。
+   * 整合的意義就在於此：比對的兩邊必須是**同一個函式**算出來的。
+   *
+   * ── 為什麼要自己快取 ──────────────────────────────────────
+   * SignalBundle.build 會把整條序列的 EMA/RSI 與峰值重算一遍。
+   * 這支函式被 renderResearchDigest 呼叫，而後者掛在 drawChart 尾巴——
+   * drawChart 在滑鼠移動時每一幀都會跑。不快取就是每次 hover 都
+   * 重算 250 根 K 線的指標，畫面會明顯卡頓，而且沒人看得出原因。
+   *
+   * 快取鍵與 peakCacheKey 同構（代碼 + 長度 + 首尾時間戳）：
+   * 換股、換時間區間、或收到新的一根 K 線，三者任一發生就失效。
+   * 這比「記得在每個換股的地方清快取」可靠——那種寫法一定會漏。
+   */
+  function currentSignalBundle() {
+    var full = (state.kline && state.kline.candles && state.kline.candles.length)
+      ? state.kline.candles
+      : (state.data && state.data.series && state.data.series.daily) || null;
+    if (!full || full.length < 30) return null;
+
+    var SB = typeof window !== 'undefined' ? window.SignalBundle : null;
+    if (!SB || typeof SB.build !== 'function') return null;
+
+    var a = full[0] || {};
+    var b = full[full.length - 1] || {};
+    var key = ['sb', currentDetailSymbol(), full.length, a.t, b.t].join('|');
+    if (signalBundleCache.key === key) return signalBundleCache.res;
+
+    /*
+     * 只傳 bars，不傳 score／scoreLevel。
+     * 綜合評分是「伺服器算好放在 state.data.verdict」的東西，
+     * 但研究員那一側拿到的 score 是它自己在工具呼叫時傳的。
+     * 兩邊若來源不同，同一個 bias 名稱會指涉不同的證據。
+     * 這裡刻意兩邊都不傳評分，讓比對建立在「趨勢 + 見頂」這兩個
+     * 圖上真的畫得出來的訊號上——那是使用者眼睛能看到的部分。
+     */
+    var res = SB.build({ bars: full });
+    signalBundleCache.key = key;
+    signalBundleCache.res = res;
+    return res;
+  }
+
+  /** 目前圖上訊號的方向（給摘要區塊的一致性比對用）；取不到回 null */
+  function currentSignalBias() {
+    var b = currentSignalBundle();
+    return b && b.bias ? b.bias : null;
   }
 
   /**
@@ -4308,6 +4493,32 @@
         SA.research.open(sym);
       });
     }
+
+    /*
+     * 研究跑完 → 立刻更新 K 線頁的摘要區塊。
+     *
+     * ── 為什麼需要這個鉤子，而不是等下一次 drawChart ────────────
+     * 使用者的動線是：按「研究」→ 等 20~60 秒 → 讀完 → 關掉覆蓋層
+     * → 回到 K 線。若摘要只在 drawChart 時更新，而 drawChart 不會
+     * 因為研究完成而被觸發，那麼回到 K 線時看到的是**上一次**的摘要
+     * （或整塊空白）。使用者必須手動縮放一下圖表才會出現——
+     * 他不可能知道要這樣做，只會覺得「研究結論沒有留下來」。
+     *
+     * ── 為什麼用覆寫而不是 addEventListener ───────────────────
+     * SA.onResearchDone 是一個「單一接點」的設計（research.js 定義、
+     * 這裡覆寫）。用事件監聽會讓任何一個掛上去的模組都能改動畫面，
+     * 但這裡只需要本頁更新自己的一塊區域——一個函式欄位就夠，
+     * 而且誰覆寫了它一眼就看得到。
+     *
+     * ── 為什麼要包 try/catch ─────────────────────────────────
+     * 回呼是在 research.js 的請求完成路徑上執行的。這裡若拋錯，
+     * 會讓「已經成功拿到的研究結果」看起來像失敗（面板不會渲染完）。
+     * 監聽者的錯誤不該殃及主流程。
+     */
+    window.SA = window.SA || {};
+    SA.onResearchDone = function () {
+      try { renderResearchDigest(); } catch (e) { /* 摘要壞了不影響研究面板 */ }
+    };
 
     Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (b) {
       b.addEventListener('click', function () {

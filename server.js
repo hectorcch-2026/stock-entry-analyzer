@@ -330,7 +330,19 @@ async function resolveSymbol(input) {
  *   整個 lib/ 就會變成可下載的原始碼。
  *   這裡明列檔名，多一個檔案就要多改一行，那是刻意的摩擦。
  */
-const LIB_STATIC_ALLOW = new Set(['/lib/trend-core.js', '/lib/peak-core.js']);
+const LIB_STATIC_ALLOW = new Set([
+  '/lib/trend-core.js',
+  '/lib/peak-core.js',
+  /*
+   * signal-bundle 是把「趨勢 + 見頂 + 綜合評分」合成單一判讀的模組。
+   *
+   * 它必須供應給瀏覽器，否則前端只能自己再寫一份整合邏輯——
+   * 那就是本專案最不想重演的事：同一件事有兩個實作，
+   * 研究員看到的判讀與使用者看到的判讀會慢慢漂移。
+   * 它不含任何密鑰或內部評分權重（那些在 lib/analyzer.js，未列入白名單）。
+   */
+  '/lib/signal-bundle.js',
+]);
 const LIB_DIR = path.join(__dirname, 'lib');
 
 /** 靜態檔案服務 */

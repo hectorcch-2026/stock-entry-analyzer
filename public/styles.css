@@ -691,6 +691,53 @@ body {
   .peak-stats .ts-row .ts-m b[style] { font-size: 12px; }
 }
 
+/* ---------------- 最近一次研究結論（K 線頁） ----------------
+   同樣複用 .trend-stats 的版型（.ts-* 命名空間），這裡只補
+   它沒有的部分：與上方統計區塊的間距、結論正文的行距、
+   以及「重新開啟」按鈕。
+
+   為什麼間距要另外寫：.trend-stats + .peak-stats 已經被改成 8px，
+   但研究摘要接在見頂統計之後時，8px 會讓兩個區塊看起來是一體的
+   ——它們其實是不同性質的東西（一個是歷史統計，一個是當次結論），
+   需要更明顯的分隔。 */
+
+.research-digest { margin-top: 14px; }
+
+/* 結論正文。用 pre-line 保留原始換行但不撐出橫向捲動；
+   行高比 .ts-note 大一點，因為這是段落而不是一行說明。 */
+.research-digest .rd-lead {
+  line-height: 1.62;
+  white-space: pre-line;
+}
+
+/* 「重新開啟完整研究」——用文字連結的樣式而不是按鈕：
+   它是一個次要動作（主要動作是讀摘要），做成按鈕會搶走視線。
+   但觸控目標仍要夠大，所以加上 padding 而不是只靠文字本身。 */
+.research-digest .rd-open {
+  display: inline-block;
+  padding: 5px 0; margin-right: 10px;
+  background: none; border: 0;
+  color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+.research-digest .rd-open:hover { border-bottom-color: var(--accent); }
+.research-digest .rd-open:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px;
+}
+
+/* 說明文字：為什麼摘要會消失。這句不是裝飾——
+   使用者重整頁面後摘要不見時，若沒有這句話他會以為功能壞了。 */
+.research-digest .rd-hint {
+  font-size: 11.5px; color: var(--text-3); line-height: 1.5;
+}
+
+@media (max-width: 560px) {
+  /* 窄螢幕時按鈕與說明各佔一行，不要擠成一行折得很難讀 */
+  .research-digest .rd-open { margin-right: 0; }
+  .research-digest .rd-hint { display: block; margin-top: 2px; }
+}
+
 /* 行動端固定資訊列（A7）
    手指點在圖上時，浮動 tooltip 會被指腹遮住，因此窄螢幕改用
    「圖表正下方」的固定列顯示 OHLCV。桌面端不顯示（見響應式區塊）。 */
@@ -5491,6 +5538,111 @@ body.rs-locked { overflow: hidden; }
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text-3);
+}
+
+/* ---------------- K 線訊號（研究面板內） ----------------
+   這一塊的視覺任務很具體：讓使用者一眼看出
+   「現在是偏多還是偏空、有沒有衝突」，
+   而不是逐字讀完才懂。所以三件事：
+     ① 方向用大字 + 漲跌色（紅漲綠跌，與全站一致）
+     ② 見頂用 ▼ 深紅、多頭用 ▲ 紅、空頭用 ▼ 綠
+     ③ 衝突用左側粗線標記，比內文更醒目——
+        衝突是這一塊唯一需要「停下來看」的資訊。 */
+
+.rs-h3-note {
+  font-size: 11px; font-weight: 400; color: var(--text-3);
+  padding: 1px 7px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+
+.rs-sig-head {
+  display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.rs-sig-bias {
+  font-size: 16px; font-weight: 700; line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.rs-sig-bias.neg { color: var(--down); }
+.rs-sig-bias.pos { color: var(--up); }
+.rs-sig-bias.flat { color: var(--text-2); }
+.rs-sig-meta { font-size: 11.5px; color: var(--text-3); }
+.rs-sig-meta b { color: var(--text-2); font-weight: 600; }
+
+.rs-sig-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.rs-sig-item {
+  padding: 7px 0; border-top: 1px solid var(--border);
+  font-size: 12.5px; line-height: 1.55; color: var(--text-2);
+  /* 三欄：mark / name / when，detail 獨佔下一行 */
+  display: grid; grid-template-columns: 16px auto 1fr; gap: 0 7px;
+  align-items: baseline;
+}
+.rs-sig-item:first-child { border-top: none; padding-top: 2px; }
+.rs-sig-dot { font-size: 11px; line-height: 1; }
+.rs-sig-dot-peak { color: #b91c1c; }
+.rs-sig-dot-up { color: var(--up); }
+.rs-sig-dot-dn { color: var(--down); }
+.rs-sig-name { font-weight: 600; color: var(--text); }
+.rs-sig-when {
+  font-size: 11px; color: var(--text-3);
+  font-family: var(--mono); font-variant-numeric: tabular-nums;
+}
+.rs-sig-late {
+  grid-column: 2 / -1;
+  font-size: 10.5px; color: var(--warn);
+  padding: 0; margin-top: 1px;
+}
+.rs-sig-why {
+  grid-column: 2 / -1;
+  font-size: 11px; color: var(--text-3); line-height: 1.5;
+}
+
+.rs-sig-empty {
+  margin: 0 0 8px; font-size: 12px; line-height: 1.6; color: var(--text-3);
+}
+
+/* 衝突：左側粗線 + 淺底，是全區塊唯一需要「停下來」看的東西 */
+.rs-sig-conflicts {
+  margin: 10px 0 8px; padding: 9px 11px;
+  background: var(--warn-soft);
+  border-left: 3px solid var(--warn);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.rs-sig-h4 {
+  margin: 0 0 7px; font-size: 11.5px; font-weight: 700;
+  color: var(--warn); letter-spacing: .2px;
+}
+.rs-sig-conflict { margin-bottom: 9px; font-size: 11.5px; line-height: 1.6; }
+.rs-sig-conflict:last-child { margin-bottom: 0; }
+.rs-sig-conflict-sides {
+  font-weight: 600; color: var(--text-2); margin-bottom: 3px;
+}
+.rs-sig-vs {
+  display: inline-block; margin: 0 7px;
+  font-size: 10px; font-weight: 400; color: var(--text-3);
+}
+.rs-sig-conflict-res { color: var(--text); }
+.rs-sig-conflict-res b { color: var(--warn); }
+.rs-sig-conflict-why {
+  margin-top: 2px; color: var(--text-3); font-size: 11px;
+}
+
+.rs-sig-warn {
+  margin: 8px 0; padding: 7px 10px;
+  background: var(--up-soft); border-left: 2px solid var(--up);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 11px; line-height: 1.6; color: #8a1c1c;
+}
+.rs-sig-foot {
+  margin: 8px 0 0; padding-top: 7px;
+  border-top: 1px dashed var(--border);
+  font-size: 10.5px; line-height: 1.6; color: var(--text-3);
+}
+
+/* 窄螢幕：日期換到下一行，不要和名稱擠在同一列被截斷 */
+@media (max-width: 560px) {
+  .rs-sig-item { grid-template-columns: 16px 1fr; }
+  .rs-sig-when { grid-column: 2 / -1; }
 }
 
 /* ---------------- 模式標示 ---------------- */

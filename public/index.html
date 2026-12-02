@@ -475,6 +475,11 @@
            趨勢信號算「勝率」（未來往哪走），見頂信號算「精確率」（是不是真的頂）。
            兩者混在一起會讓讀者把 45% 的精確率當成 45% 的勝率。 -->
       <div class="trend-stats peak-stats" id="peakStats" hidden></div>
+      <!-- 最近一次多智能體研究的結論摘要。
+           只在使用者「這一檔」按過研究之後才出現，不自動觸發。
+           放在統計區塊之後，是因為它是外掛資訊（LLM 產生的判斷），
+           而上面兩塊是規則層的可驗證統計——後者更該先被看到。 -->
+      <div class="trend-stats research-digest" id="researchDigest" hidden></div>
     </section>
 
     <!-- 技術位表格 -->
@@ -1885,6 +1890,12 @@
      預設關閉（見 state.overlays.peak），因為它與趨勢信號回答的是
      兩個不同問題，同時全開會讓圖上一團箭頭。使用者要看得頂才開。 -->
 <script src="/lib/peak-core.js"></script>
+<!-- 信號整合層：把趨勢、見頂、綜合評分合成「方向 + 風險 + 衝突清單」。
+     同樣是單一來源——後端研究員的 kline_signals 工具呼叫的是同一支檔案，
+     前端的摘要區塊也呼叫它，兩邊措辭與判定才會一致。
+     必須排在 trend-core、peak-core 之後（它 require 這兩者），
+     且必須在 app.js 之前（app.js 載入時就會用到）。 -->
+<script src="/lib/signal-bundle.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
 <script src="/vcp.js"></script>

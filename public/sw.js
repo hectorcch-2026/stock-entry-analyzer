@@ -123,7 +123,16 @@
 //          必須升版：shell 清單多了一支必要資產（trend-core.js）。
 //          舊 shell 沒有預快取它，離線時 trend-core 取不到，
 //          app.js 的 computeTrend 會拿不到 TrendCore 而整層趨勢圖消失。
-const VERSION = 'v1.0.30';
+// v1.0.31：K 線信號與多智能體研究整合（新增 lib/signal-bundle.js）
+//          · 新增 signal-bundle：把趨勢／見頂／綜合評分合成
+//            「方向 + 風險 + 衝突清單」，前端與研究員共用同一份判定
+//          · K 線頁新增「最近一次研究結論」摘要區塊（#researchDigest）
+//          · 研究覆蓋層新增「K 線信號判讀」區塊（renderSignals）
+//          必須升版：shell 清單多了一支必要資產（signal-bundle.js），
+//          且 app.js／research.js／styles.css／index.html 全都改了。
+//          舊 shell 會供應沒有摘要區塊的 app.js 與沒有信號區塊的 research.js，
+//          使用者按完研究只會覺得「怎麼沒有反應」——而且沒有任何錯誤訊息。
+const VERSION = 'v1.0.31';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -139,6 +148,7 @@ const SHELL_ASSETS = [
   '/app.js',
   '/lib/trend-core.js',
   '/lib/peak-core.js',
+  '/lib/signal-bundle.js',
   '/common.js',
   '/screen.js',
   '/vcp.js',

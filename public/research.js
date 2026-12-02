@@ -174,7 +174,13 @@
       if (mySeq !== state.seq) return;   // 已被後來的請求或關閉取代
       state.busy = false;
       state.data = body;
+      /* 存一份摘要給 K 線頁回讀（見檔尾 lastDigest 的說明） */
+      lastDigest = makeDigest(symbol, body);
       renderResult(e, body);
+      /* 通知 K 線頁：若它正開著，可以立刻更新那一區塊 */
+      try {
+        if (typeof SA.onResearchDone === 'function') SA.onResearchDone(lastDigest);
+      } catch (err) { /* 監聽者出錯不該影響研究面板 */ }
     }).catch(function (err) {
       if (mySeq !== state.seq) return;
       state.busy = false;
@@ -267,6 +273,14 @@
 
     if (body.quote) parts.push(renderQuote(body.quote));
 
+    /*
+     * 訊號區塊放在 quote 之後、結論之前。
+     * 它是結論的前提：先看到「圖上畫了什麼」，才有辦法判斷
+     * 下面那段結論是否合理。放在結論之後，讀者只會用它驗證結論，
+     * 不會用它質疑結論。
+     */
+    if (body.signals) parts.push(renderSignals(body.signals));
+
     if (isRule) parts.push(renderRuleLayer(body));
     else if (body.answer) parts.push(renderAnswer(body));
 
@@ -342,6 +356,118 @@
         return '<div><dt>' + esc(r[0]) + '</dt><dd>' + r[1] + '</dd></div>';
       }).join('')
       + '</dl>'
+      + '</div>';
+  }
+
+  /* ---- K 線訊號（研究員看到的同一份） ---- */
+
+  /**
+   * 為什麼這個區塊要放在「行情快照」之後、「研究結論」之前：
+   *
+   * 它是研究結論的**前提**。使用者要先知道「圖上畫了什麼」，
+   * 才有辦法判斷下面那段結論是否合理。放在結論之後，就變成
+   * 「先看答案再看證據」，讀者只會用它來驗證結論，不會用它來質疑結論。
+   *
+   * ── 為什麼要標明 from ────────────────────────────────────
+   * signals.from 有兩個值：
+   *   'agent:kline_signals' —— 研究員真的查了，這就是它看到的
+   *   'rule:signal-bundle'  —— 沒跑 LLM，伺服器自己算的
+   * 兩者的內容可能一致，但「研究員有沒有看過」是不同的事。
+   * 若 AI 彙整結論與這裡的訊號矛盾，使用者需要知道該質疑哪一邊。
+   * 不標明，就無從判斷。
+   */
+  function renderSignals(sig) {
+    if (!sig) return '';
+
+    var RISK_TXT = { high: '高', elevated: '偏高', none: '未特別升高' };
+    var CONF_TXT = { high: '高', medium: '中', low: '低' };
+    var toneCls = sig.bias === 'bearish' ? 'neg' : sig.bias === 'bullish' ? 'pos' : 'flat';
+
+    var head = '<div class="rs-sig-head">'
+      + '<span class="rs-sig-bias ' + toneCls + '">' + esc(sig.biasLabel || '—') + '</span>'
+      + '<span class="rs-sig-meta">風險 <b>' + esc(RISK_TXT[sig.risk] || sig.risk || '—') + '</b></span>'
+      + '<span class="rs-sig-meta">信心 <b>' + esc(CONF_TXT[sig.confidence] || sig.confidence || '—') + '</b></span>'
+      + (sig.asOf && sig.asOf.date
+        ? '<span class="rs-sig-meta">截至 ' + esc(sig.asOf.date) + '</span>' : '')
+      + '</div>';
+
+    /* ---- 觀察項 ---- */
+    var obs = sig.observations || [];
+    var list = '';
+    if (obs.length) {
+      list = '<ul class="rs-sig-list">'
+        + obs.map(function (o) {
+          var isPeak = o.kind === 'peak';
+          /* 見頂一律用空色警示，多頭用紅（本專案紅漲綠跌） */
+          var mark = isPeak
+            ? '<span class="rs-sig-dot rs-sig-dot-peak">▼</span>'
+            : '<span class="rs-sig-dot ' + (o.kind === 'trend' ? 'rs-sig-dot-up' : 'rs-sig-dot-dn') + '">▲</span>';
+          var age = o.barsAgo == null ? '' : (o.barsAgo === 0 ? '當根'
+            : o.barsAgo + ' 根前');
+          var late = o.immediacy === 'late'
+            ? '<span class="rs-sig-late">已回落一段</span>' : '';
+          return '<li class="rs-sig-item">'
+            + mark
+            + '<span class="rs-sig-name">' + esc(o.label) + '</span>'
+            + '<span class="rs-sig-when">' + esc(o.date || '') + (age ? ' · ' + esc(age) : '') + '</span>'
+            + late
+            + (o.detail ? '<div class="rs-sig-why">' + esc(o.detail) + '</div>' : '')
+            + (isPeak && o.peakPrice != null
+              ? '<div class="rs-sig-why">真頂 ' + esc(o.peakDate || '')
+                + '，峰值 ' + fmt(o.peakPrice, 2)
+                + (o.drawdownFromPeak != null
+                  ? '，確認時已回落 ' + fmt(Math.abs(o.drawdownFromPeak) * 100, 1) + '%' : '')
+                + '</div>'
+              : '')
+            + '</li>';
+        }).join('')
+        + '</ul>';
+    } else {
+      list = '<p class="rs-sig-empty">最近一個月內沒有趨勢或見頂訊號。'
+        + '這不代表沒有風險，只代表規則沒有觸發。</p>';
+    }
+
+    /* ---- 衝突 ---- */
+    var cf = sig.conflicts || [];
+    var confBlock = '';
+    if (cf.length) {
+      confBlock = '<div class="rs-sig-conflicts">'
+        + '<h4 class="rs-sig-h4">訊號衝突（共 ' + cf.length + ' 項）</h4>'
+        + cf.map(function (c) {
+          return '<div class="rs-sig-conflict">'
+            + '<div class="rs-sig-conflict-sides">'
+            + (c.sides || []).map(function (s, i) {
+              return (i > 0 ? '<span class="rs-sig-vs">vs</span>' : '') + esc(s);
+            }).join('')
+            + '</div>'
+            + '<div class="rs-sig-conflict-res"><b>系統判定：</b>' + esc(c.resolution || '') + '</div>'
+            + (c.why ? '<div class="rs-sig-conflict-why">' + esc(c.why) + '</div>' : '')
+            + '</div>';
+        }).join('')
+        + '</div>';
+    }
+
+    /* ---- 來源健康度 ---- */
+    var src = sig.sources || {};
+    var srcWarn = '';
+    if ((src.trend && !src.trend.ok) || (src.peak && !src.peak.ok)) {
+      srcWarn = '<p class="rs-sig-warn">部分訊號源無法計算：'
+        + (src.trend && !src.trend.ok ? '趨勢（' + esc(src.trend.note || '資料不足') + '）' : '')
+        + (src.peak && !src.peak.ok ? '見頂（' + esc(src.peak.note || '資料不足') + '）' : '')
+        + '。方向判定可能只反映另一半。</p>';
+    }
+
+    return '<div class="rs-block rs-signals">'
+      + '<h3 class="rs-h3">K 線訊號'
+      + '<span class="rs-h3-note">'
+      + (sig.from === 'agent:kline_signals' ? '研究員已查閱' : '系統計算（研究員未查）')
+      + '</span></h3>'
+      + head
+      + list
+      + confBlock
+      + srcWarn
+      + '<p class="rs-sig-foot">箭頭是「收盤確認」的判定，確認時通常已從高點回落。'
+      + '正確用法是減碼、收緊停損或暫緩加碼，不是放空進場點。</p>'
       + '</div>';
   }
 
@@ -584,10 +710,67 @@
 
   /* ==================== 對外 ==================== */
 
+  /**
+   * 最近一次研究的摘要，供 K 線頁回讀。
+   *
+   * ── 為什麼要跨模組傳這一份 ────────────────────────────────
+   * 使用者的實際動線是「看 K 線 → 覺得怪 → 按研究 → 讀完關掉 → 回到 K 線」。
+   * 關掉的瞬間，那 60 秒得到的三個研究員結論就消失了，而 K 線頁完全
+   * 不知道剛剛發生過一次研究。於是「研究結論」與「圖上訊號」永遠
+   * 停在兩個互不相干的畫面裡，使用者得自己記住兩邊的話再去比對。
+   *
+   * 這裡只保留**摘要**（結論前幾行 + 有沒有失敗的研究員），
+   * 不保留全文——全文在覆蓋層裡看得到，塞進 K 線頁只會擠壓圖表。
+   *
+   * 存哪裡：記憶體（模組層變數），不進 localStorage。
+   *   理由：研究結果含 LLM 產生的內容，可能有幾千字；存本機
+   *   會讓「關掉瀏覽器隔天再開還看到昨天的結論」變成常態，
+   *   而那份結論是基於昨天的價格。記憶體版本在重新整理後消失，
+   *   這才是正確的語意（研究是針對「當下」的一次性動作）。
+   */
+  var lastDigest = null;
+
+  function makeDigest(symbol, body) {
+    if (!body) return null;
+    var answer = String(body.answer || '').trim();
+    /*
+     * 只取結論的前兩段。判斷依據：
+     * 系統提示要求四段（結論／依據／風險／研究覆蓋），
+     * 前兩段足以讓使用者想起「這份研究說了什麼」，
+     * 而「依據」以後的內容需要完整上下文才有意義，
+     * 截一半反而誤導。
+     */
+    var paras = answer.split(/\n\s*\n/).filter(function (p) { return p.trim(); });
+    var lead = paras.slice(0, 2).join('\n\n');
+
+    var runs = body.research || [];
+    var failed = runs.filter(function (r) { return r.status !== 'ok'; });
+
+    return {
+      symbol: symbol,
+      mode: body.mode || 'llm',
+      /* rule 模式沒有 answer，退回用 note 讓使用者知道為什麼 */
+      lead: lead || (body.mode === 'rule' ? '（未經彙整，僅原始資料）' : ''),
+      questions: body.question || '',
+      studiedAt: Date.now(),
+      agents: runs.length,
+      failed: failed.length,
+      /* 有沒有查到訊號、訊號結論是什麼——這是 K 線頁要顯示的重點 */
+      signals: body.signals ? {
+        bias: body.signals.bias,
+        biasLabel: body.signals.biasLabel,
+        risk: body.signals.risk,
+        conflicts: (body.signals.conflicts || []).length,
+      } : null,
+    };
+  }
+
   SA.research = {
     open: research,
     close: close,
-    /* 測試用：不開 UI，只確認模組載入與渲染函式存在 */
+    /* K 線頁回讀用 */
+    lastDigest: function () { return lastDigest; },
+    /* 測試用 */
     _renderText: renderText,
     _state: state,
   };
