@@ -819,17 +819,24 @@ const server = http.createServer(async (req, res) => {
      * 前端畫箭頭時要能回答「這個箭頭歷史上準不準」。
      * 沒有這個數字的箭頭只是裝飾，而使用者會當成建議。
      *
-     * 資料來源：`data/trend-backtest/latest.json`，由 `npm run trend:backtest`
+     * 資料來源：`reports/trend-backtest/latest.json`，由 `npm run trend:backtest`
      * 產出（scripts/trend-backtest/run.cjs）。**不在請求時即時計算**——
      * 那個回測要跑 500 檔 × 10 年，是分鐘級的批次工作，
      * 放進 HTTP 請求裡會直接逾時，而且每天結果都一樣，沒有即時算的價值。
+     *
+     * 為什麼路徑是 reports/ 而不是 data/（這一點踩過）：
+     *   Render 的持久磁碟掛在 data/（見 render.yaml），
+     *   **掛載點會蓋掉映像裡整個 data/ 目錄**。
+     *   檔案 commit 進 repo 也一樣讀不到，端點會一直回 404，
+     *   而程式看起來完全正常——最難查的那種錯。
+     *   reports/ 不參與磁碟掛載，是唯讀產出物的正確位置。
      *
      * 檔案不存在時回 404 + 明確代碼，不是 500：
      * 「還沒跑過回測」是正常狀態（新環境、剛 clone），
      * 不是伺服器故障。前端據此顯示「尚無統計資料」而不是報錯。
      */
     if (pathname === '/api/trend-backtest' && req.method === 'GET') {
-      const p = path.join(__dirname, 'data', 'trend-backtest', 'latest.json');
+      const p = path.join(__dirname, 'reports', 'trend-backtest', 'latest.json');
       if (!fs.existsSync(p)) {
         return sendError(res, 404, 'BACKTEST_ABSENT',
           '尚未產生趨勢信號回測報告',

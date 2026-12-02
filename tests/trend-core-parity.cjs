@@ -291,7 +291,7 @@ t('D2 回測腳本明確不做參數最佳化', () => {
 });
 
 t('D3 若已有 latest.json，其參數必須與當前核心一致', () => {
-  const p = path.join(ROOT, 'data', 'trend-backtest', 'latest.json');
+  const p = path.join(ROOT, 'reports', 'trend-backtest', 'latest.json');
   if (!fs.existsSync(p)) {
     // 尚未跑過回測不算失敗——但也不能當成通過
     console.log('      （尚未產生 latest.json，跳過）');
@@ -304,6 +304,46 @@ t('D3 若已有 latest.json，其參數必須與當前核心一致', () => {
       `參數 ${k} 不一致：報告 ${rep.cfg[k]} vs 程式 ${core.TREND_DEFAULTS[k]}。`
       + '回測報告描述的是舊參數，必須重跑。');
   }
+});
+
+t('D4 回測報告不得放在 data/（會被 Render 磁碟掛載蓋掉）', () => {
+  /**
+   * 這一條守的是一個**已經在正式環境發生過**的部署陷阱。
+   *
+   * render.yaml 把持久磁碟掛在 `/opt/render/project/src/data`，
+   * 而掛載點會整個取代映像裡的 data/ 目錄。
+   * 結果：latest.json 明明 commit 進 repo、`git ls-tree` 也看得到，
+   * 但雲端上 /api/trend-backtest 永遠回 404，前端顯示「尚未產生回測報告」。
+   *
+   * 為什麼特別難查：
+   *   · 程式碼正確、本地測試全綠
+   *   · 檔案在 git 裡也確實存在
+   *   · 只有「部署後讀不到」這個組合會壞，而它不在任何單元測試的視野裡
+   *
+   * 所以這條斷言直接檢查「產出目錄不在 data/ 底下」，
+   * 而不是等部署後才發現。
+   */
+  const bt = read('scripts/trend-backtest/run.cjs');
+  const m = bt.match(/const outDir = path\.join\(ROOT,\s*'([^']+)'/);
+  ok(m, '找不到回測的輸出目錄定義（run.cjs 結構已變，請確認這條斷言是否還有效）');
+  ok(m[1] !== 'data' && !m[1].startsWith('data/'),
+    `回測輸出在 ${m[1]}/，但 data/ 在雲端會被持久磁碟掛載遮蔽，`
+    + '報告會讀不到（詳見 render.yaml）。請改用 reports/。');
+});
+
+t('D5 server 讀取回測報告的路徑與產出位置一致', () => {
+  /**
+   * 產出端改了、讀取端沒改，是這種「檔案搬家」最典型的殘留。
+   * 兩邊都寫死字串，沒有任何編譯期或執行期檢查會發現它們不一致——
+   * 症狀同樣是 404 + 「尚未產生回測報告」，與「真的沒跑過」無法區分。
+   */
+  const srv = read('server.js');
+  const bt = read('scripts/trend-backtest/run.cjs');
+  const outM = bt.match(/const outDir = path\.join\(ROOT,\s*'([^']+)'\s*,\s*'([^']+)'/);
+  ok(outM, '找不到 run.cjs 的輸出目錄（含子目錄）定義');
+  const want = `${outM[1]}/${outM[2]}/latest.json`;
+  ok(srv.indexOf(`'${outM[1]}', '${outM[2]}', 'latest.json'`) > -1,
+    `server.js 沒有從 ${want} 讀取。產出與讀取路徑不一致 → 端點會一直 404。`);
 });
 
 console.log(`\n${'─'.repeat(64)}`);

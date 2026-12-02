@@ -572,7 +572,25 @@ function excessZ(signals, benchmark, n, type) {
 
   /* ============ 存檔（供前端讀取） ============ */
   const fs = require('fs');
-  const outDir = path.join(ROOT, 'data', 'trend-backtest');
+  /**
+   * 輸出路徑刻意放在 `reports/` 而不是 `data/`。
+   *
+   * 這不是品味問題，是一個會靜默失效的部署陷阱：
+   *   Render 的持久磁碟掛在 `/opt/render/project/src/data`（見 render.yaml），
+   *   **掛載點會整個蓋掉映像裡的 data/ 目錄**。
+   *   所以就算 latest.json 有 commit 進 repo，在雲端也永遠讀不到——
+   *   `/api/trend-backtest` 回 404，前端顯示「尚未產生回測報告」，
+   *   而程式看起來完全正常，沒有任何錯誤。
+   *
+   * 為什麼不改成把磁碟掛更深（例如 data/tracker）：
+   *   那會動到帳本路徑，而帳本是全服務唯一不能重算的檔案——
+   *   為了放一份唯讀統計去冒險搬帳本，風險與收益不成比例。
+   *
+   * 為什麼 reports/ 是對的：
+   *   它是**唯讀的產出物**（回測報告），與「執行期會寫入的快取」性質不同。
+   *   本來就不該和外掛磁碟的資料混在一起——那些是狀態，這是證據。
+   */
+  const outDir = path.join(ROOT, 'reports', 'trend-backtest');
   fs.mkdirSync(outDir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 10);
 
@@ -674,8 +692,10 @@ function excessZ(signals, benchmark, n, type) {
   };
   fs.writeFileSync(path.join(outDir, `summary-${stamp}.json`), JSON.stringify(summary, null, 2));
   fs.writeFileSync(path.join(outDir, 'latest.json'), JSON.stringify(summary, null, 2));
-  console.log(`  已寫出：data/trend-backtest/summary-${stamp}.json`);
-  console.log(`          data/trend-backtest/latest.json\n`);
+  console.log(`  已寫出：reports/trend-backtest/summary-${stamp}.json`);
+  console.log(`          reports/trend-backtest/latest.json\n`);
+  console.log('  注意：latest.json 是前端 /api/trend-backtest 的唯一來源，');
+  console.log('        必須 commit 進版控，否則部署後前端會顯示「尚未產生回測報告」。\n');
 })().catch((e) => {
   console.error('\n回測失敗：', e && e.stack ? e.stack : e);
   process.exitCode = 1;
