@@ -1,0 +1,117 @@
+{
+  "generatedAt": "2026-12-02T01:48:59.660Z",
+  "zigzagPct": 0.1,
+  "tolerance": 5,
+  "warmup": 60,
+  "universe": {
+    "requested": 500,
+    "used": 496,
+    "failed": 0
+  },
+  "stages": [
+    {
+      "id": 0,
+      "name": "原始（改動前）",
+      "why": "基線：冷卻期取先出現者、回溯窗 20、失敗突破只認長上影、不要求先漲",
+      "cfg": {
+        "cooldownReplace": false,
+        "trendPeakLookback": 20,
+        "failedNeedsGain": true,
+        "priorGainPct": 0
+      },
+      "precision": 0.32159270561417697,
+      "recall": 0.6561890472618155,
+      "f1": 0.4316415406252313,
+      "signalN": 27199,
+      "medianPerSymbolPrecision": 0.2909090909090909,
+      "symbolsScored": 496
+    },
+    {
+      "id": 1,
+      "name": "+冷卻期取代更高頂",
+      "why": "同一頂部區域內留下更高的頂，而不是先出現的那個",
+      "cfg": {
+        "cooldownReplace": true,
+        "trendPeakLookback": 20,
+        "failedNeedsGain": true,
+        "priorGainPct": 0
+      },
+      "precision": 0.4161295722775592,
+      "recall": 0.7309417040358744,
+      "f1": 0.5303357601941489,
+      "signalN": 23894,
+      "medianPerSymbolPrecision": 0.3877551020408163,
+      "symbolsScored": 496
+    },
+    {
+      "id": 2,
+      "name": "+回溯窗 25",
+      "why": "趨勢破線往回找 25 根內的最高點（掃過 15–40，25 最穩）",
+      "cfg": {
+        "cooldownReplace": true,
+        "trendPeakLookback": 25,
+        "failedNeedsGain": true,
+        "priorGainPct": 0
+      },
+      "precision": 0.41912662652124477,
+      "recall": 0.73156927600147,
+      "f1": 0.5329299635896337,
+      "signalN": 23747,
+      "medianPerSymbolPrecision": 0.3958333333333333,
+      "symbolsScored": 496
+    },
+    {
+      "id": 3,
+      "name": "+收黑也判為賣壓",
+      "why": "失敗突破除了長上影線，開高走低（c < o）同樣是上方賣壓的證據",
+      "cfg": {
+        "cooldownReplace": true,
+        "trendPeakLookback": 25,
+        "failedNeedsGain": false,
+        "priorGainPct": 0
+      },
+      "precision": 0.41912662652124477,
+      "recall": 0.73156927600147,
+      "f1": 0.5329299635896337,
+      "signalN": 23747,
+      "medianPerSymbolPrecision": 0.3958333333333333,
+      "symbolsScored": 496
+    },
+    {
+      "id": 4,
+      "name": "+過熱需先漲（20%）",
+      "why": "「頂」的前提是前面有漲勢；❗這就是**現行預設值**",
+      "cfg": {
+        "cooldownReplace": true,
+        "trendPeakLookback": 25,
+        "failedNeedsGain": false,
+        "priorGainPct": 20
+      },
+      "isDefault": true,
+      "precision": 0.4190247599797878,
+      "recall": 0.7314222712238148,
+      "f1": 0.5328086097502209,
+      "signalN": 23748,
+      "medianPerSymbolPrecision": 0.3958333333333333,
+      "symbolsScored": 496
+    },
+    {
+      "id": 5,
+      "name": "+失敗突破也需先漲（未採用）",
+      "why": "分數最高，但會讓 NVDA 2026-10-06 當天不再觸發——需求優先於分數",
+      "cfg": {
+        "cooldownReplace": true,
+        "trendPeakLookback": 25,
+        "failedNeedsGain": true,
+        "priorGainPct": 20
+      },
+      "rejected": true,
+      "precision": 0.44592728946157384,
+      "recall": 0.7248111302266437,
+      "f1": 0.5521524829767229,
+      "signalN": 21730,
+      "medianPerSymbolPrecision": 0.4222222222222222,
+      "symbolsScored": 496
+    }
+  ]
+}

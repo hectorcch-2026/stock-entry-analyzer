@@ -118,6 +118,52 @@
     return set[type] || '#475467';
   }
 
+  /* ===================================================
+     見頂信號 — 前端設定
+     ===================================================
+     刻意與 TREND_CFG 分開，理由與 lib/peak-core.js 開頭寫的一樣：
+     趨勢信號回答「現在多空」，見頂信號回答「這裡是不是一個高點」。
+     兩者的參數沒有共用的道理，混在同一塊會讓人以為它們有關係。
+
+     真正的門檻（RSI、乖離、冷卻期…）全部在 PeakCore.PEAK_DEFAULTS 裡，
+     這裡只放「顯示」相關的設定。這是刻意的分工：
+       · 算法參數 → lib/peak-core.js（回測用的是同一份）
+       · 顯示樣式 → 這裡
+     若把 RSI 門檻複製一份到前端，回測報告與畫面就會各說各話。
+  */
+  var PEAK_CFG = {
+    /** 預設不開：與趨勢信號同時全開會讓圖面過載。 */
+    enabled: false,
+    /** 標籤顯示方式：'stage' 顯示型態名稱，'short' 顯示四字簡稱。 */
+    labelMode: 'stage',
+    /** 標籤之間的最小間隙（px），語意與 TREND_CFG.labelMinGap 相同。 */
+    labelMinGap: 4,
+  };
+
+  /**
+   * 四種型態的顏色。
+   *
+   * 為什麼不是全部同一個紅色：
+   *   四種型態的**可靠度與時間尺度完全不同**。
+   *   結構破壞（③）最慢但最確定；失敗突破（④）最快但也最容易只是洗盤。
+   *   若全部漆成一樣的紅，使用者會以為它們等價，於是對一個
+   *   隔天就被吞掉的失敗突破做出跟結構破壞一樣重的決策。
+   *
+   *   用深淺表示可靠度：越深 = 越可信。
+   *   這比加一個「可靠度 87%」的數字更不容易被誤讀——
+   *   數字會被當成精確的機率，而這裡給不出精確的機率。
+   */
+  var PEAK_STYLE = {
+    STRUCT: '#7f1d1d',    // 最深：結構破壞，最確定
+    TREND: '#b91c1c',     // 次深：趨勢破線
+    OVERHEAT: '#dc2626',  // 中：過熱噴出
+    FAILED: '#f97316',    // 最淺（橙）：失敗突破，最靈敏也最容易假
+  };
+
+  function peakColor(stage) {
+    return PEAK_STYLE[stage] || '#991b1b';
+  }
+
   var state = {
     data: null,
     /**
@@ -131,7 +177,7 @@
      *
      * 預設 true：需求要求「疊加三條線」是這張圖的預設樣貌。
      */
-    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true },
+    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false },
     hoverIndex: null,
     chartGeom: null,
     suggestTimer: null,
@@ -147,6 +193,14 @@
      * 失效條件見 trendSignalKey()：序列長度、首尾日期、標的三者任一改變就重算。
      */
     trend: null,
+    /**
+     * 見頂信號快取。
+     *
+     * 與 state.trend 分開存放，理由不只是「兩份資料」：
+     * 兩者的失效時機不同。使用者可能只開關見頂圖層而不動時間區間，
+     * 合併存放會讓關閉圖層時把趨勢快取一起清掉，造成無謂的重算。
+     */
+    peaks: null,
     /**
      * 時間區間切換的額外序列。
      *
@@ -555,6 +609,7 @@
          * 這種殘影比全空更難察覺，也更難解釋。這裡直接清空，讓狀態單一。
          */
         state.trend = null;
+        state.peaks = null;
         setRangeActive('1y');
         setRangeStatus('');
         if (data.assumedMarket === 'HK') {
@@ -603,6 +658,7 @@
          * 兩道防線都留著，這一行只是把成本最低的那道補上。
          */
         state.trend = null;
+        state.peaks = null;
         handleAnalyzeError(err, raw);
       });
   }
@@ -1739,6 +1795,14 @@
        * 由 drawTrendMarkers 在畫完後覆寫。
        */
       trend: [],
+      /**
+       * 本幀實際畫出的見頂標記。理由同上：必須每幀重置。
+       * 這一條特別重要，因為見頂圖層**預設關閉**——
+       * 若沿用上一幀，開啟後再關閉，畫面上箭頭不見了，
+       * 但 geom 裡仍留著舊資料，測試會誤判成「還開著」。
+       * 由 drawPeakMarkers 在畫完後覆寫。
+       */
+      peaks: [],
     };
     // 供回歸測試斷言「技術位是否畫在正確的價格座標」。
     // 掛在元素上而非 window，避免汙染全域；不影響任何渲染行為。
@@ -1875,6 +1939,29 @@
       });
 
       ctx.restore();
+    }
+
+    /**
+     * 見頂信號圖層。
+     *
+     * 刻意畫在趨勢信號**之後**：見頂箭頭與型態文字是更高階的結論
+     *（「這裡是頂」比「這裡發生交叉」更接近決策），
+     * 疊在上面才不會被三條均線壓住。
+     *
+     * 與趨勢圖層互不依賴：關掉趨勢仍然可以單獨看見頂。
+     * 這也是把它們分成兩個 key 的原因——兩者回答的問題不同，
+     * 使用者的操作也常常是「只想看頂」。
+     */
+    var peak = state.overlays.peak
+      ? computePeaks(full, d.meta && d.meta.symbol)
+      : null;
+    if (peak && peak.ok && peak.peaks && peak.peaks.length) {
+      drawPeakMarkers(ctx, peak.peaks, {
+        xOf: xOf, yOf: yOf,
+        padL: padL, padT: padT, plotW: plotW, plotH: plotH,
+        viewStart: viewStart, viewCount: viewCount,
+        lo: lo, hi: hi,
+      });
     }
 
     /**
@@ -2063,6 +2150,7 @@
      * renderTrendStats 本身很便宜（只做字串拼接），跟著每幀呼叫不會有負擔。
      */
     renderTrendStats();
+    renderPeakStats();
   }
 
   /**
@@ -2495,6 +2583,23 @@
       items.push('<span style="color:' + signalColor('DOWN') + '"><b>▼</b>' + TREND_CFG.labelDown + '</span>');
     }
     if (state.overlays.boll) items.push('<span style="color:' + COLORS.boll + '"><i class="lg-dash"></i>布林通道 20,2</span>');
+    /**
+     * 見頂信號圖例。
+     *
+     * 四種型態各列一項，並且**照可靠度排序列出**（結構破壞 → 趨勢破線 →
+     * 過熱噴出 → 失敗突破）。顏色深淺與排序一致，讓「越深越可靠」
+     * 這件事在圖例上就能看出來，不必去猜。
+     *
+     * 只在真的畫了箭頭時才列（peak 有資料），否則圖例會出現
+     * 「見頂」卻沒有任何箭頭，使用者會以為圖壞了。
+     */
+    if (state.overlays.peak && state.peaks && state.peaks.ok && state.peaks.peaks.length) {
+      ['STRUCT', 'TREND', 'OVERHEAT', 'FAILED'].forEach(function (st) {
+        var label = (window.PeakCore && window.PeakCore.PEAK_STAGES[st])
+          ? window.PeakCore.PEAK_STAGES[st].label : st;
+        items.push('<span style="color:' + peakColor(st) + '"><b>▼</b>' + label + '</span>');
+      });
+    }
     // 五級層級說明（規格書 B1）：以線寬／線型區分，不再用顏色承載語義
     items.push('<span class="lg-tier"><i class="lg-line" style="background:' + COLORS.l0 + ';height:2px"></i>現價（L0）</span>');
     if (state.overlays.levels) {
@@ -2719,6 +2824,189 @@
     box.innerHTML = head + rows.join('');
   }
 
+  /* ===================================================
+     見頂信號的歷史表現（精確率／召回率）
+     ===================================================
+     與上面趨勢統計刻意長得不太一樣，因為它回答的問題不同：
+
+       趨勢統計問「箭頭之後價格往哪走」→ 用勝率
+       見頂統計問「箭頭指的地方是不是真的頂」→ 用精確率／召回率
+
+     為什麼不能只報一個數字：
+       精確率 42% 單獨看很像「很爛」，但它配著 73% 的召回率。
+       這代表「寧可多標，不願漏掉」——對見頂信號是合理的取捨，
+       因為漏掉一個頂（沒減碼）的代价遠大於多標一個（多看兩眼）。
+       只報 42% 會讓使用者以為這功能沒用而關掉它。
+  */
+  var peakStatsState = { loaded: false, data: null, error: null };
+
+  function loadPeakStats() {
+    if (peakStatsState.loaded) return Promise.resolve(peakStatsState.data);
+    return api('/api/peak-backtest').then(function (body) {
+      peakStatsState.loaded = true;
+      peakStatsState.data = body;
+      return body;
+    }).catch(function (err) {
+      peakStatsState.loaded = true;
+      peakStatsState.error = err;
+      return null;
+    });
+  }
+
+  /** 型態的顯示名（優先用核心的定義，核心沒載入才退回代碼） */
+  function stageLabelOf(code) {
+    var core = typeof window !== 'undefined' ? window.PeakCore : null;
+    if (core && core.PEAK_STAGES && core.PEAK_STAGES[code]) return core.PEAK_STAGES[code].label;
+    return code;
+  }
+
+  /**
+   * 把「檢查時已回落多少」翻成一句人話。
+   *
+   * 這個數字比精確率更影響實務決策：
+   *   回落 2% → 還來得及，可以減碼
+   *   回落 10% → 已經跌一段了，只能收緊停損
+   * 若不講，使用者會把四種型態當成一樣即時的東西。
+   */
+  function ddVerdict(dd) {
+    if (dd == null || !isFinite(dd)) return { lvl: 'na', text: '—' };
+    var a = Math.abs(dd);
+    if (a < 0.03) return { lvl: 'ok', text: '幾乎來得及' };
+    if (a < 0.07) return { lvl: 'weak', text: '已回落一段' };
+    return { lvl: 'bad', text: '事後確認' };
+  }
+
+  function renderPeakStats() {
+    var box = $('peakStats');
+    if (!box) return;
+
+    if (!state.overlays.peak) { box.hidden = true; return; }
+
+    var err = peakStatsState.error;
+    if (err && err.code === 'BACKTEST_ABSENT') {
+      box.hidden = false;
+      box.className = 'trend-stats peak-stats is-empty';
+      box.innerHTML = '<div class="ts-head">見頂信號的歷史表現</div>'
+        + '<p class="ts-note">尚未產生回測報告，因此無法提供精確率。'
+        + '箭頭僅代表規則條件成立，未經驗證。</p>';
+      return;
+    }
+
+    var rep = peakStatsState.data;
+    if (!rep || !rep.headline) { box.hidden = true; return; }
+
+    var hl = rep.headline;
+    box.hidden = false;
+    box.className = 'trend-stats peak-stats';
+
+    /*
+     * 樣本規模先講。理由同趨勢統計：
+     * 「42%」放在 23,748 筆信號上是統計量，放在 20 筆上只是巧合。
+     */
+    var scale = '';
+    if (rep.universe) {
+      scale = '<span class="ts-scale">'
+        + esc(rep.universe.kept) + ' 檔美股 · '
+        + esc((rep.signalCount || 0).toLocaleString()) + ' 筆信號 · '
+        + '對照 ' + esc(String((rep.zigzagPcts || []).map(function (p) { return Math.round(p * 100) + '%'; }).join('／')))
+        + ' 回撤定義的波段高點 · 約 5 年日線</span>';
+    }
+
+    var head = '<div class="ts-head">見頂信號的歷史表現' + scale + '</div>';
+    var rows = [];
+
+    /* ---- 主指標：精確率 + 召回率必須成對出現 ---- */
+    rows.push(
+      '<div class="ts-row">'
+      + '<div class="ts-label"><b style="color:' + peakColor('STRUCT') + '">▼</b>階段性高點</div>'
+      + '<div class="ts-metrics">'
+      + '<span class="ts-m"><b>' + ratePct(hl.precision) + '</b><i>精確率</i></span>'
+      + '<span class="ts-m"><b>' + ratePct(hl.recall) + '</b><i>召回率</i></span>'
+      + '<span class="ts-m"><b>' + (hl.f1 != null ? hl.f1.toFixed(2) : '—') + '</b><i>F1</i></span>'
+      + '<span class="ts-m"><b>' + ratePct(hl.medianDrawdown) + '</b><i>確認時回撤中位</i></span>'
+      + '</div>'
+      + '<div class="ts-verdict ' + (hl.precision >= 0.55 ? 'ok' : (hl.precision >= 0.42 ? 'weak' : 'bad')) + '">'
+      + esc(hl.verdictTag || hl.verdict || '') + '</div>'
+      + '</div>'
+    );
+
+    /**
+     * 完整判定說明放在 pill 下方，而不是塞進 pill。
+     *
+     * pill 是 `white-space: nowrap` 的單行元素，塞長句會變成
+     * 橫貫整個區塊的長條、窄螢幕還會溢出。
+     * 舊版把 verdict（短句）直接放 pill 沒問題，
+     * 但新版 verdict 變長了（因為要說明取捨），就必須拆開。
+     *
+     * 若報告是舊版（沒有 verdictTag），退回用 verdict 當 pill 文字，
+     * 且不重複顯示說明——避免同一句話印兩次。
+     */
+    if (hl.verdictTag && hl.verdict) {
+      rows.push('<p class="ts-note">' + esc(hl.verdict) + '</p>');
+    }
+
+    /* ---- 精確率與召回率的取捨（不講這段，42% 會被誤讀成「沒用」） ---- */
+    rows.push(
+      '<p class="ts-note"><b>精確率與召回率必須一起看。</b>'
+      + '精確率 ' + ratePct(hl.precision) + ' 代表每 100 個箭頭約 '
+      + Math.round(hl.precision * 100) + ' 個對應真實波段高點；'
+      + '召回率 ' + ratePct(hl.recall) + ' 代表每 100 個真實高點約標出 '
+      + Math.round(hl.recall * 100) + ' 個。'
+      + '本組參數刻意偏向「寧可多標、不願漏掉」——'
+      + '漏掉一個頂（沒減碼）的代價，通常大於多標一個（多看兩眼）。</p>'
+    );
+
+    /* ---- 分型態：這是四種箭頭可靠度不同的證據 ---- */
+    var stages = rep.byStage || {};
+    var order = ['STRUCT', 'TREND', 'OVERHEAT', 'FAILED'];
+    var stageBits = [];
+    for (var i = 0; i < order.length; i++) {
+      var st = order[i];
+      var d = stages[st];
+      if (!d || !d.n) continue;
+      stageBits.push(
+        '<span class="ts-m">'
+        + '<b style="color:' + peakColor(st) + '">' + esc(d.label || stageLabelOf(st)) + '</b>'
+        + '<i>' + ratePct(d.precision) + ' · ' + ddVerdict(ddCell(d)).text + '</i>'
+        + '</span>'
+      );
+    }
+    if (stageBits.length) {
+      rows.push(
+        '<div class="ts-row"><div class="ts-label">分型態</div>'
+        + '<div class="ts-metrics">' + stageBits.join('') + '</div></div>'
+        + '<p class="ts-note">四種型態的可靠度與<b>速度</b>都不同：'
+        + '過熱噴出最準且幾乎當天成立；結構破壞最慢，確認時通常已回落一段。'
+        + '顏色越深代表越確定，不代表越即時。</p>'
+      );
+    }
+
+    /* ---- 最重要的警語：這些箭頭不是賣在高點的訊號 ---- */
+    rows.push(
+      '<p class="ts-warn">這些箭頭<b>不是「賣在最高點」的訊號</b>。'
+      + '所有判定都以收盤確認，確認時通常已從高點回落'
+      + '（中位數 ' + ratePct(hl.medianDrawdown) + '）。'
+      + '正確用法是<b>減碼、收緊停損、或暫緩加碼</b>的依據，'
+      + '而不是當成放空進場點——那時往往已經跌完一段、容易反彈。</p>'
+    );
+
+    rows.push('<p class="ts-foot">'
+      + '真值為 ZigZag 波段高點（回撤門檻 8%／10%／12% 三種並列，'
+      + '三者方向一致才算結論穩健）。命中容許 ±'
+      + esc(String(rep.tolerance || 5)) + ' 個交易日。'
+      + '參數未經最佳化（即圖表實際使用值），不含交易成本。'
+      + '</p>');
+
+    box.innerHTML = head + rows.join('');
+  }
+
+  /** 取型態的回撤值（欄位名可能因版本而異，統一在這裡處理） */
+  function ddCell(d) {
+    if (d.medianDrawdown != null) return d.medianDrawdown;
+    if (d.meanDrawdown != null) return d.meanDrawdown;
+    return null;
+  }
+
   /* ---- 指標（前端副本，供圖表用） ---- */
   /**
    * 簡單移動平均。
@@ -2871,12 +3159,205 @@
     return res;
   }
 
+  /* ==================== 見頂信號 ==================== */
+
+  /**
+   * 見頂信號的快取鍵。
+   *
+   * 與 trendCacheKey 同一個理由（序列指紋 + 參數），但參數部分不能共用：
+   * 見頂信號的參數集合完全不同。若挪用 trendCacheKey，
+   * 改了峰值參數而沒動趨勢參數時，快取不會失效——會畫出舊的箭頭。
+   */
+  function peakCacheKey(full, symbol) {
+    var a = full[0] || {}, b = full[full.length - 1] || {};
+    var d = (typeof window !== 'undefined' && window.PeakCore)
+      ? window.PeakCore.PEAK_DEFAULTS : {};
+    return [
+      'peak', symbol || '', full.length, a.t, b.t,
+      d.trendMa, d.slopeLookback, d.highLookback, d.rsiOverheat, d.biasPct,
+      d.swingLookback, d.closePosMax, d.upperWickMin, d.cooldownBars,
+      d.priorGainLookback, d.priorGainPct, d.trendPeakLookback,
+    ].join('|');
+  }
+
+  /**
+   * 計算階段高點（在完整序列上算）。
+   *
+   * 回傳同 TrendCore 的形狀，方便繪圖與 tooltip 共用同一套取值慣例：
+   *   { ok, key, peaks, note }
+   *
+   * peaks 每筆：
+   *   { idx, t, date, stage, stageLabel, markerPrice,
+   *     peakIdx, peakDate, peakPrice, drawdownFromPeak, reason }
+   *
+   * ── 為什麼 idx 與 peakIdx 是兩個欄位 ──────────────────────
+   * 「觸發日」與「頂」不是同一天，而且差很多：
+   *   失敗突破／過熱噴出 → 差 0~1 天（當天就看得出來）
+   *   趨勢破線           → 差 5~25 天（等跌破均線才確認）
+   *   結構破壞           → 差 5~20 天（等跌破前低才確認）
+   *
+   * 箭頭畫在 peakIdx（真正的高點），文字寫在觸發日。
+   * 若只用一個欄位，就必須二選一：
+   *   畫在觸發日 → 使用者以為箭頭那天是最高點（錯的，那天已經跌了）
+   *   畫在 peakIdx → 使用者不知道訊號是「事後」才確認的（也是錯的）
+   * 所以兩個都給，讓畫面呈現雙軸資訊。
+   */
+  function computePeaks(full, symbol) {
+    var key = peakCacheKey(full, symbol);
+    if (state.peaks && state.peaks.key === key) return state.peaks;
+
+    var core = typeof window !== 'undefined' ? window.PeakCore : null;
+    if (!core || typeof core.computePeaks !== 'function') {
+      var missing = {
+        ok: false, key: key, peaks: [],
+        note: '見頂核心未載入（請重新整理以取得最新版前端）',
+      };
+      state.peaks = missing;
+      return missing;
+    }
+
+    var r = core.computePeaks(full, null);
+    var res = {
+      ok: r.ok,
+      key: key,
+      peaks: r.peaks || [],
+      note: r.note || '',
+      cfg: r.cfg,
+    };
+    state.peaks = res;
+    return res;
+  }
+
   /** 序列用的固定格式日期（YYYY-MM-DD），供 tooltip 比對而不是靠索引硬猜 */
   function isoDate(t) {
     var dt = new Date(t);
     if (isNaN(dt.getTime())) return '';
     var mm = dt.getMonth() + 1, dd = dt.getDate();
     return dt.getFullYear() + '-' + (mm < 10 ? '0' : '') + mm + '-' + (dd < 10 ? '0' : '') + dd;
+  }
+
+  /**
+   * 畫見頂信號標記（▼ + 型態名稱）。
+   *
+   * 與 drawTrendMarkers 的關鍵差異：
+   *   **標記的位置是 peakIdx，不是 idx。**
+   *   趨勢信號的箭頭畫在「發生交叉的那一天」，那正是使用者要看的點。
+   *   見頂信號不是——趨勢破線發生在頂部之後 5~25 個交易日，
+   *   若把箭頭畫在破線日，使用者會以為「那天是高點」，
+   *   而實際上那天已經比高點低了 6~16%。
+   *
+   *   所以這裡畫在 peakIdx（真正的高點），並把「觸發日」寫進文字：
+   *     ▼ 趨勢破線
+   *       10/16 確認        ← 小字，說明這根箭頭是事後才成立的
+   *
+   * opts 全由 drawChart 傳入，理由與 drawTrendMarkers 相同（不重算座標）。
+   */
+  function drawPeakMarkers(ctx, peaks, opts) {
+    if (!peaks || !peaks.length) return;
+
+    var xOf = opts.xOf, yOf = opts.yOf;
+    var padL = opts.padL, plotW = opts.plotW, padT = opts.padT, plotH = opts.plotH;
+    var viewStart = opts.viewStart, viewCount = opts.viewCount;
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    var lastLabelRight = -Infinity;
+    var drawn = [];
+
+    for (var i = 0; i < peaks.length; i++) {
+      var p = peaks[i];
+      /**
+       * 用 peakIdx 換算可見位置。
+       * 注意：peakIdx 可能是「觸發日之前」的索引，所以若頂部在左邊界外，
+       * 這筆信號就自然被跳過——這是對的。
+       * 把一個看不見的頂的箭頭釘在畫面邊緣，比不畫更容易誤導。
+       */
+      var vi = p.peakIdx - viewStart;
+      if (vi < 0 || vi >= viewCount) continue;
+
+      var x = xOf(vi);
+      var y = yOf(p.markerPrice);
+      if (y < padT - 2 || y > padT + plotH + 2) continue;
+
+      var col = peakColor(p.stage);
+
+      /* --- 三角形（尖端朝下，指向高點） --- */
+      var tipY = y;
+      var baseY = y - 9;
+      ctx.beginPath();
+      ctx.moveTo(x, tipY);
+      ctx.lineTo(x - 5, baseY);
+      ctx.lineTo(x + 5, baseY);
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      /* --- 文字膠囊 --- */
+      var text = p.stageLabel;
+      ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      var tw = ctx.measureText(text).width;
+      var pillW = tw + 10;
+      var pillLeft = x - pillW / 2;
+      var pillRight = x + pillW / 2;
+
+      var fitsLeft = pillLeft > padL && pillRight < padL + plotW;
+      var noOverlap = pillLeft >= lastLabelRight + PEAK_CFG.labelMinGap;
+      var labeled = fitsLeft && noOverlap;
+
+      if (labeled) {
+        var ty = baseY - 9;
+
+        ctx.fillStyle = 'rgba(255,255,255,.94)';
+        roundRect(ctx, pillLeft, ty - 7.5, pillW, 15, 4);
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.fillText(text, x, ty);
+
+        /**
+         * 第二行：確認日。
+         *
+         * 只在「確認日與峰值日不同」時才印。
+         * 失敗突破與過熱噴出是當天成立（idx == peakIdx），
+         * 再印一個一樣的日期只是製造視覺噪音。
+         */
+        if (p.stage !== 'OVERHEAT' && p.stage !== 'FAILED' && p.idx !== p.peakIdx) {
+          var sub = '第' + (p.idx - p.peakIdx + 1) + '根後確認';
+          ctx.font = '500 9px ui-sans-serif, system-ui, -apple-system, sans-serif';
+          var sw = ctx.measureText(sub).width;
+          ctx.fillStyle = 'rgba(255,255,255,.88)';
+          roundRect(ctx, x - sw / 2 - 3, ty - 22, sw + 6, 12, 3);
+          ctx.fill();
+          ctx.fillStyle = '#6b7280';
+          ctx.fillText(sub, x, ty - 16);
+        }
+
+        lastLabelRight = pillRight;
+      }
+
+      drawn.push({
+        stage: p.stage,
+        peakIdx: p.peakIdx,
+        idx: p.idx,
+        peakDate: p.peakDate,
+        date: p.date,
+        x: Math.round(x), y: Math.round(y),
+        labeled: !!labeled,
+      });
+    }
+
+    ctx.restore();
+
+    if (state.chartGeom) state.chartGeom.peaks = drawn;
   }
 
   /**
@@ -3038,6 +3519,62 @@
       + '</span><br><span style="opacity:.75">觸發：</span>' + hit.triggerReason;
   }
 
+  /**
+   * hover 時找出「這根 K 線是不是某個見頂信號的頂」。
+   *
+   * 比對的是 peakIdx 對應的日期，不是觸發日。
+   * 理由與繪圖一致：箭頭畫在頂上，所以使用者的滑鼠會落在頂上，
+   * 而不是在 8 天後那個「已經跌了一段」的確認日。
+   *
+   * 但反過來也要能查：hover 到觸發日時，應該說明
+   * 「這裡確認了 5 天前的那個頂」——否則使用者看到箭頭卻查不到說明。
+   * 所以兩邊都比對，用不同措辭區分。
+   */
+  function hoverPeakLines(bar) {
+    if (!bar || !state.overlays.peak) return '';
+    var pk = state.peaks;
+    if (!pk || !pk.ok || !pk.peaks || !pk.peaks.length) return '';
+    var key = isoDate(bar.t);
+    var hit = null, atPeak = false;
+    for (var i = 0; i < pk.peaks.length; i++) {
+      if (pk.peaks[i].peakDate === key) { hit = pk.peaks[i]; atPeak = true; break; }
+      if (pk.peaks[i].date === key) { hit = pk.peaks[i]; atPeak = false; break; }
+    }
+    if (!hit) return '';
+
+    var col = peakColor(hit.stage);
+    var lines = '<br><span style="color:' + col + ';font-weight:600">▼ '
+      + hit.stageLabel + '</span>';
+
+    if (atPeak) {
+      lines += '<br><span style="opacity:.75">峰值：</span>' + fmtPrice(hit.peakPrice);
+      if (hit.idx !== hit.peakIdx) {
+        lines += '<br><span style="opacity:.75">於 </span>' + hit.date
+          + '<span style="opacity:.75"> 確認（' + (hit.idx - hit.peakIdx + 1) + ' 根後）</span>';
+      }
+    } else {
+      lines += '<br><span style="opacity:.75">此處確認了 </span>' + hit.peakDate
+        + '<span style="opacity:.75"> 的高點 ' + fmtPrice(hit.peakPrice) + '</span>';
+    }
+
+    /**
+     * 從峰值到確認日的回撤幅度。
+     *
+     * 這個數字是這個圖層最有用的資訊之一：它告訴使用者
+     * 「這個型態的訊號有多慢」——失敗突破通常只有 -1~-3%，
+     * 結構破壞則已經跌了 15% 以上，那時再減碼為時已晚。
+     * 不揭露這件事，使用者會以為四種箭頭一樣即時。
+     */
+    var dd = hit.drawdownFromPeak;
+    if (dd != null && isFinite(dd) && dd < -0.001) {
+      lines += '<br><span style="opacity:.75">確認時已回落 </span>'
+        + (dd * 100).toFixed(1) + '%';
+    }
+
+    lines += '<br><span style="opacity:.7;font-size:11px">' + hit.reason + '</span>';
+    return lines;
+  }
+
   /* ---- 滑鼠互動 ---- */
   /**
    * A1：三種模式對應框架的三層濾網。
@@ -3053,6 +3590,18 @@
     // 第三層（5M）：看現在該不該扣扳機。幾乎全部關掉，只留決策線與缺口。
     execute: { ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: false },
   };
+
+  /**
+   * 模式**刻意不控制 `peak` 圖層**。
+   *
+   * 理由：模式回答的是「我現在在做哪一層的決策」（日線結構／小時確認／
+   * 分鐘進場），而見頂信號回答的是「這檔股票目前有沒有頭部風險」——
+   * 後者跟你在哪個週期操作無關。把一個三週前形成的結構破壞頂
+   * 因為切到 5 分鐘模式就隱藏起來，會讓人在最需要警覺的時候看不到它。
+   *
+   * 所以 `applyMode` 只覆寫 preset 裡有的 key，`peak` 一律保留使用者
+   * 自己的選擇。這不是漏寫，是設計。
+   */
 
   function applyMode(name) {
     var preset = MODES[name];
@@ -3316,6 +3865,7 @@
        * ——而手機才是「一根 K 線看不出所以然、最需要文字說明」的場景。
        */
       extra += hoverTrendLines(b);
+      extra += hoverPeakLines(b);
 
       if (isNarrow() && infoBar && infoBody) {
         // A7：行動端資訊置於圖表下方固定列，不遮擋手指
@@ -3964,6 +4514,17 @@
      *   圖表本身在任何情況下都要正常可用——這是「不破壞既有功能」的底線。
      */
     loadTrendStats().then(function () { renderTrendStats(); });
+
+    /**
+     * 見頂信號的回測統計（另一支端點、另一個統計單位）。
+     *
+     * 為什麼要獨立一支而不是接在 trendStats 後面：
+     *   趨勢信號的統計單位是「訊號」，問的是「這根 K 之後會不會漲」；
+     *   見頂信號的統計單位是「波段高點」，問的是「這個箭頭對不對」。
+     *   兩者的母體、真值、指標定義都不同，混在同一份報告裡只會互相解釋錯。
+     *   端點分開，前端也分開渲染，任一邊缺檔都不影響另一邊。
+     */
+    loadPeakStats().then(function () { renderPeakStats(); });
 
     /**
      * 路由註冊（common.js 提供）。

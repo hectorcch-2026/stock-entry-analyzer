@@ -19,6 +19,7 @@
     "test:adv": "node tests/adv-modules.mjs",
     "test:chart": "node tests/chart-overlays.mjs",
     "test:trend": "node tests/trend-signals.mjs",
+    "test:peak-e2e": "node tests/peak-signals.mjs",
     "test:forecast": "node tests/forecast-unit.cjs",
     "test:gate": "node scripts/test-gate-negative.js",
     "test:ac01": "node tests/ac01-regression.cjs",
@@ -92,7 +93,10 @@
     "test:vcp-tag-mut": "node tests/vcp-tag-mutation.cjs",
     "test:vcp-badge": "node tests/vcp-badge-render.mjs",
     "test:trend-core": "node tests/trend-core-parity.cjs",
-    "trend:backtest": "node scripts/trend-backtest/run.cjs"
+    "trend:backtest": "node scripts/trend-backtest/run.cjs",
+    "peak:backtest": "node scripts/peak-backtest/run.cjs",
+    "peak:ablation": "node scripts/peak-backtest/ablation.cjs",
+    "test:peak": "node tests/peak-core-parity.cjs"
   },
   "engines": {
     "node": ">=18"

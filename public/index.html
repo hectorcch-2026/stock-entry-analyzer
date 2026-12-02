@@ -449,6 +449,7 @@
         <div class="tab-group" role="group" aria-label="顯示層切換">
           <button class="tab active" data-overlay="ma">均線</button>
           <button class="tab active" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
+          <button class="tab" data-overlay="peak" title="階段性高點（四種型態：過熱噴出／失敗突破／結構破壞／趨勢破線）">見頂</button>
           <button class="tab active" data-overlay="levels">支撐壓力</button>
           <button class="tab active" data-overlay="vp">籌碼分佈</button>
           <button class="tab active" data-overlay="fvg">FVG 缺口</button>
@@ -470,6 +471,10 @@
       <!-- 趨勢信號的歷史表現。內容由 /api/trend-backtest 提供（批次回測結果），
            不是即時計算。沒有這一段，圖上的箭頭就只是裝飾——使用者會當成建議。 -->
       <div class="trend-stats" id="trendStats" hidden></div>
+      <!-- 見頂信號的歷史表現。與上面分開一格，因為它的統計單位不同：
+           趨勢信號算「勝率」（未來往哪走），見頂信號算「精確率」（是不是真的頂）。
+           兩者混在一起會讓讀者把 45% 的精確率當成 45% 的勝率。 -->
+      <div class="trend-stats peak-stats" id="peakStats" hidden></div>
     </section>
 
     <!-- 技術位表格 -->
@@ -1876,6 +1881,10 @@
 <!-- 趨勢信號核心：必須排在 app.js 之前。回測腳本 require 的是同一支檔案，
      前端若自己再實作一份，回測報告就不再描述「使用者看到的箭頭」。 -->
 <script src="/lib/trend-core.js"></script>
+<!-- 見頂信號核心：與 trend-core 一樣是「單一算法來源」。
+     預設關閉（見 state.overlays.peak），因為它與趨勢信號回答的是
+     兩個不同問題，同時全開會讓圖上一團箭頭。使用者要看得頂才開。 -->
+<script src="/lib/peak-core.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
 <script src="/vcp.js"></script>

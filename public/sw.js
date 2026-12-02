@@ -123,7 +123,7 @@
 //          必須升版：shell 清單多了一支必要資產（trend-core.js）。
 //          舊 shell 沒有預快取它，離線時 trend-core 取不到，
 //          app.js 的 computeTrend 會拿不到 TrendCore 而整層趨勢圖消失。
-const VERSION = 'v1.0.29';
+const VERSION = 'v1.0.30';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -138,6 +138,7 @@ const SHELL_ASSETS = [
   '/styles.css',
   '/app.js',
   '/lib/trend-core.js',
+  '/lib/peak-core.js',
   '/common.js',
   '/screen.js',
   '/vcp.js',

@@ -50,3 +50,7 @@ Thumbs.db
 
 # 回測逐日快照（latest.json 才是前端要的；帶日期的副本只是執行紀錄）
 reports/trend-backtest/summary-*.json
+
+# 見頂信號回測（同上：latest.json 是前端 /api/peak-backtest 的唯一來源，
+# 必須進版控；帶日期的副本只是執行紀錄，不必進）
+reports/peak-backtest/summary-*.json

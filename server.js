@@ -330,7 +330,7 @@ async function resolveSymbol(input) {
  *   整個 lib/ 就會變成可下載的原始碼。
  *   這裡明列檔名，多一個檔案就要多改一行，那是刻意的摩擦。
  */
-const LIB_STATIC_ALLOW = new Set(['/lib/trend-core.js']);
+const LIB_STATIC_ALLOW = new Set(['/lib/trend-core.js', '/lib/peak-core.js']);
 const LIB_DIR = path.join(__dirname, 'lib');
 
 /** 靜態檔案服務 */
@@ -841,6 +841,32 @@ const server = http.createServer(async (req, res) => {
         return sendError(res, 404, 'BACKTEST_ABSENT',
           '尚未產生趨勢信號回測報告',
           '請在伺服器執行 npm run trend:backtest 後重新整理');
+      }
+      const raw = await fs.promises.readFile(p, 'utf8');
+      const rep = JSON.parse(raw);
+      return sendJSON(res, 200, { ok: true, ...rep });
+    }
+
+    /*
+     * 見頂信號回測統計
+     * ────────────────────────────────────────────────────────────
+     * 與上面 trend-backtest 同一個模式：讀 `reports/peak-backtest/latest.json`
+     * （由 npm run peak:backtest 產出），不在請求時即時計算。
+     *
+     * 為什麼要獨立一個端點而不是併進 trend-backtest：
+     *   兩者的統計**單位不同**。趨勢信號算的是「勝率」（未來是否往某方向走），
+     *   見頂信號算的是「精確率／召回率」（是否命中真實波段高點）。
+     *   併成一個回應會讓前端很難說明「這個 45% 是什麼的 45%」——
+     *   而混淆這兩種百分比，正是最容易誤導使用者的地方。
+     *
+     * 同樣回 404 + BACKTEST_ABSENT 而不是 500：沒跑過回測是新環境的正常狀態。
+     */
+    if (pathname === '/api/peak-backtest' && req.method === 'GET') {
+      const p = path.join(__dirname, 'reports', 'peak-backtest', 'latest.json');
+      if (!fs.existsSync(p)) {
+        return sendError(res, 404, 'BACKTEST_ABSENT',
+          '尚未產生見頂信號回測報告',
+          '請在伺服器執行 npm run peak:backtest 後重新整理');
       }
       const raw = await fs.promises.readFile(p, 'utf8');
       const rep = JSON.parse(raw);

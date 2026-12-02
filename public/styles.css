@@ -660,6 +660,37 @@ body {
   .ts-label { min-width: 0; }
 }
 
+/* ---------------- 見頂信號的歷史表現 ----------------
+   直接複用 .trend-stats 的版型（同一個 .ts-* 命名空間），
+   只補三件它沒有的東西：與上方區塊的間距、第四種判定色、
+   以及分型態那一列的字級（型態名是中文四字，比「上升／下降」長）。 */
+
+/* 兩個統計區塊會相鄰出現，靠 margin 疊加會變成 24px，
+   這裡改成相鄰時只留 8px，避免圖例下方出現一條突兀的空白。 */
+.trend-stats + .peak-stats { margin-top: 8px; }
+
+/* .ts-verdict 原本只有 ok / weak / na 三態（趨勢只有「有效／無效」）。
+   見頂多了「精確率明顯偏低」這一態，用 warn 色而不是紅色——
+   紅色在本專案代表上漲，拿來當「不好」會語意衝突。 */
+.ts-verdict.bad {
+  background: var(--warn-soft); color: var(--warn); border-color: #f2ddb4;
+}
+
+/* 分型態那一列：型態名本身就是色票（四種箭頭顏色），
+   所以文字不再加粗到搶眼，只保留顏色作為與圖表的對應。 */
+.peak-stats .ts-row .ts-m b[style] {
+  font-size: 12.5px; font-weight: 700; letter-spacing: .2px;
+}
+/* 型態名的 i 行是「精確率 · 速度判定」，比趨勢那排多一個分隔點，
+   給一點行高避免小字擠在一起。 */
+.peak-stats .ts-row .ts-m i { line-height: 1.45; }
+
+@media (max-width: 640px) {
+  /* 四種型態在窄螢幕用兩欄排，不要一欄四行 */
+  .peak-stats .ts-metrics { gap: 10px 16px; }
+  .peak-stats .ts-row .ts-m b[style] { font-size: 12px; }
+}
+
 /* 行動端固定資訊列（A7）
    手指點在圖上時，浮動 tooltip 會被指腹遮住，因此窄螢幕改用
    「圖表正下方」的固定列顯示 OHLCV。桌面端不顯示（見響應式區塊）。 */

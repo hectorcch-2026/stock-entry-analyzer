@@ -1,0 +1,114 @@
+{
+  "generatedAt": "2026-12-02T01:51:36.986Z",
+  "generatedDate": "2026-12-02",
+  "cfg": {
+    "trendMa": 20,
+    "slopeLookback": 5,
+    "trendPeakLookback": 25,
+    "trendMinGainPct": 0,
+    "rsiPeriod": 14,
+    "highLookback": 20,
+    "rsiOverheat": 72,
+    "biasPct": 10,
+    "swingLookback": 10,
+    "closePosMax": 0.4,
+    "upperWickMin": 0.4,
+    "cooldownBars": 10,
+    "cooldownReplace": true,
+    "priorGainLookback": 20,
+    "priorGainPct": 20,
+    "failedNeedsGain": false,
+    "structBufferPct": 0,
+    "markerOffsetPct": 0.02
+  },
+  "zigzagPcts": [
+    0.08,
+    0.1,
+    0.12
+  ],
+  "tolerance": 5,
+  "universe": {
+    "requested": 500,
+    "kept": 496,
+    "failed": 0
+  },
+  "signalCount": 23748,
+  "signalsPerSymbol": 47.87903225806452,
+  "quality": {
+    "8%": {
+      "truthN": 23900,
+      "signalN": 23748,
+      "precision": 0.5545309078659255,
+      "recall": 0.62244174504892,
+      "f1": 0.5865271127936755,
+      "medianPerSymbolPrecision": 0.5434782608695652
+    },
+    "10%": {
+      "truthN": 14576,
+      "signalN": 23748,
+      "precision": 0.4190247599797878,
+      "recall": 0.7314222712238148,
+      "f1": 0.5328086097502209,
+      "medianPerSymbolPrecision": 0.3958333333333333
+    },
+    "12%": {
+      "truthN": 9791,
+      "signalN": 23748,
+      "precision": 0.32129021391275053,
+      "recall": 0.8066391796172957,
+      "f1": 0.4595416629024001,
+      "medianPerSymbolPrecision": 0.2857142857142857
+    }
+  },
+  "byStage": {
+    "STRUCT": {
+      "label": "結構破壞",
+      "n": 7291,
+      "hit": 2568,
+      "precision": 0.3522150596625977,
+      "meanDrawdown": -0.11317767410230758,
+      "medianDrawdown": -0.09714690024005923
+    },
+    "TREND": {
+      "label": "趨勢破線",
+      "n": 6120,
+      "hit": 2784,
+      "precision": 0.4549019607843137,
+      "meanDrawdown": -0.05966214883679918,
+      "medianDrawdown": -0.05349661007666462
+    },
+    "OVERHEAT": {
+      "label": "過熱噴出",
+      "n": 801,
+      "hit": 553,
+      "precision": 0.6903870162297129,
+      "meanDrawdown": -0.020194229185996143,
+      "medianDrawdown": -0.014291577725538573
+    },
+    "FAILED": {
+      "label": "失敗突破",
+      "n": 9536,
+      "hit": 4046,
+      "precision": 0.42428691275167785,
+      "meanDrawdown": -0.02437834544480238,
+      "medianDrawdown": -0.01985866246429624
+    }
+  },
+  "leadTime": {
+    "medianBars": 3,
+    "maxBars": 30,
+    "medianDrawdown": -0.045128290733082665,
+    "meanDrawdown": -0.06059281844790085,
+    "over10Pct": 0.17049856830048846,
+    "over20Pct": 0.026907529055078323
+  },
+  "headline": {
+    "precision": 0.4190247599797878,
+    "recall": 0.7314222712238148,
+    "f1": 0.5328086097502209,
+    "medianDrawdown": -0.045128290733082665,
+    "verdictTag": "寧可多標",
+    "verdict": "抓得到約 73% 的真實高點；代價是約 58% 的箭頭落在小頂或中繼位置，那些位置回撤通常不到 8%，ZigZag 不視為波段高點，但畫在圖上仍有提醒作用。",
+    "caveat": "所有信號都是「收盤確認」，確認時通常已從高點回落。這是見頂偵測的本質限制，不是參數問題。"
+  }
+}
