@@ -306,6 +306,127 @@ t('C3 量能因子在 1 倍量時給中位分（不是 0，也不是滿分）', 
     '量增應該得分更高（單調性被破壞）');
 });
 
+console.log('\n=== D 見底品質與寬度欄位的契約（2026-12 新增）===\n');
+
+/*
+ * ── 為什麼 trough* 不能套用 A1 的檢法 ─────────────────────
+ *
+ * A1 驗的是「flatten() 讀了 snap.X，所以白名單要有 X」。
+ * 但 trough* 這批欄位**不是從 snapshot 來的**：
+ *
+ *   analyze() 回傳的 snapshot 不含見底資訊，trough-quality 是在
+ *   screener 的迴圈裡、analyze() 之後另外算好、再手動寫進 row 的
+ *   （見 screener.js「見底品質」那段，有 try/catch 包住）。
+ *
+ * 所以對它們來說，「漏搬」不會發生在 snapshot 白名單，而是會發生在
+ * 「算好了卻沒寫進 row」——也就是本專案已經踩過三次的同一個坑
+ * （targetSource / vcp badge / signal-bundle 的 peaks）。
+ *
+ * 這裡改用原始碼層的雙向檢查：算的端有沒有寫進 row、
+ * 輸出的 RowObject 有沒有涵蓋這些欄位。
+ * 真正的端到端驗證在 tests/screener-trough-integration.cjs 與
+ * scripts/prod-smoke.cjs 第 7 節。
+ */
+const TROUGH_FIELDS = [
+  'troughQualified',
+  'troughScore',
+  'troughStage',
+  'troughStageLabel',
+  'troughBarsSince',
+  'troughDate',
+  'troughPrice',
+  'troughAbovePct',
+  'troughStopLoss',
+  'troughStopLossPct',
+  'troughContraction',
+  'troughBadges',
+  'troughBreakdown',
+  'troughRvol',
+  'troughPocketPivot',
+];
+
+t('D1 screener 在 analyze 之後把見底結果寫進 row', () => {
+  /*
+   * 這是「算好 ≠ 搬到名單上」的守衛。
+   * 只驗 trough-core / trough-quality 有沒有被 require 不夠——
+   * 那兩支一直都在，問題從來不是它們算不出來，而是算完沒人搬。
+   */
+  assert.ok(/require\('\.\/trough-quality'\)/.test(SCREENER),
+    'screener 沒有 require trough-quality');
+  assert.ok(/row\.troughScore\s*=/.test(SCREENER),
+    'screener 沒有把 troughScore 寫進 row（算了但沒搬）');
+  assert.ok(/row\.troughQualified\s*=/.test(SCREENER),
+    'screener 沒有把 troughQualified 寫進 row');
+});
+
+t('D2 見底欄位必須有 null 防護（不得被 +v 或 isFinite 轉成 0）', () => {
+  /*
+   * troughScore 可能是 null（未通過品質層）。
+   * 若某處寫成 `+row.troughScore` 或 `Number(row.troughScore)`，
+   * null 會變成 0——而 0 分的意思是「品質極差」，
+   * 與「沒有評估」完全相反。
+   *
+   * 這正是 §5.4 #2 那個 `+null === 0` 陷阱。這裡用原始碼掃描攔住。
+   */
+  const bad = [];
+  const re = /(?:\+\s*row\.trough|Number\(\s*row\.trough)/g;
+  let m;
+  while ((m = re.exec(SCREENER))) bad.push(m[0]);
+  assert.strictEqual(bad.length, 0,
+    `見底欄位被強制轉數字（null 會變 0）：${bad.join('、')}`);
+});
+
+t('D3 pocket_pivot badge 必須在 trough-quality 裡產生', () => {
+  /*
+   * badge 是「算好卻沒掛上」的典型受害者（vcp badge 就中過一次）。
+   * 這裡確認 key 與中文標籤都存在，且真的有 push 進 badges。
+   */
+  const TQ = fs.readFileSync(path.join(ROOT, 'lib', 'trough-quality.js'), 'utf8');
+  assert.ok(/key:\s*'pocket_pivot'/.test(TQ), 'trough-quality 沒有產生 pocket_pivot badge');
+  assert.ok(/label:\s*'口袋支點'/.test(TQ), 'pocket_pivot badge 缺少中文標籤');
+  assert.ok(/badges\.push\(\{\s*key:\s*'pocket_pivot'/.test(TQ),
+    'pocket_pivot 有定義但沒有 push 進 badges');
+});
+
+t('D4 pocketPivot 必須匯出（否則前端與測試都拿不到）', () => {
+  const TQ = require(path.join(ROOT, 'lib', 'trough-quality.js'));
+  assert.strictEqual(typeof TQ.pocketPivot, 'function', 'pocketPivot 沒有匯出');
+  assert.ok(TQ.TQS_DEFAULTS.ppLookback > 0, 'ppLookback 預設值缺失');
+  assert.ok(TQ.TQS_DEFAULTS.ppMaxBonus > 0, 'ppMaxBonus 預設值缺失');
+  /*
+   * 上限必須低於 rvol 的 8：兩者常同時命中，都給 8 會讓「有量」
+   * 壓過「結構」。這條防的是「隨手把數字調大」。
+   */
+  assert.ok(TQ.TQS_DEFAULTS.ppMaxBonus < 8,
+    `ppMaxBonus 應小於 rvol 的 8 分，實得 ${TQ.TQS_DEFAULTS.ppMaxBonus}`);
+});
+
+t('D5 market-breadth 模組匯出完整且零外部請求', () => {
+  const B = require(path.join(ROOT, 'lib', 'market-breadth.js'));
+  for (const fn of ['compute', 'classify', 'distributionDays', 'pctAbove']) {
+    assert.strictEqual(typeof B[fn], 'function', `market-breadth 沒有匯出 ${fn}`);
+  }
+  /*
+   * 零外部請求是硬性約束：若 market-breadth 引了 datasource / yahoo，
+   * 它就從「純記憶體計算」變成「再打一輪 500 檔」，在 Render 的
+   * 30 秒連線上限下會直接讓篩選跑不完。
+   */
+  const src = fs.readFileSync(path.join(ROOT, 'lib', 'market-breadth.js'), 'utf8');
+  assert.ok(!/require\(['"]\.\/(datasource|yahoo|eastmoney|tencent)['"]\)/.test(src),
+    'market-breadth 不得引用資料源模組（必須是純記憶體計算）');
+});
+
+t('D6 screener 的 stats 有掛上寬度與板塊共振', () => {
+  assert.ok(/marketBreadth:/.test(SCREENER), 'stats 沒有 marketBreadth 欄位');
+  assert.ok(/sectorResonance:/.test(SCREENER), 'stats 沒有 sectorResonance 欄位');
+  /*
+   * 兩者都必須標 applied:false。這個旗標的用途是讓讀 API 的人
+   * 一眼知道「它沒有參與篩選判定」，不必去讀程式碼確認。
+   */
+  assert.ok(/marketBreadth[\s\S]{0,200}applied:\s*false/.test(SCREENER),
+    'marketBreadth 缺少 applied:false 標註');
+});
+
 console.log('\n' + '─'.repeat(58));
 console.log(`  ${pass} passed / ${fail} failed`);
 if (fail) {

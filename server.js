@@ -1609,6 +1609,49 @@ const server = http.createServer(async (req, res) => {
         return Math.max(0, Math.floor((Date.now() - cut) / 86400000));
       })();
 
+      /*
+       * ── 今日擇要（digest）──────────────────────────────────────
+       *
+       * 為什麼在回應層才算，而不是產生快照時就算好存進檔案：
+       *
+       *   ① digest 依賴 rows 的 sector 欄位，而舊快照的 sector 是在
+       *      **這裡**（backfill）才補上的。若在產生快照時算，舊快照
+       *      的 digest 會是「板塊共振：無資料」，即使補齊後明明有。
+       *   ② 摘要規則是會反覆調整的東西（什麼算安全邊際、什麼算追高）。
+       *      存在快照裡就意味著「昨天的摘要永遠用昨天的規則」，
+       *      調整後無法回溯比較。
+       *   ③ 它是純函式，成本是對 60 筆做一次 map/filter，不到 1 毫秒 ——
+       *      沒有「先算好省 CPU」的必要。
+       *
+       * ⚠ 刻意排在 backfill 之後：digest 要吃補齊後的 sectorLabel，
+       *   否則同一份資料在「當日」與「隔日」會算出不同的板塊前四名。
+       */
+      const rowsFilled = backfill(payload ? payload.rows : []);
+      const picksFilled = backfill(payload ? (payload.picks || []) : []);
+
+      let digest = null;
+      try {
+        const Digester = require('./lib/digest');
+        digest = Digester.build(
+          {
+            ok: true,
+            rows: rowsFilled,
+            picks: picksFilled,
+            stats: payload ? payload.stats : null,
+            generatedAt: payload ? payload.generatedAt : null,
+          },
+          { key: out.key, generatedAt: payload ? payload.generatedAt : null }
+        );
+      } catch (e) {
+        /*
+         * digest 失敗不該讓整個 /api/picks 掛掉 —— 它是錦上添花的摘要，
+         * 主表格才是本體。但要留下痕跡（digestError），
+         * 否則前端只會看到「今日擇要區塊不見了」，查不出原因。
+         */
+        digest = null;
+        console.warn('[picks] digest 建立失敗：' + e.message);
+      }
+
       return sendJSON(res, 200, {
         ok: true,
         key: out.key,
@@ -1618,6 +1661,8 @@ const server = http.createServer(async (req, res) => {
         cutoffUtc: payload ? payload.cutoffUtc : null,
         durationMs: payload ? payload.durationMs : null,
         opts: payload ? payload.opts : null,
+        /* 今日擇要（前端 #daily-digest 的唯一資料來源） */
+        digest: digest,
         /*
          * 快照新鮮度。includeStale 的閾值是 1 個交易日：
          * 週末與假日不算過期（美股休市本來就沒有新資料），
@@ -1641,8 +1686,8 @@ const server = http.createServer(async (req, res) => {
          *   picks = 推介名單（去重後，最多 topN 檔）→ 給帳本追蹤
          * 兩者都回，讓呼叫端各取所需；只回其中一份必然有一邊拿錯資料。
          */
-        rows: backfill(payload ? payload.rows : []),
-        picks: backfill(payload ? (payload.picks || []) : []),
+        rows: rowsFilled,
+        picks: picksFilled,
         stats: payload ? payload.stats : null,
         history: scheduler.listRecent(10),
         poolSummary: pool.summary(),

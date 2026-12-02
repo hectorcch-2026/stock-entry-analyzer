@@ -7529,3 +7529,388 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   .cm-verdict-label { font-size: 15px; }
   .cm-lv b { font-size: 18px; }
 }
+
+/* ===================================================
+   今日擇要（#daily-digest）
+   ===================================================
+   這塊放在導覽列下方、所有主視圖之上，是使用者進站看到的第一個
+   有內容的東西。因此它的視覺優先序必須高於一般 .card，但不能
+   搶過主表格 —— 它是「先看結論」的那一層，不是主角。
+
+   色彩決策：
+     · 燈號三色沿用專案既有語意（優先用 --down/--warn/--up 對應
+       綠/琥珀/紅），不另外引入色相。
+     · ⚠ 這裡刻意**不用** --up（紅）表示「好」：本專案的紅=漲，
+       但「大盤綠燈（可進攻）」在視覺上應該是綠色。這個不對稱是
+       刻意的 —— 燈號講的是「風險狀態」，不是「漲跌」。
+       為避免讀者混淆，燈號區塊的紅色只出現在「修正」，
+       且一定伴隨 🛑 橫幅與「僅限觀察」字樣。
+     · 距底距離另立色階（dg-near/ok/far/hot），因為「離底很遠」
+       在見底策略裡是壞事，不能沿用 clsOf 的 pos/neg。
+
+   版面：
+     · 手機（<=720px）：精選卡片單欄、漏斗允許水平捲動。
+     · 桌面：卡片自動填滿，最多 4 欄（8 檔正好兩列）。
+   =================================================== */
+
+.daily-digest {
+  max-width: 1180px;
+  margin: 0 auto 16px;
+  padding: 16px 18px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  /*
+   * min-width:0 不可省。
+   *
+   * 這個元素是 <main class="wrap"> 的子項。若 .wrap 是 flex/grid，
+   * 子項的 min-width 預設是 auto —— 意思是「不得小於內容的固有寬度」。
+   * 而這塊裡面有漏斗（.dg-stages 的內容總寬 424px），於是整塊被撐到
+   * 424px 寬，連帶讓整頁水平溢出。
+   *
+   * 實測（360px / 320px viewport）：docW 424 > vw，是由 .dg-stage
+   * 這幾個 flex 子項撐出來的。加上 min-width:0 之後，容器才允許
+   * 比內容窄，內部的 overflow-x:auto 才有機會生效。
+   */
+  min-width: 0;
+}
+
+/* ---------------- 抬頭 ---------------- */
+.dg-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.dg-head-l { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.dg-title {
+  font-size: 17px; font-weight: 700; color: var(--text); letter-spacing: .2px;
+}
+.dg-date {
+  font-family: var(--mono); font-size: 12px; color: var(--text-3);
+}
+.dg-head-r { display: flex; align-items: center; gap: 8px; }
+
+.dg-cache {
+  font-size: 11.5px; padding: 3px 8px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-3);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.dg-cache.is-stale {
+  background: var(--warn-soft); color: var(--warn); border-color: #f0dcb8;
+}
+
+.dg-refresh {
+  width: 30px; height: 30px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 15px; line-height: 1; cursor: pointer;
+  color: var(--text-2); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 50%;
+  transition: background .14s, border-color .14s, color .14s;
+}
+.dg-refresh:hover { background: var(--brand-soft); border-color: #c7d7fb; color: var(--brand); }
+.dg-refresh:disabled { opacity: .5; cursor: default; }
+.dg-refresh.is-spin { animation: dg-spin .9s linear infinite; }
+@keyframes dg-spin { to { transform: rotate(360deg); } }
+
+/* ---------------- 紅燈警示橫幅 ---------------- */
+/*
+ * 這是整塊唯一使用「實心紅底」的地方。
+ * 理由：這條訊息需要中斷閱讀動線，不能只是一個看起來像資訊的標籤。
+ * 對比度：#fff on #b91c1c = 6.47:1，過 WCAG AA。
+ */
+.dg-alert {
+  display: flex; gap: 11px; align-items: flex-start;
+  padding: 12px 14px; margin-bottom: 14px;
+  background: #b91c1c; color: #fff;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 2px 10px -4px rgba(185, 28, 28, .5);
+}
+.dg-alert-ico { font-size: 18px; line-height: 1.15; flex: none; }
+.dg-alert-body { min-width: 0; }
+.dg-alert-body strong { display: block; font-size: 14px; margin-bottom: 3px; }
+.dg-alert-body p {
+  margin: 0; font-size: 12.5px; line-height: 1.55;
+  color: rgba(255, 255, 255, .92);
+}
+
+/* ---------------- 大盤燈號 ---------------- */
+.dg-regime {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  margin-bottom: 14px;
+}
+/* 三色外框：綠=順風、琥珀=壓力、紅=修正、灰=資料不足 */
+.dg-regime.dg-up { background: var(--down-soft); border-color: #b8e6cf; }
+.dg-regime.dg-pressure { background: var(--warn-soft); border-color: #f0dcb8; }
+.dg-regime.dg-correction { background: var(--up-soft); border-color: #f7c9c9; }
+.dg-regime.dg-unknown { background: var(--surface-2); border-color: var(--border); }
+
+.dg-regime-top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+}
+
+.dg-pill {
+  display: inline-block; flex: none;
+  font-size: 13px; font-weight: 700;
+  padding: 5px 12px; border-radius: 999px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.dg-regime.dg-up .dg-pill { color: var(--down); border-color: #9bd9ba; }
+.dg-regime.dg-pressure .dg-pill { color: var(--warn); border-color: #e8cfa0; }
+.dg-regime.dg-correction .dg-pill { color: var(--up); border-color: #efb3b3; }
+.dg-regime.dg-unknown .dg-pill { color: var(--text-3); }
+
+.dg-metrics { display: flex; gap: 14px; flex-wrap: wrap; }
+.dg-metric { display: inline-flex; align-items: baseline; gap: 5px; }
+.dg-metric i {
+  font-style: normal; font-size: 11.5px; color: var(--text-3); white-space: nowrap;
+}
+.dg-metric b {
+  font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--text);
+}
+.dg-metric.is-na b { color: var(--text-3); font-weight: 500; }
+
+.dg-reasons {
+  margin: 9px 0 0; padding-left: 18px;
+  font-size: 12px; line-height: 1.7; color: var(--text-2);
+}
+.dg-reasons li + li { margin-top: 1px; }
+
+.dg-advice {
+  margin: 9px 0 0; font-size: 12.5px; font-weight: 600; line-height: 1.55;
+  color: var(--text);
+}
+.dg-caveat {
+  margin: 8px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--text-3);
+}
+
+/* ---------------- 區塊標題（漏斗／精選共用） ---------------- */
+.dg-sec-title {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  font-size: 13px; font-weight: 700; color: var(--text);
+  margin-bottom: 10px;
+}
+.dg-src {
+  font-size: 11px; font-weight: 600; padding: 2px 8px;
+  border-radius: 999px; background: var(--brand-soft); color: var(--brand);
+  border: 1px solid #d3e0fb;
+}
+.dg-src.is-warn {
+  background: var(--warn-soft); color: var(--warn); border-color: #f0dcb8;
+}
+
+/* ---------------- 漏斗 ---------------- */
+.dg-funnel { margin-bottom: 16px; }
+
+.dg-stages {
+  display: flex; align-items: stretch; gap: 4px;
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+  padding-bottom: 3px;
+  /*
+   * 兩條一起才擋得住水平溢出：
+   *   min-width: 0      → 允許這個 flex 容器比內容窄（否則 min-width:auto）
+   *   max-width: 100%   → 不得超出父層
+   * 少了任何一條，5 層漏斗在 320–360px 上都會把整頁撐寬。
+   */
+  min-width: 0;
+  max-width: 100%;
+}
+.dg-stage {
+  flex: none;
+  display: flex; flex-direction: column; align-items: center;
+  gap: 1px; min-width: 76px;
+  padding: 7px 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.dg-stage i {
+  font-style: normal; font-size: 10.5px; color: var(--text-3);
+  white-space: nowrap;
+}
+.dg-stage b {
+  font-family: var(--mono); font-size: 17px; font-weight: 700; color: var(--text);
+  line-height: 1.2;
+}
+.dg-stage em {
+  font-style: normal; font-family: var(--mono);
+  font-size: 10px; color: var(--text-3);
+}
+/* 最後一層（精選）用藍框強調：那是結論 */
+.dg-stage:last-child {
+  background: var(--brand-soft); border-color: #c7d7fb;
+}
+.dg-stage:last-child b { color: var(--brand); }
+
+.dg-arrow {
+  flex: none; align-self: center;
+  font-size: 15px; color: var(--border-strong); line-height: 1;
+}
+
+.dg-blocked {
+  margin: 9px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--text-2);
+}
+
+/* ---------------- 精選卡片 ---------------- */
+.dg-top { margin-bottom: 16px; }
+
+.dg-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 9px;
+  /*
+   * grid 子項同樣預設 min-width:auto，卡片內有 nowrap 的 .dg-sym / .dg-bars，
+   * 在 320px 上會把格子撐到比 1fr 更寬。加 min-width:0 讓 1fr 真的能縮。
+   */
+  min-width: 0;
+}
+/* 卡片本身也要能縮，否則裡面的 nowrap 文字照樣頂出來 */
+.dg-card { min-width: 0; }
+
+.dg-card {
+  position: relative;
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 10px 11px 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  text-decoration: none; color: inherit;
+  transition: border-color .14s, box-shadow .14s, transform .14s;
+}
+.dg-card:hover {
+  border-color: #c7d7fb;
+  box-shadow: 0 4px 14px -8px rgba(29, 78, 216, .35);
+  transform: translateY(-1px);
+}
+
+.dg-card-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.dg-sym {
+  font-family: var(--mono); font-size: 14.5px; font-weight: 700; color: var(--text);
+  letter-spacing: .3px;
+}
+.dg-score {
+  font-family: var(--mono); font-size: 12.5px; font-weight: 700;
+  color: var(--brand);
+  background: var(--brand-soft); border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.dg-name {
+  font-size: 11px; color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.dg-card-mid {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+}
+.dg-above {
+  font-family: var(--mono); font-size: 12.5px; font-weight: 700;
+}
+/* 距底色階：貼底 → 安全 → 偏遠 → 追高 */
+.dg-near { color: var(--down); }
+.dg-ok { color: #0b7a4b; }
+.dg-far { color: var(--warn); }
+.dg-hot { color: var(--up); }
+.dg-na { color: var(--text-3); }
+
+.dg-stage-l {
+  font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.dg-card-bot {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 10.5px; color: var(--text-3);
+}
+.dg-bars, .dg-amp { font-family: var(--mono); white-space: nowrap; }
+
+.dg-badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 1px; }
+.dg-badge {
+  font-size: 10px; padding: 1px 7px; border-radius: 999px;
+  background: var(--down-soft); color: var(--down);
+  border: 1px solid #b8e6cf;
+  white-space: nowrap;
+}
+
+/* 跨日標記：貼在卡片右上角外緣，不佔內文空間 */
+.dg-tag {
+  position: absolute; top: -7px; right: 8px;
+  font-size: 9.5px; font-weight: 700; line-height: 1;
+  padding: 3px 7px; border-radius: 999px;
+  box-shadow: 0 1px 4px rgba(16, 24, 40, .16);
+}
+.dg-tag-new { background: var(--brand); color: #fff; }
+.dg-tag-up { background: #d97706; color: #fff; }
+
+/* ---------------- 三組重點 ---------------- */
+.dg-hl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.dg-hl-block {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.dg-hl-safe { background: var(--down-soft); border-color: #c6ebd8; }
+.dg-hl-vol { background: var(--brand-soft); border-color: #d3e0fb; }
+.dg-hl-hot { background: var(--up-soft); border-color: #f7c9c9; }
+
+.dg-hl-title {
+  font-size: 11.5px; font-weight: 700; color: var(--text);
+  margin-bottom: 7px;
+}
+
+.dg-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.dg-chip {
+  display: inline-flex; align-items: baseline; gap: 5px;
+  padding: 3px 9px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  font-family: var(--mono); font-size: 12px; font-weight: 700;
+  color: var(--text); text-decoration: none;
+  transition: border-color .14s, background .14s;
+}
+.dg-chip:hover { border-color: var(--brand); background: var(--brand-soft); }
+.dg-chip em {
+  font-style: normal; font-family: inherit;
+  font-size: 10px; font-weight: 600; color: var(--text-3);
+}
+.dg-chip.is-hot em { color: var(--up); font-weight: 700; }
+.dg-chip.is-plain {
+  font-family: inherit; font-size: 11.5px; font-weight: 600;
+  cursor: default;
+}
+.dg-chip.is-plain:hover { border-color: var(--border-strong); background: var(--surface); }
+
+.dg-hl-empty, .dg-hl-note {
+  margin: 0; font-size: 11px; line-height: 1.55; color: var(--text-3);
+}
+.dg-hl-note { margin-top: 6px; }
+
+/* ---------------- 響應式 ---------------- */
+@media (max-width: 720px) {
+  .daily-digest { padding: 13px 13px 15px; margin-bottom: 13px; border-radius: var(--radius-sm); }
+  .dg-title { font-size: 15.5px; }
+  .dg-metrics { gap: 10px; }
+  .dg-cards { grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 8px; }
+  .dg-stage { min-width: 66px; padding: 6px 9px; }
+  .dg-stage b { font-size: 15px; }
+  .dg-hl { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 380px) {
+  .dg-cards { grid-template-columns: 1fr 1fr; }
+  .dg-sym { font-size: 13.5px; }
+}

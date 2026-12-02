@@ -81,6 +81,20 @@
     </div>
   </aside>
 
+  <!-- ============ 今日擇要 ============
+      放在主視圖之上、導覽之下。
+
+       為什麼在這個位置：
+         它回答的是「今天該不該看、該看哪幾檔」，這件事在使用者
+         決定要切到哪一頁之前就該知道。放進選股頁裡面的話，
+         只逛 K 線預測的人就看不到大盤燈號了。
+
+       為什麼用 <section> 包起來而不是無標籤的 div：
+         它是獨立可摘取的一段內容（aria-label 讓螢幕閱讀器能跳過
+         或直接定位）。內容由 digest.js 產生，這裡只留空殼——
+         空殼的 hidden 由該模組控制，避免「資料還沒到就先閃一個空框」。 -->
+  <section id="daily-digest" class="daily-digest" aria-label="今日擇要" hidden></section>
+
   <!-- ============ 檢視一：K 線預測 / 個股詳情 ============ -->
   <div id="viewChart">
 
@@ -2072,6 +2086,12 @@
 <script src="/lib/signal-bundle.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
+
+<!-- 今日擇要。必須排在 screen.js 之後：
+     它與 screen.js 都會打 /api/picks，但 digest 只認「每日快照」那一份，
+     即時篩選不碰它。載入順序在後，確保 screen.js 的 SA.onRoute 已註冊，
+     digest 的 load() 才能掛在同一個路由事件上。 -->
+<script src="/digest.js"></script>
 <script src="/vcp.js"></script>
 <script src="/tracker.js"></script>
 <script src="/watchlist.js"></script>

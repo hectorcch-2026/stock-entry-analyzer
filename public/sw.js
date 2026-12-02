@@ -175,7 +175,7 @@
 //            · 新 index.html + 舊 screen.js → 表頭多一欄、列少一欄，
 //              整張表從「見底」之後開始錯位。
 //          所以必須整組換掉，不能只升其中一支。
-const VERSION = 'v1.0.37';
+const VERSION = 'v1.0.38';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -201,6 +201,10 @@ const SHELL_ASSETS = [
   '/swr.js',
   '/wake.js',
   '/screen.js',
+  /* 今日擇要。與 screen.js 同理：不在預快取裡的話，離線開頁時
+     SA.digest 是 undefined，區塊會整塊不見（不會報錯）——
+     而它正好是使用者最需要看的那一塊（大盤燈號）。 */
+  '/digest.js',
   '/vcp.js',
   '/tracker.js',
   '/watchlist.js',
