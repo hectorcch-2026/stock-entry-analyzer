@@ -117,7 +117,8 @@
     "smoke:prod": "node scripts/prod-smoke.cjs",
     "test:digest": "node tests/e2e-daily-digest.cjs",
     "test:action": "node tests/action-synthesis-unit.cjs",
-    "test:action-e2e": "node tests/e2e-action-card.mjs"
+    "test:action-e2e": "node tests/e2e-action-card.mjs",
+    "test:action-live": "node tests/verify-live-action-card.mjs"
   },
   "engines": {
     "node": ">=18"
