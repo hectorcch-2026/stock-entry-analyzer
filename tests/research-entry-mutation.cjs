@@ -29,6 +29,60 @@ const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const UNIT = 'tests/research-ui-unit.cjs';
 
+/*
+ * ── 進行中標記（跨行程的還原保證）───────────────────────────
+ *
+ * 與 sector-flow-mutation.cjs 同一套約定，理由也一模一樣：
+ *
+ * 這裡的 `finally { restore() }` 在行程被 SIGTERM／SIGKILL 砍斷時
+ * 完全沒有機會執行，工作區就會留著改壞的檔案。更糟的是：
+ * 下一輪變異會把那個壞檔讀成「原始檔」，還原時忠實地寫回壞版本，
+ * 錯誤於是被固化——而變異測試本身還會顯示全綠。
+ *
+ * 這一支改的是 public/app.js、public/tracker.js 這些**前端主檔**，
+ * 一旦被固化成壞版本，症狀會是「按鈕在某些情況點不動」這種
+ * 極難回報、也極難聯想到突變測試的問題。
+ *
+ * 所以：動手前寫標記，正常收尾才刪。標記還在就代表上一輪沒收乾淨，
+ * 直接拒絕執行，不要在不可信的基准上做變異。
+ */
+const MARK = path.join(__dirname, '.mutation-inflight');
+if (fs.existsSync(MARK)) {
+  /*
+   * 這個分支真的被觸發過：2026-12-01 跑 test:offline 時，整包被
+   * SIGTERM 砍斷，sector-flow-mutation 停在 lib/gate.js 的
+   * `else if (rvol > 5)` → `else if (false)`，標記留在原地。
+   *
+   * 當時的提示只寫「請先確認 git diff」，但「確認」之後要做什麼
+   * 才是關鍵，而且很容易做錯：**不能**把現在檔案裡的內容當成
+   * 原始檔再寫回去——它已經是壞的，寫回去只會把錯誤固化。
+   * 唯一安全的做法是從 git 取回那個檔案的已提交版本。
+   *
+   * 所以這裡把具體指令寫出來，並列出本工具會改到的檔案。
+   * 提示的目的是讓人六十秒內修好，不是讓人再去讀原始碼。
+   */
+  console.log('✗ 發現殘留的進行中標記 tests/.mutation-inflight');
+  console.log('  ' + fs.readFileSync(MARK, 'utf8').trim());
+  console.log('');
+  console.log('  上一輪變異測試沒有正常結束（多半是被 SIGTERM／逾時砍斷），');
+  console.log('  原始碼可能停在「被改壞」的狀態。**不要**直接重跑：');
+  console.log('  下一輪會把壞檔讀成原始檔，還原時寫回壞版本，錯誤被固化。');
+  console.log('');
+  console.log('  修法（先看改了什麼，再從 git 取回）：');
+  console.log('    git diff public/ lib/');
+  console.log('    git checkout -- public/app.js public/tracker.js public/index.html public/styles.css public/sw.js');
+  console.log('    rm -f tests/.mutation-inflight');
+  console.log('');
+  console.log('  注意：只還原你確定是變異造成的檔案。若同時有自己的改動，');
+  console.log('  先 git stash 或先 commit，再還原，否則會一起被丟掉。');
+  process.exit(1);
+}
+fs.writeFileSync(MARK, `research-entry-mutation started ${new Date().toISOString()}\n`, 'utf8');
+const clearMark = () => { try { fs.unlinkSync(MARK); } catch (e) { /* 已不存在 */ } };
+process.on('exit', clearMark);
+process.on('SIGINT', () => { clearMark(); process.exit(130); });
+process.on('SIGTERM', () => { clearMark(); process.exit(143); });
+
 const MUTATIONS = [
   {
     name: 'M1 詳情頁按鈕改成 <a href>（會產生假路由）',

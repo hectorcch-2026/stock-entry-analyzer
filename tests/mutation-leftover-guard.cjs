@@ -64,8 +64,22 @@ if (fs.existsSync(MARKER)) {
   console.log('');
   console.log('  ⚠ 上一次變異測試沒有正常結束（很可能被中斷）。');
   console.log('    原始碼現在可能停在「被改壞」的狀態上。');
-  console.log('    請先確認再繼續：  git diff lib/ public/');
-  console.log('    確認無誤後刪除標記：rm tests/.mutation-inflight');
+  console.log('');
+  console.log('    這個情況真的發生過（2026-12-01）：整包被 SIGTERM 砍斷，');
+  console.log('    lib/gate.js 停在 `else if (rvol > 5)` → `else if (false)`。');
+  console.log('');
+  console.log('    步驟一，看改了什麼：  git diff lib/ public/');
+  console.log('    步驟二，從 git 取回（**不要**把現在的內容當原始檔寫回去，');
+  console.log('            它已經是壞的，寫回去只會固化錯誤）：');
+  console.log('              git checkout -- lib/gate.js lib/screener.js \\');
+  console.log('                public/app.js public/tracker.js public/index.html \\');
+  console.log('                public/styles.css public/sw.js');
+  console.log('            只還原確定是變異造成的檔案；若同時有自己的改動，');
+  console.log('            先 commit 或 git stash，否則會一起被丟掉。');
+  console.log('    步驟三，刪標記並重跑：rm tests/.mutation-inflight');
+  console.log('');
+  console.log('    只在「確認程式碼已經乾淨」之後才刪標記——');
+  console.log('    單獨刪標記會讓下一輪在壞掉的基準上做變異。');
 } else {
   ok('沒有殘留的進行中標記', true);
 }
@@ -191,10 +205,17 @@ console.log('\n=== C 變異工具必須寫標記 ===\n');
 
 /*
  * 標記機制只有在工具真的會寫的時候才有意義。
- * 這裡檢查兩個變異檔案都提到 MARKER，避免有人重寫工具時漏掉，
+ * 這裡檢查每個變異檔案都提到 MARKER，避免有人重寫工具時漏掉，
  * 讓 A 段變成一個永遠通過的空殼。
  */
-for (const mf of ['sector-flow-mutation.cjs', 'pool-rules-mutation.cjs']) {
+for (const mf of [
+  'sector-flow-mutation.cjs',
+  'pool-rules-mutation.cjs',
+  /* 這支改的是 public/app.js 與 public/tracker.js（前端主檔）。
+     一旦被固化成壞版本，症狀是「按鈕在某些情況點不動」——
+     極難回報，也極難聯想到突變測試。 */
+  'research-entry-mutation.cjs',
+]) {
   const p = path.join(__dirname, mf);
   if (!fs.existsSync(p)) {
     ok(`${mf} 存在`, false);
