@@ -201,6 +201,58 @@
   <!-- ============ 分析結果 ============ -->
   <div id="result" hidden>
 
+  <!-- ============ 行動建議置頂卡（2026-12 新增）============
+       放在詳情頁內容的最前面（報價卡之前）。
+
+       ── 為什麼是「置頂」而不是塞進決策分頁 ──────────────────
+       使用者打開個股頁，看到的是「72 分 · 可分批佈局」加「距買區
+       1.8 ATR」。這些數字回答的是「這檔好不好」與「離買點多遠」，
+       而他真正要問的是「那我現在該做什麼」——原本**沒有任何一個
+       區塊在回答這個問題**，答案要靠他自己把五個模組的結論
+       在腦子裡合成。
+
+       若放進「決策」分頁，使用者要點一次才看得到；而它正是
+       「不用點就該知道」的那一件事。
+
+       ── 為什麼在 #result 裡面而不是外面 ────────────────────
+       #result 的顯示由 render() 控制（無結果時 hidden）。
+       放在外面就得自己管一套顯隱邏輯，而且切到別的導覽頁時
+       會殘留在畫面上——那是本專案其他區塊踩過的坑。
+
+       ── 為什麼自己也是 hidden ──────────────────────────────
+       資料還沒到就先畫一個空框，頁面載入時會閃一下。
+       由 app.js 在拿到 actionPlan 之後才打開。 -->
+  <section id="actionSummaryCard" class="action-card" aria-label="行動建議" hidden>
+    <div class="action-head">
+      <span class="action-icon" id="actionIcon" aria-hidden="true">⚪</span>
+      <div class="action-head-text">
+        <h2 class="action-title" id="actionLabel">—</h2>
+        <p class="action-summary" id="actionSummary">—</p>
+      </div>
+      <span class="action-setup" id="actionSetup" hidden></span>
+    </div>
+
+    <!-- 交易劇本：回答「這是什麼樣的機會」 -->
+    <p class="action-why" id="actionWhy" hidden></p>
+
+    <!-- 風控否決：有否決時才顯示 -->
+    <div class="action-veto" id="actionVeto" hidden role="alert"></div>
+
+    <!-- 具體數字：進場 / 停損 / 目標 / 股數 -->
+    <dl class="action-grid" id="actionGrid"></dl>
+
+    <!-- 衝突提醒 -->
+    <div class="action-conflict" id="actionConflict" hidden></div>
+
+    <!-- 揭露：缺值、假設、價格落差 -->
+    <ul class="action-caveats" id="actionCaveats" hidden></ul>
+
+    <p class="action-note">
+      以上為依現有條件的系統性推估，非投資建議。部位以帳戶規模與停損距離換算，
+      實際下單前請自行確認。
+    </p>
+  </section>
+
     <!-- 快取年齡提示。
          有本地快取時先渲染舊資料並顯示這一行，同時背景同步最新行情。
          放在結果區最上方是刻意的：使用者會盯著結果，不會一直看右上角的狀態燈，
@@ -1186,6 +1238,23 @@
                 給它排序會讓使用者以為「股數多 = 好」，那是錯的。
               -->
               <th class="num st-plan" title="建議股數依帳戶規模與停損距離換算；懸停任一列可看出場規則">部位 / 目標</th>
+              <!--
+                行動建議欄（2026-12）。
+
+                為什麼放在「技術面」之前、「部位」之後：
+                  讀一列資料的順序是「哪一檔 → 現價多少 → 離買點多遠
+                  → 買多少 → **所以該做什麼** → 系統怎麼評價」。
+                  行動建議是前面所有數字的結論，所以排在它們之後、
+                  而「技術面」評語之前——評語是對股票的描述，
+                  行動才是使用者要執行的東西。
+
+                為什麼有 data-sort：
+                  可以按代碼排序，但**不按「好壞」排**。
+                  AVOID_CHASE 與 BREAKOUT_CONFIRM 不是同一個尺度的
+                  高低分，排序會暗示前者「比較差」——而實際上
+                  前者只是「現在不能買」，不代表標的不好。
+              -->
+              <th class="st-act-advice" title="依風控、劇本與倉位統合後的可執行建議">行動建議</th>
               <th class="st-verdict">技術面</th>
               <th class="st-act"></th>
             </tr>

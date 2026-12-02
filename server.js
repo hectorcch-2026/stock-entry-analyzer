@@ -71,6 +71,19 @@ const committee = require('./lib/committee/engine');
 const committeeChart = require('./lib/committee/chart');
 const committeeCache = require('./lib/committee/cache');
 const marketThermometer = require('./lib/market-thermometer');
+/*
+ * 行動建議統合引擎（2026-12 新增）。
+ *
+ * 它把 analyzer / signal-bundle / trough-quality / vcp-tag /
+ * market-thermometer 五個模組的結論壓成一句可執行的話。
+ * 為什麼要 require gate：倉位試算的唯一實作在 gate.positionSize()，
+ * 本模組透過 require('./gate') 惰性取得，不自己重寫公式
+ * （重寫就會有兩套停損/部位算法，而它們會慢慢漂移）。
+ */
+const actionSynthesis = require('./lib/action-synthesis');
+const troughQuality = require('./lib/trough-quality');
+const troughCore = require('./lib/trough-core');
+const signalBundle = require('./lib/signal-bundle');
 
 /*
  * 環境溫度計的記憶體快取。
@@ -171,6 +184,112 @@ function sendJSON(res, status, data, extraHeaders) {
 
 function sendError(res, status, code, message, hint) {
   sendJSON(res, status, { ok: false, error: { code, message, hint: hint || null } });
+}
+
+/**
+ * 為單檔分析結果組裝「行動建議」。
+ *
+ * ── 為什麼這是一個獨立函式而不是塞進 handler ────────────────
+ *
+ * 它有 40 行，其中 30 行是「取得輸入 + 失敗降級」。塞進
+ * /api/analyze 的 handler 會讓該區塊從 120 行變成 160 行，
+ * 而 handler 已經有足夠多的分支（匯率、market clock、pred 降級）。
+ *
+ * 更重要的是：它是純組裝，不做 I/O、不碰 req/res，因此
+ * 可以被單獨測試與在別處重用（未來的 /api/picks 也可能要）。
+ *
+ * ── 三個輸入的來源與成本 ──────────────────────────────────
+ *
+ * bundle（signal-bundle）
+ *   純計算，吃 analysis.series.daily（analyzer 已經抓好）。
+ *   250 根的 EMA/RSI/峰值重算約 1–3ms。可以每次算。
+ *
+ * troughQuality
+ *   trough-core + trough-quality 也是純計算，約 0.3ms/檔。
+ *   刻意**重新算一次**而不去讀 screener 的 row.troughQualified：
+ *   /api/analyze 走的是單檔路徑，沒有 rows，而且若去讀 picks 檔
+ *   會讓「個股頁的見底分數」依賴「今天有沒有跑過選股」——
+ *   那是一個很糟的耦合（使用者週末打開個股頁就會看到不同的結果）。
+ *
+ * thermometer
+ *   這是唯一有外部成本的（SPY + FRED × 2）。所以**只用快取**：
+ *   快取空的時候傳 null，讓合成層明確標記「未套用環境係數」。
+ *   絕不為了個股頁去發三個上游請求——那會讓單檔分析從 3 秒變 8 秒，
+ *   而 FRED 對短時間重複請求會限流。
+ *   使用者在選股頁看過溫度計之後，快取就有了，個股頁自然受益。
+ *
+ * @param {object} data        analyzer.analyze() 的結果
+ * @param {object} [thermo]    market-thermometer 的結果（可為 null）
+ * @returns {object|null}      actionPlan；失敗回 null（絕不拋錯）
+ */
+function buildActionPlan(data, thermo) {
+  if (!data || typeof data !== 'object') return null;
+
+  /* ---- 1. signal-bundle：見頂 / 見底 / 趨勢的整合判讀 ---- */
+  let bundle = null;
+  try {
+    const daily = (data.series && Array.isArray(data.series.daily)) ? data.series.daily : [];
+    if (daily.length > 20) {
+      bundle = signalBundle.build(daily, {
+        symbol: data.meta && data.meta.symbol,
+        /*
+         * 把評分傳進去，讓 signal-bundle 能產生 'peak-vs-score' 這類
+         * 「第三方訊號 vs 見頂」的衝突。這與前端 currentSignalBundle()
+         * 刻意不傳評分的做法不同——理由在 signal-bundle 的註解裡：
+         * 評分衝突只往 conflicts 裡加一筆，不改寫 bias，
+         * 所以兩邊的 bias 一致性比對仍然成立。
+         *
+         * 但這一側（伺服器）需要它：行動建議要能告訴使用者
+         * 「你的高分與見頂訊號是矛盾的」。
+         */
+        score: typeof data.score === 'number' ? data.score : null,
+        scoreLevel: data.verdict && data.verdict.level ? data.verdict.level : null,
+      });
+    }
+  } catch (e) {
+    console.warn('[action] signal-bundle 失敗：' + e.message);
+    bundle = null;
+  }
+
+  /* ---- 2. trough-quality：見底品質 ---- */
+  let tq = null;
+  try {
+    const daily = (data.series && Array.isArray(data.series.daily)) ? data.series.daily : [];
+    if (daily.length >= 60) {
+      const tr = troughCore.computeTroughs(daily, {});
+      const last = (tr && tr.ok && Array.isArray(tr.troughs) && tr.troughs.length)
+        ? tr.troughs[tr.troughs.length - 1] : null;
+      tq = troughQuality.evaluate(daily, last);
+    }
+  } catch (e) {
+    console.warn('[action] trough-quality 失敗：' + e.message);
+    tq = null;
+  }
+
+  /* ---- 3. 合成 ---- */
+  try {
+    return actionSynthesis.synthesize({
+      analysis: data,
+      bundle,
+      thermometer: thermo || null,
+      troughQuality: tq,
+      /*
+       * equity / riskPct 不從 query 讀。
+       *
+       * 這兩個是「使用者的帳戶屬性」，不是「這一檔的屬性」。
+       * 目前前端還沒有帳戶設定，所以用預設值（10 萬 / 1%），
+       * 合成層會標記 equityAssumed=true 並在 caveats 說明。
+       *
+       * 為什麼不讓 /api/analyze 接受 ?equity=：
+       *   那會讓「一張截圖裡的行動建議」無法重現——同一個 URL
+       *   換個人開就換一組股數。等前端有了明確的帳戶設定介面
+       *   再開這個參數，屆時它應該存在 localStorage 而不是 URL。
+       */
+    });
+  } catch (e) {
+    console.warn('[action] synthesize 失敗：' + e.message);
+    return null;
+  }
 }
 
 /**
@@ -1053,6 +1172,29 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         data.predCredibility = { available: false, reason: `可信度評估失敗：${e.message}` };
       }
+
+      /*
+       * ── 行動建議（2026-12 新增）────────────────────────────
+       *
+       * 放在最後、且**只用溫度計快取**：
+       *   · 快取路徑是純記憶體讀取，零成本
+       *   · 沒有快取就傳 null，合成層會標記「未套用環境係數」
+       *     而不是去發三個上游請求
+       *
+       * 為什麼不 await marketThermometer.read()：
+       *   個股頁的使用者要的是「這一檔怎麼做」，不是「市場幾度」。
+       *   為了補上環境係數而多等 3–8 秒（SPY + FRED × 2，FRED 常逾時），
+       *   是拿主要目的去換次要資訊。而且 FRED 限流會影響到
+       *   真正需要它的選股頁。
+       *
+       * 失敗時 actionPlan = null，前端整塊隱藏——
+       * 不做「半殘的卡片」，那比沒有卡片更難讀。
+       */
+      const thermoCache = thermometerCache.data
+        && (Date.now() - thermometerCache.at) < (60 * 60 * 1000)
+        ? thermometerCache.data
+        : null;
+      data.actionPlan = buildActionPlan(data, thermoCache);
 
       data.ok = true;
       return sendJSON(res, 200, data);

@@ -187,6 +187,75 @@ t('C1 flatten 內不得有 isFinite(...) ? ...toFixed(...) 的守衛', () => {
     `flatten 內仍有 isFinite + toFixed 的守衛：\n${bad.map((l) => '        ' + l.trim()).join('\n')}`);
 });
 
+console.log('\n=== D 行動建議欄位的缺值語意（2026-12 新增）===\n');
+
+t('D1 zoneRiskReward 為 null 時保留 null，不會變成 0', () => {
+  /*
+   * 這個欄位是行動建議風控閘門（盈虧比 < 1.2 否決）的輸入。
+   *
+   * ⚠ 若它變成 0，**每一檔股票都會被否決**——因為 0 < 1.2。
+   * 使用者會看到整張表都是「🟡 等回檔」，而真相是「分析層沒給
+   * riskReward」（舊快照、或 buyZone 算不出目標價）。
+   *
+   * 這正是本專案反覆踩的坑：把「不知道」寫成「0」，
+   * 然後讓一個有意義的結論（等回檔）建立在虛構的數字上。
+   */
+  const a = mkAnalysis({ buyZone: { lower: 95, upper: 98, stopLoss: 92, target: 108 } });
+  const row = screener.flatten(a);
+  assert.strictEqual(row.zoneRiskReward, null,
+    `riskReward 缺值應為 null，實得 ${JSON.stringify(row.zoneRiskReward)}`);
+});
+
+t('D2 zoneRiskReward 有值時正確搬運（與 rrRatio 是不同的數）', () => {
+  /*
+   * 兩個欄位必須並存且數值不同，否則「用錯欄位」這件事無從發現。
+   *   rrRatio        = (108 − 100) / (100 − 92)  = 1.00   ← 現價基準
+   *   zoneRiskReward = (108 − 98)  / (98 − 92)   = 1.67   ← 買區上緣基準
+   */
+  const a = mkAnalysis({ buyZone: { lower: 95, upper: 98, stopLoss: 92, target: 108, riskReward: 1.67 } });
+  const row = screener.flatten(a);
+  assert.strictEqual(row.zoneRiskReward, 1.67);
+  assert.strictEqual(row.rrRatio, 1);
+  assert.notStrictEqual(row.zoneRiskReward, row.rrRatio,
+    '兩者分母不同，數值不該恰好相等（若相等，可能是搬錯了欄位）');
+});
+
+t('D3 action 相關欄位在沒有 series 時全為 null（不拋錯）', () => {
+  /*
+   * flatten() 本身不產生 action 欄位——那是由 attachAction() 掛上去的。
+   * 但舊快照（沒有 attachAction 跑過）的列物件不該有這些鍵，
+   * 前端讀到 undefined 要能安全顯示「—」。
+   * 這裡驗的是「不會拋錯」這一件最基本的事。
+   */
+  const a = mkAnalysis({ series: undefined });
+  let row;
+  assert.doesNotThrow(() => { row = screener.flatten(a); });
+  assert.ok(row, 'flatten 應回傳列');
+  /* 尚未 attachAction，欄位不存在是正常的 */
+  assert.strictEqual(row.actionCode, undefined);
+});
+
+t('D4 attachAction 在 series 缺漏時安全降級', () => {
+  /*
+   * attachAction 需要 series.daily 才能算 bundle。沒有 K 線時
+   * bundle 為 null → 合成層揭露「未套用見頂風險否決」。
+   * 它絕不能拋錯，否則整檔會被記成「分析失敗」。
+   */
+  const a = mkAnalysis({ series: undefined });
+  const row = screener.flatten(a);
+  assert.doesNotThrow(() => { screener.attachAction(row, a, null); });
+  /* 有 analysis 與 buyZone，所以應該合成出一個結論 */
+  assert.ok(row.actionCode, `應產出 actionCode，實得 ${JSON.stringify(row.actionCode)}`);
+  assert.ok(['AVOID_CHASE', 'WAIT_PULLBACK', 'BREAKOUT_CONFIRM', 'TROUGH_RECOVERY', 'BULL_PULLBACK', 'NEUTRAL_WATCH']
+    .includes(row.actionCode), `非法 actionCode: ${row.actionCode}`);
+});
+
+t('D5 attachAction 對 null/undefined 輸入不拋錯', () => {
+  assert.doesNotThrow(() => screener.attachAction(null, null, null));
+  const row = screener.flatten(mkAnalysis({}));
+  assert.doesNotThrow(() => screener.attachAction(row, null, null));
+});
+
 console.log('\n' + '─'.repeat(58));
 console.log(`  ${pass} passed / ${fail} failed`);
 if (fail) {

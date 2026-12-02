@@ -983,11 +983,235 @@
     $('recBasisInfo').innerHTML = html.join('');
   }
 
+  /* ==================== 行動建議置頂卡（2026-12） ==================== */
+
+  /**
+   * 渲染 #actionSummaryCard。
+   *
+   * ── 整個函式的核心原則：畫不出來就整塊隱藏 ──────────────────
+   *
+   * 後端在合成失敗時會給 actionPlan = null。那時**整張卡都不要畫**——
+   * 不是畫一張空卡，也不是畫「暫無資料」。
+   *
+   * 理由：這是一張決策卡。一張寫著「暫無資料」的決策卡，
+   * 讀起來像「系統覺得沒機會」，而真相是「系統算不出來」。
+   * 兩者的下一步完全不同（前者別買，後者重新整理）。
+   * 沒有卡片至少不會給出錯誤的暗示。
+   *
+   * ── 為什麼不用 innerHTML 拼整塊 ────────────────────────────
+   *
+   * 逐欄位 textContent 而不是一次 innerHTML：
+   *   1. 不需要到處 esc()（漏一個就是 XSS 或版面壞掉）
+   *   2. 使用者從後端拿到的數字可能有 null，逐欄位好處理
+   *   3. 出錯時只影響一格，不會整塊消失
+   *
+   * @param {object} d 分析結果（含 d.actionPlan）
+   */
+  function renderActionSummary(d) {
+    var card = $('actionSummaryCard');
+    if (!card) return;
+
+    var a = d && d.actionPlan;
+    /* 沒有計畫就整塊收起來（連 aria 一起，避免螢幕閱讀器唸出空卡） */
+    if (!a || a.ok !== true || !a.actionCode) {
+      card.hidden = true;
+      return;
+    }
+
+    var cur = (d.meta && d.meta.currency) || '';
+    var lv = a.levels || {};
+    var sz = a.sizing || {};
+
+    /* ---- 標題：圖示 + 行動名 ---- */
+    $('actionIcon').textContent = a.actionIcon || '⚪';
+    $('actionLabel').textContent = (a.actionLabel || '').replace(/^[^\s]+\s*/, '') || '—';
+    $('actionSummary').textContent = a.oneLineSummary || '';
+
+    /*
+     * 卡片主色調由 actionTone 決定（pos / warn / neg / mute）。
+     * 用 class 而不是 inline style：顏色定義留在 CSS，
+     * 之後調整配色不必改 JS。
+     */
+    card.className = 'action-card is-' + (a.actionTone || 'mute');
+
+    /* ---- 劇本標籤 ---- */
+    var setup = a.setup || {};
+    var setupEl = $('actionSetup');
+    if (setup.code && setup.code !== 'NEUTRAL_WATCH' && setup.short) {
+      setupEl.hidden = false;
+      setupEl.textContent = setup.shadowed ? '型態：' + setup.short + '（已否決）' : '劇本：' + setup.short;
+      setupEl.className = 'action-setup' + (setup.shadowed ? ' is-shadowed' : '');
+    } else {
+      setupEl.hidden = true;
+    }
+
+    /* ---- 劇本理由 ---- */
+    var whyEl = $('actionWhy');
+    if (setup.why) {
+      whyEl.hidden = false;
+      whyEl.textContent = '為什麼：' + setup.why;
+    } else {
+      whyEl.hidden = true;
+    }
+
+    /* ---- 否決清單 ---- */
+    var vEl = $('actionVeto');
+    var vetoes = a.vetoes || [];
+    if (a.vetoed && vetoes.length) {
+      vEl.hidden = false;
+      vEl.innerHTML = vetoes.map(function (v) {
+        return '<div class="av-row">'
+          + '<span class="av-badge">風控否決</span>'
+          + '<span class="av-why">' + esc(v.why) + '</span>'
+          + '</div>';
+      }).join('');
+    } else {
+      vEl.hidden = true;
+      vEl.innerHTML = '';
+    }
+
+    /* ---- 數字格 ---- */
+    /*
+     * 每一格：{ k: 標籤, v: 值, hint: 補充, tone: 'good'|'warn'|'bad' }
+     * 值為 null 時顯示「—」而不是空白——空白會被讀成 0。
+     */
+    var cells = [];
+
+    if (lv.entryLower != null && lv.entryUpper != null) {
+      cells.push({
+        k: '建議進場',
+        v: fmt(lv.entryLower) + ' – ' + fmt(lv.entryUpper),
+        hint: cur,
+      });
+    }
+
+    if (lv.stop != null) {
+      cells.push({
+        k: '防守停損',
+        v: fmt(lv.stop),
+        hint: lv.stopDistancePct != null ? '距現價 -' + fmt(lv.stopDistancePct, 1) + '%' : '',
+        tone: 'bad',
+      });
+    }
+
+    if (lv.target != null) {
+      cells.push({
+        k: '目標價',
+        v: fmt(lv.target),
+        hint: lv.upsidePct != null ? '距現價 +' + fmt(lv.upsidePct, 1) + '%' : '',
+      });
+    }
+
+    if (lv.riskReward != null) {
+      /* 與否決門檻同一個數字（AS_DEFAULTS.rrMin = 1.2），
+         低於門檻時上警示色，讓「被這條否決」與「看到這個數字」對得上。 */
+      cells.push({
+        k: '盈虧比',
+        v: fmt(lv.riskReward, 2) + ' : 1',
+        hint: lv.riskReward < 1.2 ? '低於 1.2' : '',
+        tone: lv.riskReward < 1.2 ? 'warn' : 'good',
+      });
+    }
+
+    /*
+     * 股數與金額：只有 applicable 時才顯示。
+     *
+     * ── 為什麼否決時顯示「不提供」而不是 0 股 ────────────────
+     * 0 股的意思是「風控算過了，答案是 0」（風險預算不足）。
+     * 被否決是「根本不該算」，兩者的處置不同：
+     * 前者可以調高風險預算，後者只能等。
+     * 都寫 0 會讓人以為「多放點錢就能買」。
+     */
+    if (sz.applicable === true) {
+      var sharesTxt = sz.shares > 0 ? String(sz.shares) : '0';
+      cells.push({
+        k: '建議股數',
+        v: sharesTxt,
+        hint: sz.amount > 0 ? '約 ' + fmt(sz.amount, 0) + ' ' + cur : (sz.note || ''),
+        tone: sz.shares > 0 ? '' : 'warn',
+      });
+      if (sz.positionPct != null) {
+        cells.push({
+          k: '部位比重',
+          v: fmt(sz.positionPct, 1) + '%',
+          hint: '帳戶 ' + fmt(sz.equity, 0) + (sz.equityAssumed ? '（假設）' : ''),
+        });
+      }
+    } else {
+      cells.push({
+        k: '建議股數',
+        v: '不提供',
+        hint: sz.note || '',
+        tone: 'mute',
+      });
+    }
+
+    $('actionGrid').innerHTML = cells.map(function (c) {
+      return '<div class="ag-cell' + (c.tone ? ' is-' + c.tone : '') + '">'
+        + '<dt class="ag-k">' + esc(c.k) + '</dt>'
+        + '<dd class="ag-v">' + esc(String(c.v)) + '</dd>'
+        + (c.hint ? '<dd class="ag-h">' + esc(c.hint) + '</dd>' : '')
+        + '</div>';
+    }).join('');
+
+    /* ---- 衝突提醒 ---- */
+    var cEl = $('actionConflict');
+    var pc = a.primaryConflict;
+    if (pc && pc.resolution) {
+      cEl.hidden = false;
+      cEl.innerHTML = '<span class="ac-badge">訊號衝突</span>'
+        + '<span class="ac-text">' + esc(pc.resolution) + '</span>'
+        + (pc.why ? '<span class="ac-why">' + esc(pc.why) + '</span>' : '');
+    } else {
+      cEl.hidden = true;
+      cEl.innerHTML = '';
+    }
+
+    /* ---- 揭露（caveats + 評分落差） ---- */
+    var caveats = (a.caveats || []).slice();
+    var cvsEl = $('actionCaveats');
+
+    /*
+     * 評分落差放在 caveats 之前，因為它解釋的是「你剛剛在下面
+     * 看到的評分」，時間上更貼近使用者的疑惑。
+     */
+    var items = [];
+    if (a.scoreConsistency && a.scoreConsistency.gap) {
+      items.push({ cls: 'is-info', text: a.scoreConsistency.note });
+    }
+    for (var i = 0; i < caveats.length; i++) {
+      items.push({ cls: '', text: caveats[i] });
+    }
+
+    if (items.length) {
+      cvsEl.hidden = false;
+      cvsEl.innerHTML = items.map(function (it) {
+        return '<li class="acv' + (it.cls ? ' ' + it.cls : '') + '">' + esc(it.text) + '</li>';
+      }).join('');
+    } else {
+      cvsEl.hidden = true;
+      cvsEl.innerHTML = '';
+    }
+
+    card.hidden = false;
+  }
+
   /* ==================== 渲染 ==================== */
   function render(d) {
     $('welcome').hidden = true;
     clearError();
     $('result').hidden = false;
+
+    /*
+     * 行動建議卡最先畫。
+     *
+     * 順序在這裡有語意：它是「結論」，其餘區塊是「依據」。
+     * 先畫結論可以確保即使後面某個區塊拋錯，使用者仍然
+     * 看得到最重要的那張卡（各區塊的錯誤是各自 catch 的，
+     * 但先畫能避免「卡片還沒畫就中斷」的情況）。
+     */
+    renderActionSummary(d);
+
     var m = d.meta;
     var cur = m.currency || '';
 
@@ -5336,6 +5560,28 @@
       if (!state.data) return;
       try { drawChart(); } catch (e) { /* 重繪失敗不該讓呼叫端崩潰 */ }
     };
+
+    /*
+     * 對外暴露行動建議卡的渲染函式。
+     *
+     * ── 為什麼要開這個口 ──────────────────────────────────
+     *
+     * 它是 e2e 測試唯一能驗證「卡片長什麼樣」的入口。
+     * 卡片的外觀（哪一格用紅、否決時說不提供股數、窄螢幕怎麼折）
+     * 全是 DOM 層的行為，在 Node 裡驗不到；而要走完整流程
+     * （打 /api/analyze）就得連 Yahoo，測試會變成「網路好不好」
+     * 的測試。
+     *
+     * 開放它等於讓測試能「模擬一份 API 回應」直接餵給渲染層——
+     * 那正好是前端與後端唯一的交接面。
+     *
+     * ── 為什麼這不是「為了測試而破壞封裝」 ──────────────────
+     *
+     * 它本來就是純渲染：吃一個物件、寫 DOM、沒有副作用、不碰網路。
+     * 這種函式暴露出去沒有風險（改不動 state，也改不動快取）。
+     * 相較之下 SA.state 早就對外開放了，那個才真的危險。
+     */
+    SA.renderActionSummary = renderActionSummary;
 
     Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (b) {
       b.addEventListener('click', function () {

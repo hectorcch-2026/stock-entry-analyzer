@@ -536,6 +536,63 @@
       + '</span>';
   }
 
+  /**
+   * 行動建議格：一個徽章 + 懸停顯示一句話理由。
+   *
+   * ── 為什麼這裡只有徽章，沒有股數 ──────────────────────────
+   *
+   * 後端在篩選路徑上是用「假設 10 萬帳戶 / 1% 風險」算股數的
+   * （使用者真正的帳戶規模存在瀏覽器，後端拿不到）。
+   * 那個股數對使用者是**錯的**，而錯的數字比沒有數字危險得多——
+   * 他會直接照著下單。
+   *
+   * 所以表格只顯示「哪一種行動」，股數留給個股詳情頁
+   * （那裡有完整的帳戶假設說明與 caveats）。
+   *
+   * ── 為什麼要有 actionCode 的 null 守衛 ────────────────────
+   *
+   * 舊快照（功能上線前產生的）整批沒有這個欄位。
+   * 那時要顯示「—」而不是空白：空白會被讀成「沒有建議」，
+   * 而事實是「這批資料沒有算過」。兩者對使用者的意思完全不同。
+   *
+   * @param {object} r 一列篩選結果
+   */
+  function actionCell(r) {
+    r = r || {};
+    if (!r.actionCode || !r.actionLabel) {
+      return '<span class="aa-empty" title="此批資料未包含行動建議（可能為功能上線前的舊快照）">—</span>';
+    }
+
+    var tone = r.actionTone || 'mute';
+    /*
+     * 徽章文字用 actionLabel（後端給的是 actionShort，四個字），
+     * 因為表格欄寬有限；完整名稱在 title 裡。
+     *
+     * 圖示另開一個 span：emoji 在部分系統上會被渲染成彩色字型，
+     * 與文字混在一起時基線會飄，分開比較好控制。
+     */
+    var icon = r.actionIcon ? '<span class="aa-icon" aria-hidden="true">' + esc(r.actionIcon) + '</span>' : '';
+
+    /*
+     * 被否決的列加一個額外標記。
+     *
+     * 理由：AVOID_CHASE / WAIT_PULLBACK 的徽章顏色（紅/橙）
+     * 已經在說「不要買」，但使用者需要知道**這是風控推翻的**，
+     * 而不是「型態本來就這樣」。前者意味著「分數再高也別碰」。
+     */
+    var vetoMark = r.actionVetoed === true ? '<span class="aa-veto" title="風控層否決">否決</span>' : '';
+
+    var tip = r.actionSummary || r.actionLabel || '';
+    if (r.actionVetoed === true) tip = '【風控否決】' + tip;
+    tip += '\n（完整行動計畫與建議股數請點「詳情 →」）';
+
+    return '<span class="aa-wrap aa-' + esc(tone) + '" title="' + esc(tip) + '">'
+      + icon
+      + '<span class="aa-text">' + esc(r.actionLabel) + '</span>'
+      + vetoMark
+      + '</span>';
+  }
+
   var state = {
     loading: false,
     lastQuery: null,      // 上次查詢參數（供「重試」與「放寬條件」使用）
@@ -1571,6 +1628,7 @@
          *   金額放在 tooltip 裡，需要時再看。
          */
         + '<td class="num st-plan">' + planCell(r) + '</td>'
+        + '<td class="st-act-advice">' + actionCell(r) + '</td>'
         + '<td class="st-verdict">' + verdictPill(r.verdict) + '</td>'
         + '<td class="st-act">'
         /*

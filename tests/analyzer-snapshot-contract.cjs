@@ -427,6 +427,107 @@ t('D6 screener 的 stats 有掛上寬度與板塊共振', () => {
     'marketBreadth 缺少 applied:false 標註');
 });
 
+console.log('\n=== E 行動建議的搬運契約（2026-12 新增）===\n');
+
+t('E1 flatten() 有搬運 zoneRiskReward（風控閘門要用的那個盈虧比）', () => {
+  /*
+   * ⚠ 這一條防的是「用錯欄位」而不是「忘記搬」。
+   *
+   * flatten() 有兩個長得很像的盈虧比：
+   *   rrRatio        = (target − price) / (price − stop)      ← 現價基準
+   *   zoneRiskReward = (target − upper) / (upper − stopLoss)  ← 買區上緣基準
+   *
+   * 行動建議的 1.2 門檻用的是後者（analyzer.buyZone.riskReward 的原義）。
+   * 若有人圖方便拿 rrRatio 去過門檻，同一檔股票會因為「現價離買區
+   * 多遠」而翻轉結論——那不是盈虧比變了，是分母變了。
+   * 而後果完全靜音：卡片仍然顯示得很有道理。
+   */
+  assert.ok(/zoneRiskReward:\s*fix\(zone\.riskReward/.test(SCREENER),
+    'flatten() 沒有搬運 zone.riskReward 到 zoneRiskReward');
+});
+
+t('E2 attachAction 有把 actionCode / actionLabel 寫進列物件', () => {
+  assert.ok(/function attachAction\(/.test(SCREENER), '找不到 attachAction()');
+  for (const f of ['actionCode', 'actionLabel', 'actionIcon', 'actionTone', 'actionSummary', 'actionVetoed']) {
+    assert.ok(new RegExp('row\\.' + f + '\\s*=').test(SCREENER),
+      `attachAction 沒有寫入 ${f}`);
+  }
+});
+
+t('E3 attachAction 有算 bundle（否則風險否決永遠不會觸發）', () => {
+  /*
+   * ── 這是本輪最重要的一條靜音陷阱 ─────────────────────────
+   *
+   * synthesize() 的第一層是風險否決，第一條規則是
+   * `bundle.risk === 'high'`。若 attachAction 只傳 analysis 不傳 bundle，
+   * 否決規則**完全不會觸發**——一個已經見到頂部型態的高分股，
+   * 會在選股表上得到「🟢 多頭回測」的綠色徽章。
+   *
+   * 那正好是這個功能要防止的情況，而且看起來一切正常，
+   * 甚至比其他股票更吸引人。所以用原始碼層面的斷言釘住它。
+   */
+  const m = SCREENER.match(/function attachAction\([\s\S]*?\n\}\n/);
+  assert.ok(m, '找不到 attachAction 本體');
+  const body = m[0];
+
+  assert.ok(/require\(['"]\.\/signal-bundle['"]\)/.test(body),
+    'attachAction 沒有 require signal-bundle');
+  assert.ok(/let bundle = null|var bundle = null/.test(body),
+    'attachAction 沒有初始化 bundle 變數');
+  assert.ok(/SB\.build\(/.test(body), 'attachAction 沒有呼叫 SB.build()');
+
+  /*
+   * 斷言「synthesize(...) 的參數物件裡有 bundle」。
+   * 這裡不能只搜 'bundle' 這個字（變數宣告也會命中），
+   * 要抓 synthesize({ ... }) 那一段再檢查 key。
+   */
+  const call = body.match(/synthesize\(\{([\s\S]*?)\}\)/);
+  assert.ok(call, 'attachAction 沒有呼叫 synthesize');
+  assert.ok(/(^|\n)\s*bundle\s*,/.test(call[1]) || /(^|\n)\s*bundle\s*:\s*bundle/.test(call[1]),
+    'synthesize 呼叫沒有帶上 bundle（風險否決會完全失效）');
+});
+
+t('E4 呼叫端在 trough 之後才呼叫 attachAction（順序不可顛倒）', () => {
+  /*
+   * synthesize() 需要 troughQuality 當輸入，而 trough 是在 flatten()
+   * 之後才算的。若 attachAction 被搬到 flatten 旁邊，
+   * 見底劇本（TROUGH_RECOVERY）就永遠不會成立——而且是靜音的：
+   * 那一類股票會退回 NEUTRAL_WATCH，看起來只是「今天沒機會」。
+   *
+   * ⚠ 這裡不能用 indexOf('attachAction(row, analysis')：
+   * 那會先命中**函式定義**處的註解與簽名，而函式定義在檔案很前面，
+   * 於是「順序」的斷言永遠失敗——這是測試自己寫錯，不是程式碼的錯。
+   * 正確做法是定位「呼叫點」（結尾有分號、前面有 if/else 縮排）。
+   */
+  /* 找呼叫點：attachAction(row, analysis, ...) 後面接 ; 或 ) */
+  const callRe = /attachAction\(row,\s*analysis,\s*[^)]*\);/g;
+  const calls = [];
+  let mm;
+  while ((mm = callRe.exec(SCREENER))) calls.push(mm.index);
+  assert.ok(calls.length >= 1, '找不到 attachAction 的呼叫點');
+
+  /* 找 trough 計算的「寫入點」：row.troughQualified = true 只在計算成功時發生 */
+  const iTrough = SCREENER.indexOf('row.troughScore = q.score');
+  assert.ok(iTrough > 0, '找不到 trough 寫入點');
+
+  for (const c of calls) {
+    assert.ok(c > iTrough,
+      `attachAction 呼叫點在 trough 之前（${c} < ${iTrough}）；見底劇本會永遠不成立`);
+  }
+});
+
+t('E5 合成失敗時不讓整檔變成「分析失敗」', () => {
+  /*
+   * flatten/attachAction 的呼叫端會把拋出的錯誤記成 failures，
+   * 使用者在大漏斗上看到「失敗 +1」然後去查網路——
+   * 而真正的原因是我們自己的一個附加欄位算壞了。
+   */
+  const m = SCREENER.match(/function attachAction\([\s\S]*?\n\}\n/);
+  assert.ok(m, '找不到 attachAction 本體');
+  assert.ok(/try\s*\{/.test(m[0]) && /catch\s*\(/.test(m[0]),
+    'attachAction 沒有包 try/catch，失敗會拖垮整檔');
+});
+
 console.log('\n' + '─'.repeat(58));
 console.log(`  ${pass} passed / ${fail} failed`);
 if (fail) {

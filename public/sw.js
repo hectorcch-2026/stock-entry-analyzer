@@ -175,7 +175,39 @@
 //            · 新 index.html + 舊 screen.js → 表頭多一欄、列少一欄，
 //              整張表從「見底」之後開始錯位。
 //          所以必須整組換掉，不能只升其中一支。
-const VERSION = 'v1.0.38';
+//   v1.0.38  每日擇要（2026-12）。
+//          · 新增 lib/digest.js + public/digest.js（#daily-digest 區塊）
+//          · server.js 的 /api/picks 增加的 digest 欄位
+//          必須升版：shell 清單多了一支必要資產（digest.js）。
+//   v1.0.39  行動建議統合引擎（2026-12）。
+//          · 新增 lib/action-synthesis.js（Node 專用，**不進瀏覽器**）
+//          · server.js 的 /api/analyze 增加 actionPlan 欄位
+//          · screener.js 的 flatten 增加 zoneRiskReward，
+//            並新增 attachAction() 產生 actionCode / actionLabel 等
+//          · index.html 新增 #actionSummaryCard（置頂決策卡），
+//            選股表新增「行動建議」欄
+//          · app.js 新增 renderActionSummary()，screen.js 新增 actionCell()
+//          · styles.css 新增 .action-card / .aa-* 樣式
+//
+//          必須升版，而且理由比前幾版更硬：這一版是
+//          **index.html + app.js + screen.js + styles.css 四支同時改**。
+//          舊組合的失效方式都不會報錯：
+//            · 新 index.html + 舊 app.js：卡片區塊存在但永遠 hidden
+//              （沒有 renderActionSummary 去打開它）。使用者看不到任何東西，
+//              也不知道少了什麼。
+//            · 新 app.js + 舊 index.html：$('actionSummaryCard') 不存在，
+//              renderActionSummary 第一行就 return——
+//              **功能整個消失，零錯誤訊息**。
+//            · 新 screen.js + 舊 index.html：表頭沒有「行動建議」欄，
+//              但列多了一格 <td>，整張表從該欄之後全部錯位。
+//              錯位比缺欄更難辨識：數字還在，只是對到錯的標題。
+//
+//          ⚠ lib/action-synthesis.js **刻意不進 SHELL_ASSETS**。
+//          它需要 gate.positionSize() 才能算股數，而 gate.js 不在
+//          /lib/ 靜態白名單（含評分權重）。把它送進瀏覽器只會得到
+//          一個半殘的模組（sizing.applicable 永遠 false），
+//          卻讓人以為「前端也會算行動建議」。所有合成都在伺服器完成。
+const VERSION = 'v1.0.39';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

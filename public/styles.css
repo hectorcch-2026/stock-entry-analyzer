@@ -7914,3 +7914,359 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   .dg-cards { grid-template-columns: 1fr 1fr; }
   .dg-sym { font-size: 13.5px; }
 }
+
+/* ============================================================
+   行動建議置頂卡（2026-12）
+   ============================================================
+
+   ── 設計原則：一眼看完，不需要捲動 ─────────────────────────
+
+   這張卡片的失敗模式不是「不好看」，而是「使用者跳過它」。
+   一旦它變成長條文字，使用者會直接往下找熟悉的技術指標，
+   那這個功能就等於不存在。
+
+   所以：
+     · 一行標題 + 一句摘要（最快讀完的部分）
+     · 四到六個數字格，用 grid 排成兩三列（掃視即可）
+     · 揭露事項收在最下面小字（想看細節的人再看）
+
+   ── 主色調由 JS 給的 class 決定（is-pos / is-warn / is-neg / is-mute）
+   不另外寫四份樣式，只換左側色條與標題色。 */
+
+.action-card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px 14px;
+  margin: 0 0 16px;
+
+  /* ── 陰影與左色條必須寫在同一條宣告裡 ──────────────────────
+     CSS 的 box-shadow 是**覆蓋**而不是累加。若先寫
+     `box-shadow: var(--shadow)` 再寫一條帶 inset 的，
+     前者會被整條取代——卡片於是沒有陰影，浮不起來，
+     而這種「少了一層視覺」的缺陷不會有任何錯誤訊息。
+
+     左色條用 inset box-shadow 而不是 border-left，
+     是因為 border 在圓角處會出現缺口，而且四種色調要各寫一份。 */
+  box-shadow: var(--shadow), inset 4px 0 0 var(--accent, var(--border-strong));
+
+  /* flex/grid 子項的 min-width:auto 會讓內容撐破容器，
+     導致 320px 下的水平溢出。這個坑在本專案踩過（.dg-stages）。 */
+  min-width: 0;
+}
+
+/* 四種色調。--accent 同時供左色條與標題色使用。 */
+.action-card.is-pos  { --accent: var(--down); }   /* 綠：可執行機會 */
+.action-card.is-warn { --accent: var(--warn); }   /* 橙：等回檔 */
+.action-card.is-neg  { --accent: var(--up); }     /* 紅：風控否決 */
+.action-card.is-mute { --accent: var(--border-strong); }
+
+.action-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.action-icon {
+  font-size: 20px;
+  line-height: 1.2;
+  flex: none;
+}
+
+.action-head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.action-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--accent, var(--text));
+  line-height: 1.35;
+  /* 標題可能很長（「暫緩追價 / 逢高減碼」），允許換行但不要擠成一團 */
+  word-break: break-word;
+}
+
+.action-summary {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.65;
+}
+
+/* 劇本標籤：貼在右上，說明「這是哪一種機會」 */
+.action-setup {
+  flex: none;
+  align-self: flex-start;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* 被否決時的劇本標籤：加刪除線語意，表示「本來是這個」 */
+.action-setup.is-shadowed {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.action-why {
+  margin: 9px 0 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.7;
+  padding-left: 30px;   /* 對齊標題文字，跳過圖示 */
+}
+
+/* ---- 否決清單 ---- */
+.action-veto {
+  margin: 11px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--up-soft);
+  border: 1px solid rgba(217, 43, 43, .22);
+  display: grid;
+  gap: 7px;
+}
+
+.av-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12.5px;
+  line-height: 1.65;
+  min-width: 0;
+}
+
+.av-badge {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--up);
+  white-space: nowrap;
+}
+
+.av-why {
+  color: var(--text);
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* ---- 數字格 ---- */
+.action-grid {
+  margin: 14px 0 0;
+  display: grid;
+  /* auto-fit + minmax：寬的時候一列放 3–4 格，窄的時候自動掉成 2 格。
+     不能用固定欄數——360px 上四欄每格只有 70px，中文標籤會斷行。 */
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  gap: 9px;
+  min-width: 0;
+}
+
+.ag-cell {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  min-width: 0;
+}
+
+.ag-k {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.4;
+}
+
+.ag-v {
+  margin: 3px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+  /* 數字等寬：兩張卡並排比較時小數點會對齊 */
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.ag-h {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+/* 三種語氣：只動文字的顏色，不動底色。
+   動底色會讓四個格子互相搶視覺焦點，反而看不出重點。 */
+.ag-cell.is-good .ag-v { color: var(--down); }
+.ag-cell.is-warn .ag-v { color: var(--warn); }
+.ag-cell.is-bad  .ag-v { color: var(--up); }
+.ag-cell.is-mute .ag-v { color: var(--text-3); font-weight: 500; }
+
+/* ---- 衝突提醒 ---- */
+.action-conflict {
+  margin: 11px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  border: 1px solid rgba(180, 83, 9, .2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.ac-badge {
+  flex: none;
+  font-weight: 600;
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.ac-text {
+  color: var(--text);
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* why 是解釋，第二行縮排到底下，避免與 resolution 擠在同一行 */
+.ac-why {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: 12px;
+  padding-left: 0;
+}
+
+/* ---- 揭露事項 ---- */
+.action-caveats {
+  margin: 11px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.acv {
+  position: relative;
+  padding-left: 13px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.6;
+  /* 這些文字很長（含價位與百分比），必須允許斷行，否則 320px 會溢出 */
+  word-break: break-word;
+}
+
+.acv::before {
+  content: "·";
+  position: absolute;
+  left: 3px;
+  color: var(--text-3);
+}
+
+/* 評分落差說明：它是「解釋」不是「警告」，用資訊色調區分 */
+.acv.is-info {
+  color: var(--text-2);
+}
+.acv.is-info::before {
+  content: "ⓘ";
+  left: 0;
+  font-size: 10px;
+}
+
+.action-note {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 1.65;
+}
+
+/* ---- 窄螢幕 ---- */
+@media (max-width: 480px) {
+  .action-card { padding: 15px 15px 12px; }
+  .action-title { font-size: 15.5px; }
+  /*
+   * 劇本標籤在小螢幕上移到標題下方。
+   * 留在右上會把標題擠成兩三行——而標題是最該一眼讀完的部分。
+   */
+  .action-head { flex-wrap: wrap; }
+  .action-setup { order: 3; margin-left: 30px; }
+  .action-why { padding-left: 0; }
+  .action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ============================================================
+   選股表「行動建議」欄（2026-12）
+   ============================================================
+
+   ── 為什麼只有徽章，沒有股數 ──────────────────────────────
+   後端在篩選路徑上是用「假設 10 萬帳戶 / 1% 風險」算股數的
+   （真正的帳戶規模存在瀏覽器）。那個股數對使用者是**錯的**，
+   而錯的數字比沒有數字危險——他會照著下單。
+   所以表格只回答「該做什麼」，股數留在詳情頁。 */
+
+.screen-table th.st-act-advice,
+.screen-table td.st-act-advice {
+  min-width: 88px;
+  white-space: nowrap;
+}
+
+.aa-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  /* 有 tooltip 的儲存格要給「這裡有更多東西」的暗示 */
+  cursor: help;
+}
+
+.aa-icon { font-size: 11px; flex: none; }
+
+.aa-text {
+  font-weight: 500;
+  /* 徽章文字可能因字型而寬度不一，等寬可讓整欄對齊 */
+  font-variant-numeric: tabular-nums;
+}
+
+/* 四種語氣：文字色 + 極淡底色（表格裡底色面積小，可以用）。
+   與詳情頁卡片不同——卡片用色條，表格用小徽章。 */
+.aa-pos  { color: var(--down); }
+.aa-warn { color: var(--warn); }
+.aa-neg  { color: var(--up); }
+.aa-mute { color: var(--text-3); }
+
+.aa-wrap.aa-pos,
+.aa-wrap.aa-warn,
+.aa-wrap.aa-neg {
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
+.aa-pos  { background: var(--down-soft); }
+.aa-warn { background: var(--warn-soft); }
+.aa-neg  { background: var(--up-soft); }
+
+/* 「否決」小標：只在被風控推翻時出現。
+   它回答的是「為什麼是紅的」——不是型態不好，是被風控擋下。 */
+.aa-veto {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--up);
+  color: #fff;
+  font-weight: 600;
+  flex: none;
+}
+
+.aa-empty { color: var(--text-3); cursor: help; }

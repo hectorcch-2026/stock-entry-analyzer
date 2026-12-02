@@ -105,8 +105,39 @@ t('A3b 後端會為舊快照補齊版塊（否則那一欄永遠空白）', () =
    */
   const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   assert.ok(/const backfill\s*=\s*\(list\)/.test(SERVER), 'server.js 沒有 backfill 函式');
-  assert.ok(/rows:\s*backfill\(/.test(SERVER), '/api/picks 的 rows 未經 backfill');
-  assert.ok(/picks:\s*backfill\(/.test(SERVER), '/api/picks 的 picks 未經 backfill');
+
+  /**
+   * 允許兩種寫法，但都必須證明補齊「真的發生」：
+   *   a) 直接內聯：rows: backfill(payload...)
+   *   b) 先算後用：const rowsFilled = backfill(payload...) → rows: rowsFilled
+   *
+   * 2026-11 的今日擇要上線時改成了 (b)，原因是 digest 要吃補齊後的
+   * sectorLabel，不能各自 inline 呼叫一次（會補兩次、也可能補出不同結果）。
+   * 這裡若只認 (a)，就會在重構後誤報失敗——但失敗訊息說的卻是功能壞了。
+   * 反之若只放寬成「有出現 backfill 字樣就算過」，那 backfill 只算不用
+   * 也會通過。所以要從「變數宣告」追到「回應組裝」。
+   */
+  const inlineRows = /rows:\s*backfill\(/.test(SERVER);
+  const inlinePicks = /picks:\s*backfill\(/.test(SERVER);
+
+  // 找出所有「把 backfill 結果存成變數」的宣告
+  const filledVars = [];
+  const declRe = /(?:const|let|var)\s+(\w+)\s*=\s*backfill\s*\(/g;
+  let dm;
+  while ((dm = declRe.exec(SERVER))) filledVars.push(dm[1]);
+
+  const usesVar = (key) => filledVars.some((v) =>
+    new RegExp(key + ':\\s*' + v + '\\b').test(SERVER));
+
+  assert.ok(filledVars.length > 0 || inlineRows,
+    '/api/picks 的 rows 未經 backfill（既沒有內聯呼叫，也沒有宣告中介變數）');
+  assert.ok(inlineRows || usesVar('rows'),
+    '/api/picks 的 rows 未經 backfill'
+    + (filledVars.length ? '（backfill 結果被存進 ' + filledVars.join('/') + '，但 rows: 沒用到它）' : ''));
+  assert.ok(inlinePicks || usesVar('picks'),
+    '/api/picks 的 picks 未經 backfill'
+    + (filledVars.length ? '（backfill 結果被存進 ' + filledVars.join('/') + '，但 picks: 沒用到它）' : ''));
+
   /* 補齊只發生在回應層，不可回寫快照檔（那是一份歷史紀錄） */
   assert.ok(!/writeFileSync\s*\([^)]*snapshot/i.test(SERVER),
     'backfill 不得回寫快照檔（快照是歷史紀錄）');
