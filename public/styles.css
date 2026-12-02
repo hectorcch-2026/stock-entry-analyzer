@@ -6889,6 +6889,211 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 }
 
 /* ===================================================
+   🕳 見底品質徽章（選股表格）
+   ===================================================
+   與 .vcpbadge 同一套視覺語彙（同字級、同圓角、同 cursor），
+   但**刻意不共用 class**：兩者日後要分別調整，共用名稱
+   只會在改其中一邊時弄壞另一邊（這是 .vcpbadge 註解裡
+   已經寫過的理由，見底徽章遵守同一條）。
+
+   ── 顏色決策 ──────────────────────────────────────
+   與 VCP 徽章同樣**不用紅綠**。紅漲綠跌在本專案已綁定
+   價格方向的語義，用綠標「見底」會被讀成「這檔在跌」。
+
+   改用品牌色（--brand）三級：
+     is-strong（≥85）→ 實心，這是唯一該跳出來的
+     is-good  （70–84）→ 淡底
+     is-fair  （<70） → 空心虛線，明確次一級
+
+   ── 為什麼要三級而不是有／無兩級 ────────────────────
+   實跑 500 檔的結果是 83 檔通過、分數 54.7–93.8。
+   若只分「有／無」，這 83 檔在畫面上會長得一模一樣，
+   而它們的結構品質差距（收斂到 19% vs 59%）非常大。
+   三級是「能一眼掃描」與「保留區分度」的折衷。
+   =================================================== */
+
+.trough-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-end;   /* 這一欄是 num 欄，整體靠右 */
+  text-align: right;
+}
+
+.trough-line1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: flex-end;
+}
+
+.trough-line2 {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  justify-content: flex-end;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.trough-line3 {
+  display: flex;
+  gap: 3px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.trough-dot { color: var(--border); }
+
+/* ---- 徽章本體 ---- */
+.troughbadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  cursor: help;
+}
+
+/* 強：實心。唯一該「跳出來」的一級 */
+.troughbadge.is-strong {
+  color: #fff;
+  background: var(--brand);
+  border: 1px solid var(--brand);
+}
+.troughbadge.is-strong .troughbadge-score {
+  font-family: var(--mono);
+  font-weight: 800;
+  border-left: 1px solid rgba(255, 255, 255, .45);
+  padding-left: 4px;
+  margin-left: 1px;
+}
+
+/* 良：淡底 */
+.troughbadge.is-good {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand);
+  opacity: .85;
+}
+.troughbadge.is-good .troughbadge-score {
+  font-family: var(--mono);
+  font-weight: 800;
+  border-left: 1px solid var(--border);
+  padding-left: 4px;
+  margin-left: 1px;
+}
+
+/* 一般：空心虛線 */
+.troughbadge.is-fair {
+  color: var(--text-2);
+  background: transparent;
+  border: 1px dashed var(--border);
+  font-weight: 600;
+}
+.troughbadge.is-fair .troughbadge-score {
+  font-family: var(--mono);
+  font-weight: 700;
+  padding-left: 4px;
+  border-left: 1px dashed var(--border);
+  margin-left: 1px;
+}
+
+.trough-ago {
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* 距底 > 20% 上警示色：這是「已拉開／追高」，不是好消息 */
+.trough-above.is-warn { color: var(--warn); font-weight: 600; }
+
+/* ---- 標籤（放量表態／已拉開／追高風險）---- */
+.troughtag {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+/* 放量表態：資金進場，用品牌色（不是漲跌色） */
+.troughtag.is-rvol {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: var(--brand);
+}
+/* 已拉開／追高風險：警示 */
+.troughtag.is-warn {
+  background: transparent;
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+/* 沒有見底資料時（未開篩選、或該檔無合格見底） */
+.trough-empty { color: var(--text-3); }
+
+/* ---- 表單裡的見底開關 ---- */
+.sf-trough-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sf-trough-note {
+  margin: 0;
+  padding: 0 0 0 24px;
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--text-3);
+  max-width: 760px;
+}
+.sf-trough-note strong { color: var(--text-2); }
+.sf-trough-warn {
+  display: inline-block;
+  margin-top: 2px;
+  color: var(--warn);
+  font-weight: 600;
+}
+/* 分數下限：與主開關同一列，但縮排在下方 */
+.sf-trough-min { padding-left: 24px; }
+.sf-trough-min .sf-check { gap: 6px; }
+.sf-trough-min input[type="number"] {
+  width: 68px;
+  padding: 3px 6px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  text-align: right;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+/* 表單示意徽章：不可點、不搶視線（同 .vcpbadge.is-inline） */
+.troughbadge.is-inline {
+  margin: 0 2px;
+  cursor: default;
+  vertical-align: baseline;
+}
+
+/* ---- 手機 ---- */
+@media (max-width: 640px) {
+  .troughbadge { font-size: 10px; padding: 1px 5px; }
+  .trough-line2 { font-size: 10.5px; }
+  .troughtag { font-size: 9.5px; }
+}
+
+/* ===================================================
    ⚖️ AI 多空委員會（見頂／見底）
    ===================================================
    設計原則：

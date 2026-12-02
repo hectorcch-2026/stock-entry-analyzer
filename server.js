@@ -1205,6 +1205,7 @@ const server = http.createServer(async (req, res) => {
         return sendError(res, 400, norm.code, norm.message,
           `可用參數：market（all/us/hk）、minScore、maxDistAtr、minPrice、minAvgVol、maxAtrPct、`
           + `requirePred、vcp（1/0，標記 VCP 突破）、limit（1-200）、`
+          + `requireTroughQuality（1/0，見底品質硬性三條件）、minTroughScore（0-100，見底分數下限）、`
           + `sortBy（${[...screener.SORTABLE].join('/')}）、sortDir（asc/desc）`);
       }
 

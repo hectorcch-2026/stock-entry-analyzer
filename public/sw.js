@@ -162,7 +162,20 @@
 //          三者必須**同時**到位：只拿到新 app.js（沒有按鈕）等於功能不存在，
 //          只拿到新 index.html（沒有 setTimeframe）則是按鈕點了沒反應。
 //          快取卻照舊供應舊組合，使用者會看到一組死按鈕。
-const VERSION = 'v1.0.36';
+//   v1.0.37  見底品質篩選（2026-12）。
+//          · screen.js 新增 troughCell / troughBadge 等 7 支渲染函式，
+//            以及 fTrough / fTroughMin 兩個表單開關的讀取與回填
+//          · index.html 的選股表格新增「見底」欄（可排序），
+//            篩選表單新增「只看見底結構」開關
+//          · styles.css 新增 .troughbadge / .troughtag / .sf-trough-* 樣式
+//          三者必須同時到位。舊組合的失效方式分兩種，都很難解釋：
+//            · 新 screen.js + 舊 index.html → 沒有 #fTrough，
+//              $('fTrough') 回 null，開關永遠讀成 false；
+//              而 troughCell 會照樣渲染，使用者看到欄位卻無法開啟篩選。
+//            · 新 index.html + 舊 screen.js → 表頭多一欄、列少一欄，
+//              整張表從「見底」之後開始錯位。
+//          所以必須整組換掉，不能只升其中一支。
+const VERSION = 'v1.0.37';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

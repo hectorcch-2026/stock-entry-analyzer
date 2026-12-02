@@ -985,6 +985,44 @@
           </p>
         </div>
 
+        <!--
+          見底品質篩選（2026-12）。
+
+          ── 為什麼這是一個獨立開關，不是預設開啟 ──────────────
+          它會把 500 檔篩到約 83 檔（16.6%），這是**策略層的選擇**，
+          不是資料正確性問題。預設開啟等於替使用者決定了選股哲學
+          （左側 vs 右側），那不是我該決定的事。
+
+          ── 為什麼說明文字要寫出實測檔數 ────────────────────
+          「開啟後會剩 83 檔」是使用者最需要知道的事。若不寫，
+          他會納悶「為什麼清單突然變這麼短」，然後以為功能壞了。
+          寫出數字，他知道這是預期行為，也知道要放寬哪裡。
+        -->
+        <div class="sf-row sf-trough-row">
+          <label class="sf-check">
+            <input type="checkbox" id="fTrough">
+            <span><strong>只看見底結構</strong>（新鮮見底 + 趨勢階梯 + 波動收斂）</span>
+          </label>
+          <p class="sf-trough-note">
+            開啟後只保留同時滿足三條件的標的：① 見底後 <strong>20 根內</strong>；
+            ② 價格 &gt; MA50 且 MA50 &gt; MA150 且 MA150 <strong>斜率向上</strong>；
+            ③ 近 10 根振幅 <strong>不到近 40 根的 60%</strong>（賣壓枯竭）。
+            實測 500 檔母體通過約 <strong>83 檔</strong>。
+            <br>
+            每列會顯示形狀如
+            <span class="troughbadge is-strong is-inline"><span class="troughbadge-mark">結構</span><span class="troughbadge-score">92.3</span></span>
+            的徽章，以及「距 3 根 · 18.6% → 3.7% · 高於底 +11.1%」。
+            <br>
+            <span class="sf-trough-warn">這是結構品質評分，不含部位規模與大盤環境——進場決策仍須經風控層。</span>
+          </p>
+          <div class="sf-trough-min">
+            <label class="sf-check">
+              <input type="number" id="fTroughMin" min="0" max="100" step="1" value="0" inputmode="numeric">
+              <span>只看分數 ≥ 此值（0 = 不設限；<strong>88</strong> 約剩 13 檔）</span>
+            </label>
+          </div>
+        </div>
+
         <div class="sf-actions">
           <button type="submit" id="screenBtn" class="primary-btn" formnovalidate>
             <span class="btn-label">開始篩選</span>
@@ -1113,6 +1151,20 @@
               <th class="num st-sort" data-sort="distAtr">距買區 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="atrPct">波動 <span class="sort-ind"></span></th>
               <th class="num st-sort" data-sort="rrRatio">盈虧比 <span class="sort-ind"></span></th>
+              <!--
+                見底品質欄（2026-12）。
+
+                為什麼放在盈虧比之後、部位之前：
+                  它回答的是「這個進場點的結構有多好」，屬於**進場品質**，
+                  而「部位/目標」是**執行細節**。順序上先判斷值不值得，
+                  再決定買多少——把見底欄放在部位前面，閱讀順序才對。
+
+                為什麼有 data-sort：
+                  見底分數是可以排序的「好壞」指標（與股數不同）。
+                  排序鍵 troughScore / troughBarsSince / troughAbovePct
+                  都已在後端 SORTABLE 中，前端點欄頭即可用。
+              -->
+              <th class="num st-sort st-trough" data-sort="troughScore" title="新鮮見底 + 趨勢階梯 + 波動收斂，三者同時成立才有分數">見底 <span class="sort-ind"></span></th>
               <!--
                 交易計畫欄：建議股數（主）+ 目標價（次）。
                 刻意不下 data-sort —— 股數不是一個可以排序的「好壞」指標

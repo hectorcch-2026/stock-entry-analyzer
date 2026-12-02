@@ -216,6 +216,245 @@
     bbwPct: '布林寬度分位',
   };
 
+  /* ============================================================
+     見底品質（2026-12 新增）
+     ============================================================
+     ── 為什麼需要一整組函式，不是一個 badge ────────────────────
+
+     這一層回答的問題與 VCP 不同：
+       VCP   → 「型態成不成立」（是／否，加一個分數）
+       見底   → 「這個底部值不值得看，以及**現在離底部多遠**」
+
+     所以它要顯示的是**三個數字**而不是一個狀態：
+       · 型態 + 距幾根   STRUCT · 距 3 根
+       · 振幅收斂        18.6% → 3.7%
+       · 距底安全邊際    +11.1%
+
+     只給一個「見底 92 分」，使用者無從判斷「現在進場會不會追高」——
+     而那正是左側交易最關鍵的資訊。
+
+     ── 為什麼數字要拆開顯示，不塞進 tooltip ────────────────────
+
+     「振幅 18.6% → 3.7%」 這句話本身就是結論：賣壓快枯竭了。
+     它值得直接佔版面，而不是要使用者 hover 才知道。
+     tooltip 留給「分數怎麼算的」這種追問層級的資訊。
+
+     ── 顏色語彙 ──────────────────────────────────────────────
+
+     刻意**不用紅色也不用綠色**（與 VCP 徽章同一個理由）：
+     紅漲綠跌在本專案已綁定價格方向的語義。用綠色標「見底」
+     會被讀成「這檔在跌」，用紅色會被讀成「在漲」。
+     改用品牌色（--brand）表示「這是個值得看的結構」，
+     而警示（已拉開／追高）走 --warn。
+     ============================================================ */
+
+  /**
+   * 型態的中文短名。
+   *
+   * 為什麼不直接用後端給的 stageLabel：
+   *   後端給的是完整描述（「結構修復」），在 10.5px 的表格裡太長，
+   *   會把「距 3 根」擠到第二行。這裡只取最必要的前綴。
+   *   完整名稱放進 tooltip。
+   */
+  function troughStageShort(stage) {
+    if (stage === 'STRUCT') return '結構';
+    if (stage === 'FAILED_BD') return '破底翻';
+    if (stage === 'RECLAIM') return '收復';
+    if (stage === 'OVERSOLD') return '超賣';
+    return stage || '—';
+  }
+
+  /**
+   * 見底徽章：型態 + 分數。
+   *
+   * 只有 qualified 的列才顯示。不合格的列在 rows 裡本來就不會出現
+   * （見底篩選沒開時則可能出現，但那時 troughQualified 為 false，
+   * 而「沒有見底」不是需要標記的異常狀態——它是常態）。
+   */
+  function troughBadge(r) {
+    if (!r || r.troughQualified !== true) return '';
+    if (r.troughScore == null) return '';
+
+    var cls = 'troughbadge';
+    /* 分數分級：只有「值得優先看」的才給實心 */
+    if (r.troughScore >= 85) cls += ' is-strong';
+    else if (r.troughScore >= 70) cls += ' is-good';
+    else cls += ' is-fair';
+
+    return '<span class="' + cls + '" title="' + esc(troughTitle(r)) + '">'
+      + '<span class="troughbadge-mark">' + esc(troughStageShort(r.troughStage)) + '</span>'
+      + '<span class="troughbadge-score">' + num1(r.troughScore) + '</span>'
+      + '</span>';
+  }
+
+  /**
+   * 「距 3 根」——見底確認後的第幾根 K 線。
+   *
+   * 為什麼這比「見底日期」重要：
+   *   使用者真正想知道的是「還來不來得及」。距離 2 根與 19 根
+   *   是完全不同的處境，而日期還要自己算交易日。
+   */
+  function troughAgoText(r) {
+    if (!r || r.troughQualified !== true) return '';
+    var n = r.troughBarsSince;
+    if (n == null || !isFinite(n)) return '';
+    if (n <= 0) return '當日確認';
+    return '距 ' + n + ' 根';
+  }
+
+  /**
+   * 「振幅 18.6% → 3.7%」——波動收斂的兩個端點。
+   *
+   * 為什麼要顯示兩個數字而不是只有收斂比：
+   *   「收斂 20%」是抽象的；「18.6% → 3.7%」是具體的。
+   *   後者讓使用者自己就能判斷「這段整理夠不夠緊」。
+   */
+  function troughContractionText(r) {
+    if (!r || r.troughQualified !== true) return '';
+    var c = r.troughContraction;
+    if (!c || c.basePct == null || c.recentPct == null) return '';
+    return numFixed(c.basePct, 1) + '% → ' + numFixed(c.recentPct, 1) + '%';
+  }
+
+  /**
+   * 「高於底 +11.1%」——距底安全邊際。
+   *
+   * 正值一律帶 +：這是整個表格裡唯一「越大越危險」的欄位，
+   * 加號提醒使用者它是一個距離，不是漲幅。
+   */
+  function troughAboveText(r) {
+    if (!r || r.troughQualified !== true) return '';
+    var v = r.troughAbovePct;
+    if (v == null || !isFinite(v)) return '';
+    return '高於底 ' + (v > 0 ? '+' : '') + numFixed(v, 1) + '%';
+  }
+
+  /**
+   * 額外標籤（放量表態 / 已拉開 / 追高風險）。
+   *
+   * 為什麼要獨立成一行而不是塞進徽章：
+   *   這些標籤的性質與「分數」不同——分數說「多好」，
+   *   標籤說「要注意什麼」。混在同一個視覺單元裡，
+   *   使用者會把「追高風險」讀成「分數很高」的另一種寫法。
+   */
+  function troughTags(r) {
+    if (!r || r.troughQualified !== true) return '';
+    var badges = Array.isArray(r.troughBadges) ? r.troughBadges : [];
+    if (!badges.length) return '';
+
+    var out = [];
+    for (var i = 0; i < badges.length; i++) {
+      var b = badges[i];
+      if (!b || !b.key) continue;
+      /*
+       * key → class。
+       * spring（破底翻）已經是徽章的型態名稱，不再重複標一次。
+       * rvol 與 extended 才需要獨立標籤。
+       */
+      if (b.key === 'spring') continue;
+      var cls = 'troughtag';
+      if (b.key === 'rvol') cls += ' is-rvol';
+      else if (b.key === 'extended') cls += ' is-warn';
+      out.push('<span class="' + cls + '">' + esc(b.label || b.key) + '</span>');
+    }
+    return out.join('');
+  }
+
+  /**
+   * 徽章的懸停說明：把分數的組成拆給使用者看。
+   *
+   * 與 vcpTitle 同一個理由——一個「見底 92」的徽章，
+   * 使用者無法判斷它是怎麼來的，也無法比較兩檔的差異在哪。
+   */
+  function troughTitle(r) {
+    var parts = [];
+    parts.push('見底品質 ' + num1(r.troughScore) + '/100（結構品質評分，不是預測報酬）');
+    parts.push('型態：' + (r.troughStageLabel || r.troughStage || '—')
+      + '（' + troughStageShort(r.troughStage) + '）');
+
+    if (r.troughBarsSince != null) {
+      parts.push('距確認日 ' + r.troughBarsSince + ' 根'
+        + (r.troughDate ? '（' + r.troughDate + '）' : ''));
+    }
+    if (r.troughPrice != null) {
+      parts.push('底部價位 ' + numFixed(r.troughPrice, 2)
+        + (r.troughAbovePct != null
+          ? '，現價高於底 ' + (r.troughAbovePct > 0 ? '+' : '') + numFixed(r.troughAbovePct, 1) + '%'
+          : ''));
+    }
+    var c = r.troughContraction;
+    if (c && c.basePct != null) {
+      parts.push('波動收斂：近 10 根 ' + numFixed(c.recentPct, 1) + '%，'
+        + '近 40 根 ' + numFixed(c.basePct, 1) + '%，'
+        + '收斂到基準的 ' + c.shrinkPct + '%');
+    }
+    if (r.troughStopLoss != null) {
+      parts.push('停損參考 ' + numFixed(r.troughStopLoss, 2)
+        + (r.troughStopLossPct != null
+          ? '（距現價 -' + numFixed(r.troughStopLossPct, 1) + '%）'
+          : ''));
+    }
+    /* 分數組成：讓「為什麼這檔 92 那檔 68」可被追問 */
+    var b = r.troughBreakdown;
+    if (b) {
+      parts.push('分項（0–100）：型態 ' + b.stage
+        + '／收斂 ' + b.contraction
+        + '／時效 ' + b.freshness
+        + '／距底 ' + b.above
+        + (b.rvolExtra ? '／放量加分 +' + b.rvolExtra : ''));
+    }
+    var badges = Array.isArray(r.troughBadges) ? r.troughBadges : [];
+    if (badges.length) {
+      parts.push('標記：' + badges.map(function (x) { return x.label; }).join('、'));
+    }
+    parts.push('這是結構品質評分，不含部位規模與大盤環境——進場決策仍須經風控層');
+    return parts.join('\n');
+  }
+
+  /**
+   * 表格裡的一格：把上面幾個片段組成兩行。
+   *
+   * 第一行　徽章（型態 + 分數）　距 3 根
+   * 第二行　振幅 18.6% → 3.7% · 高於底 +11.1%
+   * 第三行　[放量表態] [已拉開]
+   *
+   * 為什麼用多行而不是單行橫排：
+   *   這一格要塞進 9 欄的表格，橫排會把「距買區」等欄位擠掉。
+   *   而這三行資訊的優先序很清楚，分行後可依序閱讀。
+   */
+  function troughCell(r) {
+    if (!r || r.troughQualified !== true) return '<span class="trough-empty">—</span>';
+
+    var head = troughBadge(r);
+    var ago = troughAgoText(r);
+    var ct = troughContractionText(r);
+    var above = troughAboveText(r);
+    var tags = troughTags(r);
+
+    var html = '<div class="trough-cell">';
+    html += '<div class="trough-line1">' + head
+      + (ago ? '<span class="trough-ago">' + esc(ago) + '</span>' : '')
+      + '</div>';
+
+    var l2 = [];
+    if (ct) l2.push('<span class="trough-ct">' + esc(ct) + '</span>');
+    if (above) {
+      /*
+       * 距底 > 20% 時上警示色：這是「已拉開／追高」，不是好消息。
+       * 顏色與 troughTags 的 is-warn 一致，讓同一件事在兩處看起來一樣。
+       */
+      var warn = (r.troughAbovePct != null && r.troughAbovePct > 20);
+      l2.push('<span class="trough-above' + (warn ? ' is-warn' : '') + '">'
+        + esc(above) + '</span>');
+    }
+    if (l2.length) html += '<div class="trough-line2">' + l2.join('<span class="trough-dot">·</span>') + '</div>';
+
+    if (tags) html += '<div class="trough-line3">' + tags + '</div>';
+
+    html += '</div>';
+    return html;
+  }
+
   /**
    * 交易計畫格：建議股數（主）+ 目標價（次）。
    *
@@ -351,6 +590,23 @@
        * 可以排序的程度（n=12）。
        */
       vcp: $('fVcp') ? $('fVcp').checked : false,
+      /*
+       * 見底品質篩選（2026-12）。
+       *
+       * requireTroughQuality 與 vcp 同一個送法：只在開啟時送 '1'，
+       * 關閉時完全不送。理由也同——「不送」代表「沒有意見，用預設」，
+       * 而「送 0」代表「我明確要求關閉」。日後若預設改變，
+       * 不送的呼叫端會自動跟上，送 0 的則不會。
+       *
+       * minTroughScore 只有在開啟主開關時才有意義：它是在「已通過
+       * 三條件」之後再切一刀。若主開關沒開而只送分數下限，
+       * 後端仍會照樣過濾（applyFilters 有獨立分支），但使用者的
+       * 意圖其實是模糊的——所以這裡在主開關關閉時不送它，
+       * 避免出現「我沒開見底篩選，結果卻被見底分數過濾」這種意外。
+       */
+      requireTroughQuality: $('fTrough') ? $('fTrough').checked : false,
+      minTroughScore: ($('fTrough') && $('fTrough').checked)
+        ? num('fTroughMin', 0) : 0,
       sortBy: state.sortBy,
       sortDir: state.sortDir,
     };
@@ -368,6 +624,8 @@
     if ($('fEquity') && o.equity != null) $('fEquity').value = o.equity;
     if ($('fRiskPct') && o.riskPct != null) $('fRiskPct').value = o.riskPct;
     if ($('fVcp')) $('fVcp').checked = !!o.vcp;
+    if ($('fTrough')) $('fTrough').checked = !!o.requireTroughQuality;
+    if ($('fTroughMin')) $('fTroughMin').value = o.minTroughScore != null ? o.minTroughScore : 0;
   }
 
   function toQuery(o) {
@@ -393,6 +651,22 @@
        */
       if (k === 'vcp') {
         if (v) q.push('vcp=1');
+        return;
+      }
+      /*
+       * 見底開關：與 vcp 完全同一個規則，理由也同（見上面那段）。
+       *
+       * 特別注意 minTroughScore：值為 0 時也不送。
+       * 送 minTroughScore=0 在後端等於「門檻 0」＝不過濾，結果相同，
+       * 但它會在 URL 上留下一個看起來有意義的參數，
+       * 而使用者從沒設定過它。清單乾淨比「多送一個無害的參數」重要。
+       */
+      if (k === 'requireTroughQuality') {
+        if (v) q.push('requireTroughQuality=1');
+        return;
+      }
+      if (k === 'minTroughScore') {
+        if (v) q.push('minTroughScore=' + encodeURIComponent(v));
         return;
       }
       q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
@@ -1281,6 +1555,7 @@
         + '<td class="num ' + dirCls + '">' + distAtrCell(r.distAtr) + '</td>'
         + '<td class="num">' + fixedWithUnit(r.atrPct, 1, '%') + '</td>'
         + '<td class="num">' + ratioCell(r.rrRatio) + '</td>'
+        + '<td class="num st-trough">' + troughCell(r) + '</td>'
         /*
          * ── 交易計畫欄（部位 + 目標）────────────────────────────
          *
@@ -1640,6 +1915,19 @@
       maxAtrPct: d.maxAtrPct != null ? d.maxAtrPct : 12,
       limit: d.limit != null ? d.limit : 30,
       requirePred: false,
+      /*
+       * 見底篩選也必須被重置。
+       *
+       * 為什麼要明確寫，而不是靠 writeForm 的 `!!o.requireTroughQuality`
+       * 自然變成 false：那是**隱式**行為。若日後有人在 writeForm 裡
+       * 加了 `if (o.requireTroughQuality !== undefined)` 這種防護，
+       * 這裡就會靜默保留上一次的勾選——使用者按了「恢復預設」，
+       * 開關卻還亮著，而且沒有任何提示。
+       *
+       * 明確寫出來，重置的意圖就是可讀的。
+       */
+      requireTroughQuality: false,
+      minTroughScore: 0,
     });
     state.sortBy = 'aiScore';
     state.sortDir = 'desc';
