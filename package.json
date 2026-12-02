@@ -108,7 +108,8 @@
     "test:e2e-swr-wake": "node tests/e2e-swr-wake.cjs",
     "test:e2e-committee": "node tests/e2e-committee.cjs",
     "test:e2e-thermometer": "node tests/e2e-thermometer-ui.cjs",
-    "test:e2e-timeframe": "node tests/e2e-timeframe.cjs"
+    "test:e2e-timeframe": "node tests/e2e-timeframe.cjs",
+    "smoke:prod": "node scripts/prod-smoke.cjs"
   },
   "engines": {
     "node": ">=18"
