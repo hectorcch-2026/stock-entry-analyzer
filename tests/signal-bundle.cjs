@@ -874,6 +874,36 @@ t('J5 不給 cfg 時，觀察項與核心預設逐項相同', () => {
     '找不到 computePeaks 的呼叫（測試前提改變，請更新斷言）');
 });
 
+t('J6 綜合評分只增加衝突，不改寫 bias／risk', () => {
+  /*
+   * 這條釘住一個容易被無意改壞的契約。
+   *
+   * 前端面板刻意**不傳**評分（見 public/app.js 的 currentSignalBundle），
+   * 而研究員的 kline_signals 工具會**傳**它自己拿到的評分。
+   * 兩邊不對稱，但比對仍然成立的前提是：
+   * 評分只能往 conflicts 裡加一筆，不能改寫 bias 或 risk。
+   *
+   * 若哪天有人在 resolve() 裡讓評分參與投票，這條會立刻變紅——
+   * 那時前端面板與研究結論的 bias 就會指向不同證據，
+   * 而畫面上不會有任何錯誤訊息。
+   */
+  if (!NVDA) return;
+  const c = cutAt('2019-08-22'); /* 已知為 bullish／elevated */
+  const plain = SB.build({ bars: c.bars });
+  const scored = SB.build({ bars: c.bars, score: 22, scoreLevel: 'avoid' });
+
+  eq(plain.bias, 'bullish', '這個基準日的前提變了（原本應為 bullish）');
+  eq(scored.bias, plain.bias,
+    '評分改寫了 bias → 前端與研究員會看到不同方向，且不會報錯');
+  eq(scored.risk, plain.risk, '評分改寫了 risk');
+  eq(scored.confidence, plain.confidence, '評分改寫了 confidence');
+
+  /* 但衝突必須真的出現，否則代表評分被靜默忽略 */
+  ok(scored.conflicts.some((x) => x.id === 'bull-vs-score'),
+    '評分偏低且訊號偏多時，應出現 bull-vs-score 衝突（否則評分被靜默丟棄）');
+  eq(plain.conflicts.length, 0, '不傳評分時不該有評分相關衝突');
+});
+
 /* ==================================================================
  * K. 實測基準（使用者指定的驗證點）
  * ================================================================== */
