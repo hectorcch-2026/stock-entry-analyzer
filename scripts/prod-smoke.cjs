@@ -251,7 +251,120 @@ const ok = (c, m) => {
     '各列不重疊'
   );
 
-  console.log('\n=== 7. Console 乾淨度 ===');
+  console.log('\n=== 7. 見底品質欄（選股頁端到端）===');
+  /*
+   * 這一節存在的理由是一個反覆出現的缺陷類型：**算好 ≠ 搬到名單上**。
+   *
+   * 這個專案已經踩過三次同樣的坑 —— targetSource 算了沒接到欄位、
+   * vcp badge 算了沒掛到 row、signal-bundle 的 peaks 沒派生出來。
+   * 三次都是後端完全正確、測試全綠、API 單獨打也有值，只有畫面上沒有。
+   *
+   * 所以這裡刻意走完整條路：真實 UI 勾選 → 真實 /api/screen → 真實 DOM。
+   * 三段任何一段斷掉都會被抓到。
+   *
+   * 斷言用「結構」不用「檔數」：合格檔數隨行情在 0–80 之間變動，
+   * 寫死數字等於每天晚上紅一次。
+   */
+  await page.goto(BASE + '/#/screen', { waitUntil: 'domcontentloaded', timeout: SLOW });
+  const tqDom = await page.evaluate(() => ({
+    th: !!document.querySelector('th[data-sort="troughScore"]'),
+    cb: !!document.getElementById('fTrough'),
+    min: !!document.getElementById('fTroughMin'),
+  }));
+  ok(tqDom.th, '表頭有「見底」欄（data-sort=troughScore）');
+  ok(tqDom.cb && tqDom.min, '篩選表單有 #fTrough 與 #fTroughMin');
+
+  /* 放寬其他條件，避免「只有 1 列」讓後面的結構斷言取樣太少 */
+  await page.evaluate(() => {
+    const set = (id, v) => {
+      const e = document.getElementById(id);
+      if (!e) return;
+      e.value = v;
+      e.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    set('fMinScore', '0');
+    set('fMaxDistAtr', '50');
+    set('fMaxAtrPct', '100');
+    set('fMinPrice', '0');
+    set('fLimit', '20');
+    const cb = document.getElementById('fTrough');
+    if (cb && !cb.checked) cb.click();
+    set('fTroughMin', '0');
+  });
+
+  const tqResp = page.waitForResponse((r) => r.url().includes('/api/screen'), { timeout: SLOW });
+  await page.evaluate(() => {
+    document.getElementById('screenBody').innerHTML = '';
+    document.getElementById('screenBtn').click();
+  });
+  const resp = await tqResp;
+  /*
+   * 這裡必須確認參數真的送出門了。
+   * 只驗畫面會漏掉「前端忘了把開關帶進 query」——那種情況畫面仍然
+   * 有徽章（後端不限開關也算分），但篩選其實沒生效。
+   */
+  const qs = new URL(resp.url()).searchParams;
+  console.log('    ' + (resp.url().split('?')[1] || '').slice(0, 150));
+  ok(qs.get('requireTroughQuality') === '1', 'query 有帶 requireTroughQuality=1');
+
+  const tqApi = await resp.json().catch(() => null);
+  const apiRows = (tqApi && tqApi.rows) || [];
+  console.log('    API 回 ' + apiRows.length + ' 列');
+  ok(tqApi && tqApi.ok === true, 'API 回應 ok');
+  ok(
+    apiRows.length === 0 || apiRows.every((r) => r.troughQualified === true),
+    '開了硬性開關後，回傳的每一列都必須 troughQualified=true'
+  );
+  ok(
+    apiRows.length === 0 || apiRows.every((r) => typeof r.troughScore === 'number'),
+    '每列都有數值型 troughScore'
+  );
+
+  await page.waitForFunction(
+    () => document.querySelectorAll('.troughbadge').length > 0,
+    { timeout: SLOW }
+  ).catch(() => {});
+  const tqView = await page.evaluate(() => {
+    const rows = Array.from(document.querySelectorAll('#screenBody tr'));
+    const cells = rows.map((tr) => tr.querySelector('.trough-cell')).filter(Boolean);
+    const badges = Array.from(document.querySelectorAll('#screenBody .troughbadge'));
+    const body = (document.getElementById('screenBody') || {}).innerText || '';
+    return {
+      rows: rows.length,
+      cells: cells.length,
+      empty: document.querySelectorAll('#screenBody .trough-empty').length,
+      badges: badges.length,
+      texts: badges.slice(0, 6).map((b) => b.textContent.trim()),
+      classes: badges.slice(0, 6).map((b) => b.className),
+      withAgo: document.querySelectorAll('#screenBody .trough-ago').length,
+      withCt: document.querySelectorAll('#screenBody .trough-ct').length,
+      withAbove: document.querySelectorAll('#screenBody .trough-above').length,
+      /* [object Object] 漏到畫面上，是「物件寫進 innerHTML」的典型症狀 */
+      leak: body.indexOf('[object Object]') >= 0,
+    };
+  });
+  console.log('    DOM：列 ' + tqView.rows + ' · 見底格 ' + tqView.cells
+    + ' · 徽章 ' + tqView.badges + ' · 距N根 ' + tqView.withAgo
+    + ' · 振幅 ' + tqView.withCt + ' · 距底 ' + tqView.withAbove);
+  if (tqView.texts.length) console.log('    徽章：' + tqView.texts.join(' / '));
+
+  ok(tqView.cells === tqView.rows, '每一列都渲染了見底格（' + tqView.cells + '/' + tqView.rows + '）');
+  ok(tqView.badges > 0, '至少一個徽章有渲染（實得 ' + tqView.badges + '）');
+  ok(tqView.empty === 0, '沒有「—」佔位（開了開關就不該有空格）');
+  ok(!tqView.leak, '畫面上沒有 [object Object] 漏出');
+  ok(
+    tqView.classes.every((c) => /is-(strong|good|fair)/.test(c)),
+    '每個徽章都有分級樣式（is-strong / is-good / is-fair）'
+  );
+  /*
+   * 三個附屬片段是分開的判斷：任何一個忘了接，都會讓整格退化成
+   * 只有分數——看起來「有東西」，但使用者拿不到「還來不來得及」。
+   */
+  ok(tqView.withAgo > 0, '有「距 N 根」時效文字');
+  ok(tqView.withCt > 0, '有「振幅 A% → B%」收斂文字');
+  ok(tqView.withAbove > 0, '有「高於底 +N%」距離文字');
+
+  console.log('\n=== 8. Console 乾淨度 ===');
   /* 冷啟動／離線重試期間的網路錯誤是預期行為（wake.js 自己接住） */
   const real = errs.filter((e) => !/Failed to load resource|ERR_INTERNET|net::/i.test(e));
   real.slice(0, 6).forEach((e) => console.log('    ! ' + e.slice(0, 160)));
