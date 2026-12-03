@@ -267,7 +267,50 @@
 //          必須升版：不升版已裝 v1.0.43 的使用者會繼續拿到舊的
 //          cm-tools.js 與舊繪圖程式 —— 舊版畫的是「下軌 = 上軌平移」
 //          的假支撐線，正是本次要修掉的東西。
-const VERSION = 'v1.0.44';
+// v1.0.45：取消「跨市場共振」頁，改為首頁的指數互動 K 線圖
+//          ── 為什麼整個功能要下線 ────────────────────────────────
+//          共振頁原本是「五格 10 分制評分卡 + 雙軌解讀 + 三層證據
+//          裁決 + 四工具五子圖 PNG + 單檔互動 K 線」。實際使用後
+//          只有最後那一項真的被反覆打開 —— 前面的評分與裁決是
+//          「看完一次就記住的結論」，不是每天要來回操作的工具；
+//          而 K 線是每天都要看的。把一個每天要用的圖表鎖在一個
+//          「為了看它得先點導航、等四檔分數算完」的頁面裡，
+//          是把它放在了錯的位置。
+//          ── 這一版做了什麼 ──────────────────────────────────────
+//          · 新增 public/index-kline.js：指數互動 K 線圖掛到首頁
+//            #homeKline，支援 ES/NQ/YM/SOX + VIX 五檔切換、
+//            滾輪縮放、拖曳平移、游標懸停看單根 OHLC、
+//            觸控滑動（單指）。
+//          · 工具列合併為**單一「圖表設定」面板**（齒輪）：
+//            週期（日線／週線）、類型（K 線／折線）、
+//            圖層（五均線／Fib／通道／缺口內包／量能）、
+//            範圍（60／120／全部）。舊版是五顆圖層鈕 + 三顆範圍鈕
+//            平鋪兩列，搬到首頁會變成整頁最吵的一塊。
+//          · 新增週線（interval=1wk）與折線模式 —— 兩者都是原本
+//            沒有的。週線要重新取數，折線只是繪製差異。
+//          · 刪除 public/confluence.js 與 public/confluence-chart.js。
+//          · 刪除 /api/confluence 與 /api/confluence/chart.png 端點，
+//            連同 lib/cross-market.js 的 renderDashboard / describe /
+//            buildSummary / buildVerdict（合計約 800 行）。
+//            /api/confluence/ohlc 保留，它是新圖表的唯一資料來源。
+//          · lib/cross-market.js 的 ohlcPayload 補上成交量（第 6 欄）。
+//            原本只回 [t,o,h,l,c] 五個數字，而前端的「量能」圖層
+//            讀的是 r[6] —— 那個索引永遠是 undefined，於是那顆按鈕
+//            按下去毫無反應、不報錯。這個 bug 在舊版一直存在。
+//          · lib/cross-market.js 的快取改為按 range|interval 分開存。
+//            原本只有一個 cache 變數，加上週線切換後就變成真 bug：
+//            先看日線再切週線會拿到日線的快取，週線按鈕看起來沒反應。
+//          ⚠ 為什麼必須升版 ──────────────────────────────────────
+//          舊 shell 的 index.html 含 <script src="/confluence.js"> 與
+//          <script src="/confluence-chart.js">，而這兩個檔案已被刪除。
+//          不升版的話，已裝 v1.0.44 的使用者每次開頁都會對
+//          這兩個 URL 發出請求並拿到 404 —— 而 SW 的預快取失敗會讓
+//          install 階段整個 reject，結果是**新的 Service Worker
+//          永遠裝不起來**，使用者停在舊版直到手動清除。
+//          同時舊 index.html 沒有 #homeKline，新圖表無處可掛。
+//          ⚠ lib/cross-market.js 仍然**不可**進 SHELL_ASSETS：
+//          它 require('./datasource')，那會 fetch 上游行情。
+const VERSION = 'v1.0.45';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -302,14 +345,16 @@ const SHELL_ASSETS = [
   '/watchlist.js',
   '/macro.js',
   '/macro-charts.js',
-  /* 跨市場共振頁。必須預快取：confluence.js 的 onConfluence 在找不到
-     #viewConfluence 時是靜默 return（不報錯），離線時若這支 JS 取不到，
-     使用者會看到一片空白且 console 乾淨——最難回報的一種故障。 */
-  '/confluence.js',
-  /* 跨市場共振的互動 K 線圖。必須預快取：它掛載到 #viewConfluence，
-     離線時若這支取不到，PNG 仍在（它由 /api 供應或 SW 快取），
-     但下方互動圖整塊消失，使用者會以為功能沒做。 */
-  '/confluence-chart.js',
+  /* 首頁的指數互動 K 線圖。
+     必須預快取，且原因比一般的「離線看不到」嚴重：
+     它在 index.html 是**空容器**（#homeKline），內容全由這支注入。
+     離線時若這支 JS 取不到，容器永遠是空的、而且 console 乾淨 ——
+     使用者會以為「這網站根本沒有大盤圖」而不是「載入失敗」。
+     ⚠ 載入順序：必須在 common.js 之後（用 SA.api / SA.onRoute），
+     且必須在 app.js 之前 —— app.js 的 onPredict / onDetail 會呼叫
+     SA.homeKline.show() / hide()，若本檔還沒執行，那兩個方法不存在，
+     圖表就永遠不會出現。index.html 的 script 順序已按此排列。 */
+  '/index-kline.js',
   /* 四工具核心（五均線／Fib／通道／缺口內包）。
      它由 /lib/ 白名單供應，與 trend-core 同級 —— 離線時個股 K 線頁
      的四個圖層要靠它，取不到就只剩空白圖層（不報錯）。 */

@@ -55,7 +55,6 @@
       <a href="#/tracker" data-route="tracker" class="nav-item">推介追蹤</a>
       <a href="#/watch" data-route="watch" class="nav-item">觀察清單</a>
       <a href="#/macro" data-route="macro" class="nav-item">宏觀與基本面</a>
-      <a href="#/confluence" data-route="confluence" class="nav-item">跨市場共振</a>
       <a href="#/rrg" data-route="rrg" class="nav-item">版塊輪動</a>
       <a href="#/predict" data-route="detail" class="nav-item nav-detail" hidden>個股詳情</a>
     </nav>
@@ -124,6 +123,28 @@
     -->
     <button type="button" id="detailResearch" class="db-research" hidden>研究</button>
   </div>
+
+  <!-- ============ 指數互動 K 線圖（首頁） ============
+       ── 為什麼在首頁、放在查詢區之上 ──────────────────────
+       大盤方向決定「今天該不該進場」，這件事在使用者決定要查哪一檔
+       之前就該知道。放在查詢區下方，等於要求先輸入代碼才看得到
+       環境；放在上方則是「先看天候，再決定要不要出門」。
+
+       ── 為什麼是空容器 ────────────────────────────────────
+       整塊（標籤列 / 設定面板 / 畫布 / 圖例）由
+       public/index-kline.js 在進場時注入。寫死在 HTML 裡會讓
+       index.html 再長 60 行，且沒辦法隨「該檔有無成交量」調整
+       （VIX 沒有成交量，量能開關要自動禁用）。
+
+       ── 為什麼 hidden 由 JS 控制 ──────────────────────────
+       個股詳情頁（#/detail/…）不該出現大盤圖——使用者點進某一檔
+       是要看那一檔，多一張大盤圖只會把個股內容往下擠。
+       隱顯由 index-kline.js 的 onPredict / onDetail 各自設定。
+
+       ── 與 #daily-digest 的關係 ───────────────────────────
+       今日擇要在最上面（一句話結論），這張圖緊接在後（把結論
+       畫出來）。順序刻意：先給判斷，再給證據。 -->
+  <section id="homeKline" class="home-kline" aria-label="指數互動 K 線圖" hidden></section>
 
   <!-- ============ 查詢區 ============ -->
   <section class="search-card" aria-label="股票查詢">
@@ -1844,15 +1865,6 @@
 
   </div><!-- /#viewMacro -->
 
-  <!-- ============ 檢視：跨市場共振（ES / NQ / YM / SOX + VIX） ============
-       內容完全由 public/confluence.js 在進場時注入（骨架 + 資料）。
-       這裡只留一個空容器：五子圖與逐檔診斷的結構高達數百行，
-       寫死在 HTML 裡會讓 index.html 再長 200 行，且無法隨資料缺檔調整。
-       為什麼不用 #viewMacro 的一個分頁：兩者的失敗模式完全不同
-       （宏觀是 FRED/SEC 逾時，這裡是 Yahoo 五檔行情），
-       混在一頁會讓其中一邊的錯誤顯示在另一邊的區塊上。 -->
-  <div id="viewConfluence" hidden></div>
-
   <!-- ============ 檢視四：版塊輪動（RRG） ============ -->
   <div id="viewRrg" hidden>
 
@@ -2174,12 +2186,24 @@
      且必須在 app.js 之前（app.js 載入時就會用到）。 -->
 <script src="/lib/signal-bundle.js"></script>
 <!-- 四工具核心：五均線、八階斐波那契、平行通道、缺口與 Inside Bar。
-     這是「個股 K 線圖」與「跨市場共振儀表板」的**唯一**算法來源 ——
+     這是「個股 K 線圖」與「首頁指數 K 線圖」的**唯一**算法來源 ——
      伺服器 require 同一支檔案（lib/cross-market.js 已改成委派它）。
      不抽出來的話，同一根 K 線在兩張圖上會有兩個 Fib 錨點，
      而兩張圖各自都看起來合理，沒有人會發現這件事。
      必須在 app.js 之前：app.js 的 drawChart 會讀 window.CMTools。 -->
 <script src="/lib/cm-tools.js"></script>
+<!-- 指數互動 K 線圖（首頁）。
+     掛載到 #homeKline，取代原本的「跨市場共振」整頁。
+
+     ⚠ 載入順序：必須在 common.js 之後（它要用 SA.api / SA.onRoute），
+     而且**必須在 app.js 之前** —— app.js 的 onPredict / onDetail 會
+     呼叫 SA.homeKline.show() / hide()。app.js 在載入時就註冊 handler、
+     並立刻 startRouter()，若那時 SA.homeKline 還不存在：
+        · 首頁永遠不會出現這張圖
+        · 詳情頁的 hide() 也不會被呼叫
+        · console 完全乾淨（有做 typeof 守衛）
+     這個順序不能只靠「剛好排對了」，所以放在 app.js 正上方。 -->
+<script src="/index-kline.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
 
@@ -2193,16 +2217,6 @@
 <script src="/watchlist.js"></script>
 <script src="/macro.js"></script>
 <script src="/macro-charts.js"></script>
-<!-- 跨市場共振頁。與 macro.js 同類：全市場資料、不隨個股變動，
-     因此註冊在 SA.onRoute 的 onConfluence，不接任何 symbol。
-     它只打 /api/confluence，不碰 /api/analyze，與個股頁完全解耦。 -->
-<script src="/confluence.js"></script>
-<!-- 跨市場共振的互動 K 線圖。
-     必須排在 confluence.js 之後：它掛載到 #viewConfluence，
-     而那個容器是先載入的那支建立的。載入順序顛倒時 onConfluence
-     會找不到容器而靜默 return —— 畫面只剩 PNG、沒有互動圖，
-     且 console 完全乾淨，是最難回報的一種故障。 -->
-<script src="/confluence-chart.js"></script>
 <script src="/rrg-client.js"></script>
 <script src="/rrg-treemap.js"></script>
 <script src="/news-ai.js"></script>

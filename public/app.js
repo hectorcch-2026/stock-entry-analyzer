@@ -6431,6 +6431,23 @@
      */
     SA.onRoute({
       onPredict: function () {
+        /*
+         * 首頁的指數 K 線圖跟著路由顯示／隱藏。
+         *
+         * 為什麼放在 handler 裡而不是純 CSS：
+         *   #homeKline 在 index.html 是 hidden 的空容器，內容由
+         *   index-kline.js 動態注入。若只靠 CSS 控制顯示，
+         *   圖表資料會在詳情頁也被抓一次（使用者此時根本不看），
+         *   而且從詳情頁返回時無法判斷「要不要重繪」。
+         *
+         * 為什麼要判斷存在：
+         *   這個檔案（app.js）比 index-kline.js 先載入時的順序
+         *   一旦被改動，SA.homeKline 就不存在。此時圖表消失、
+         *   console 完全乾淨——先判斷可以讓其他區塊照常運作。
+         */
+        if (SA.homeKline && typeof SA.homeKline.show === 'function') {
+          SA.homeKline.show();
+        }
         $('detailBar').hidden = true;
         document.body.classList.remove('detail-mode');
         /*
@@ -6454,6 +6471,17 @@
         if (window.StockFin && !state.data) window.StockFin.clear();
       },
       onDetail: function (symbol) {
+        /*
+         * 詳情頁把首頁的指數圖收起來，但**不銷毀**。
+         *
+         * 理由：使用者點進來是要看「這一檔」，上方掛一張 NQ 走勢
+         * 只會把個股圖往下擠。但從詳情頁按返回時，圖應該還在原處、
+         * 停在原來的標的與區間 —— 所以 hide 只切 hidden，
+         * 狀態與 canvas 都留著，show 時重繪一次即可。
+         */
+        if (SA.homeKline && typeof SA.homeKline.hide === 'function') {
+          SA.homeKline.hide();
+        }
         $('detailBar').hidden = false;
         document.body.classList.add('detail-mode');
         if (!symbol) {
@@ -6483,7 +6511,15 @@
     if (sym) {
       $('symbolInput').value = sym;
       $('clearBtn').hidden = false;
-      // 這條路徑不經過 router，所以要自己把詳情模式的 UI 狀態補上
+      /*
+       * 這條路徑不經過 router，所以詳情模式的所有 UI 狀態都要自己補。
+       * 包括把首頁的指數圖收起來 —— 少了這行，用 ?symbol= 分享連結
+       * 進來的人會看到「大盤圖 + 個股詳情」疊在同一頁，
+       * 而這正是這條路徑最常見的用途（從 Power BI 或訊息點進來）。
+       */
+      if (SA.homeKline && typeof SA.homeKline.hide === 'function') {
+        SA.homeKline.hide();
+      }
       $('detailBar').hidden = false;
       document.body.classList.add('detail-mode');
       var crumb0 = $('detailCrumb');

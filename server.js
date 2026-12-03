@@ -193,6 +193,20 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
 };
 
+/**
+ * 這些副檔名的請求若找不到檔案，**不可**回 SPA 的 index.html。
+ *
+ * ── 為什麼要有一份清單而不是「只要是檔案就 404」─────────────
+ * 判準必須是「副檔名」，不能用「路徑含斜線」之類的猜測：
+ *   · /detail/AAPL      沒有副檔名 → 是前端路由 → 回 index.html
+ *   · /screen           沒有副檔名 → 同上
+ *   · /index-kline.js   有副檔名   → 是靜態資源 → 找不到就 404
+ *
+ * 這份清單就是 MIME 表的 key，用同一個來源避免兩處不同步
+ * （新增一種靜態資源時只要改 MIME，這裡自動跟上）。
+ */
+const STATIC_MISS_EXTS = new Set(Object.keys(MIME));
+
 function sendJSON(res, status, data, extraHeaders) {
   const body = JSON.stringify(data);
   res.writeHead(status, Object.assign({
@@ -549,7 +563,32 @@ function serveStatic(req, res, pathname) {
 
   fs.readFile(file, (err, buf) => {
     if (err) {
-      // SPA 回退
+      /*
+       * ── SPA 回退只給「看起來像頁面的路徑」──────────────────
+       *
+       * 原本這裡無條件回 index.html。在單頁應用裡那是对的：
+       * 使用者輸入 /screen 或 /detail/AAPL，由前端路由接手。
+       *
+       * 但同一個規則套到 `.js` / `.css` 上就是一顆地雷：
+       * 複製 curl 一個不存在的 JS，拿到的是一份 HTML，
+       * 而 Content-Type 還是 text/html。後果有兩層：
+       *   ① 瀏覽器把 HTML 當 JS 執行 → 語法錯誤
+       *      而且錯誤訊息是「Unexpected token '<'」，
+       *      完全看不出是「檔案不存在」。
+       *   ② Service Worker 的 install 會 cache.addAll，
+       *      它對 200 是照收不誤的 —— 於是一份 HTML 被存進
+       *      JS 的快取位置。之後每次都拿到壞的，而且要等
+       *      下一次升版才會清掉。
+       *
+       * 所以：帶「靜態資源副檔名」的路徑找不到就明確 404。
+       * 這也是本專案其他 404（/lib/ 白名單、已下線端點）的
+       * 既有慣例 —— 統一才不會有下一個人再踩。
+       */
+      const missExt = path.extname(rel).toLowerCase();
+      if (STATIC_MISS_EXTS.has(missExt)) {
+        return sendError(res, 404, 'NOT_FOUND',
+          '資源不存在', `${pathname} 不是本專案的靜態資源。`);
+      }
       return fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, html) => {
         if (e2) return sendError(res, 404, 'NOT_FOUND', '頁面不存在');
         res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
@@ -963,67 +1002,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     /*
-     * 跨市場共振：四工具（均線／斐波那契／平行通道／缺口+Inside Bar）+ 10 分制。
+     * 指數 OHLC 序列：首頁互動 K 線圖的唯一資料來源。
      *
-     * 與 /api/index-confluence 的分工：
-     *   前者回答「個股能不能進場」（濾網、四種裁決）
-     *   這裡回答「大盤環境長什麼樣」（四工具圖表、逐檔診斷）
+     * ── 為什麼只剩這一支 ────────────────────────────────────
+     * 原本這裡有三支：/api/confluence（五格評分卡文字）、
+     * /api/confluence/chart.png（五子圖點陣）、以及這支 OHLC。
+     * #/confluence 整頁下線、改用首頁互動圖之後，前兩支的產出
+     * 沒有任何畫面在消費——留著只會讓每次請求白算四檔分數與
+     * 一張 1600×1180 的點陣圖，還讓後續維護者誤以為那些欄位
+     * 仍有人在讀。所以連同后端的 renderDashboard / describe
+     * 一起移除，這裡只留畫圖真正需要的東西。
      *
-     * 參數 refresh=1 強制繞過 10 分鐘快取（前端「重新整理」按鈕用）。
-     */
-    if (pathname === '/api/confluence' && req.method === 'GET') {
-      try {
-        const snap = await crossMarket.readDashboard({
-          datasource,
-          refresh: q.refresh === '1',
-        });
-        const payload = crossMarket.describe(snap);
-        return sendJSON(res, 200, Object.assign({ ok: snap.ok === true }, payload, {
-          /* 前端要畫「10 分制」的滿分與四項權重，這裡一併給，避免寫死 */
-          weights: { vixCooling: 3, fibZone: 3, aboveSma200: 2, emaBull: 2 },
-          maxScore: 10,
-          thresholds: { scoreStrong: 7, scoreMid: 5 },
-          labels: crossMarket.ORDER.reduce((acc, k) => {
-            acc[k] = {
-              label: crossMarket.ASSETS[k].titleZh,
-              title: crossMarket.ASSETS[k].title,
-              ticker: crossMarket.ASSETS[k].ticker,
-              role: crossMarket.ASSETS[k].role,
-              minGap: crossMarket.ASSETS[k].minGap,
-            };
-            return acc;
-          }, {}),
-          guide: {
-            tools: [
-              { n: 'MA', desc: 'EMA8 / EMA21 / SMA50 / SMA100 / SMA200 五線多空排列' },
-              { n: 'Fib', desc: '0 / .236 / .382 / .5 / .618 / .786 / .886 / 1 八階，.5 與 .618 提亮' },
-              { n: 'Channel', desc: '最近兩個峰的平行通道；不貼合現價時退回近 20 根水平帶' },
-              { n: 'Gap/IB', desc: '未回補缺口白框 + Inside Bar 青色倒三角' },
-            ],
-          },
-        }));
-      } catch (e) {
-        return sendJSON(res, 200, {
-          ok: false,
-          error: e.message,
-          vixCooling: null,
-          assets: {},
-          missing: crossMarket.ORDER.slice(),
-          summary: '跨市場共振取數失敗，本次無法判定大盤環境',
-        });
-      }
-    }
-
-    /*
-     * 跨市場共振的 OHLC 序列：給瀏覽器**互動圖表**用。
-     *
-     * ── 為什麼要獨立一支端點 ────────────────────────────────
-     * /api/confluence 回的是「判讀結果」（評分、裁決、文字），
-     * 刻意不含 K 線大陣列——那會讓 20KB 漲到 200KB，而文字區塊
-     * 根本不需要它。
-     * 但互動圖需要每一根的 OHLC。所以拆成兩支：文字看 /api/confluence，
-     * 畫圖看這支。兩者共用同一個 readDashboard 快取，
-     * 因此「互動圖的 K 線」與「static PNG 的 K 線」必然同源。
+     * ── 為什麼要由後端算工具價位 ───────────────────────────
+     * Fib 錨點、通道軌道、缺口邊界、五均線都在 lib/cm-tools.js
+     * 算好再送過來，前端只負責把座標畫出來。若讓瀏覽器自己算，
+     * 就會出現「首頁互動圖的錨點與個股頁 K 線圖的錨點不同」的
+     * 漂移，而兩張圖各自看起來都合理，沒有任何機制會發現。
      *
      * ── 為什麼不讓前端自己抓 Yahoo ─────────────────────────
      * 前端直連會被 CORS 擋；走自家代理等於把「抓取＋清洗＋補洞」
@@ -1037,17 +1031,33 @@ const server = http.createServer(async (req, res) => {
           return sendError(res, 400, 'BAD_SYMBOL',
             '不支援的標的', `可用：${crossMarket.ORDER.join(' / ')}`);
         }
+        /*
+         * 週期參數：只白名單放行，不轉發任意字串。
+         *
+         * 這兩個值會一路傳進 datasource 再拼進上游 URL，若放任使用者
+         * 傳任意字串，等於開了一個可以把我們的代理當跳板去打其他
+         * Yahoo 端點的後門。白名單同時也是「前端只有這兩種選項」的
+         * 伺服器端對應宣告。
+         */
+        const RANGES = ['3mo', '6mo', '1y', '2y', '5y'];
+        const INTERVALS = ['1d', '1wk'];
+        const range = RANGES.indexOf(q.range) >= 0 ? q.range : '1y';
+        const interval = INTERVALS.indexOf(q.interval) >= 0 ? q.interval : '1d';
+
         const snap = await crossMarket.readDashboard({
           datasource,
           refresh: q.refresh === '1',
+          range,
+          interval,
         });
         const payload = crossMarket.ohlcPayload(snap, only || null);
+        payload.range = range;
+        payload.interval = interval;
         /*
          * 不快取（沿用專案「API 一律 no-store」的既有約定）。
          *
          * 原本想給 max-age=600 省流量，但那樣會與 Service Worker 的
-         * 離線回退互相干擾——使用者重新整理後可能拿到舊的 K 線，
-         * 而卡片上的評分是新的，兩者對不上時最難除錯。
+         * 離線回退互相干擾——使用者重新整理後可能拿到舊的 K 線。
          * 真正該省的重複請求已經由 readDashboard 的 10 分鐘資料快取
          * 吸收了（上游行情不會被重打），這裡回的是記憶體現成資料。
          */
@@ -1059,36 +1069,6 @@ const server = http.createServer(async (req, res) => {
           assets: {},
           vixCooling: null,
         });
-      }
-    }
-
-    /*
-     * 跨市場共振圖（五子圖 PNG）。
-     * 交付整張圖而不是五張：使用者要的是「一眼看出誰同步、誰脫隊」，
-     * 拆成五張就得來回捲動比對，正好毀掉共振的意義。
-     */
-    if (pathname === '/api/confluence/chart.png' && req.method === 'GET') {
-      try {
-        const snap = await crossMarket.readDashboard({
-          datasource,
-          refresh: q.refresh === '1',
-        });
-        if (!snap.ok) {
-          return sendError(res, 502, 'CHART_UNAVAILABLE',
-            '跨市場共振圖暫時無法產生',
-            '上游行情取得失敗，五檔中可用者不足兩檔。請稍後重試。');
-        }
-        const png = crossMarket.renderDashboard(snap);
-        res.writeHead(200, {
-          'Content-Type': 'image/png',
-          /* 資料本身有 10 分鐘快取，圖跟著同樣節奏即可 */
-          'Cache-Control': 'public, max-age=120',
-          'Content-Length': png.length,
-        });
-        return res.end(png);
-      } catch (e) {
-        return sendError(res, 500, 'RENDER_FAILED',
-          '跨市場共振圖繪製失敗', e.message);
       }
     }
 

@@ -365,8 +365,7 @@ t('看漲吞噬被辨識', () => {
   const s = cm.candleStructure(candles);
   assert.strictEqual(s.bullEngulf, true);
 });
-
-console.log('\n=== 8. buildSnapshot / describe 契約 ===');
+console.log('\n=== 8. buildSnapshot / ohlcPayload 契約 ===');
 
 function fullMap(n) {
   const m = {};
@@ -405,53 +404,110 @@ t('少於兩檔可評分才 ok=false', () => {
   assert.strictEqual(snap.ok, false);
 });
 
-t('describe 輸出不含 K 線大陣列（避免 JSON 肥到幾百 KB）', () => {
+/*
+ * ── 為什麼這一段從「describe 契約」改成「ohlcPayload 契約」 ──
+ * describe() 連同五格評分卡、雙軌解讀、三層證據裁決一起被移除了
+ * （#/confluence 整頁下線）。現在畫面上唯一在消費後端資料的
+ * 是首頁那張互動 K 線圖，它讀的是 ohlcPayload，所以契約測試
+ * 也該跟著搬到那裡 —— 繼續測一個已經不存在的函式只會得到
+ * 「Cannot read properties of undefined」這種沒有資訊量的失敗。
+ */
+t('ohlcPayload 每檔都帶完整的五個工具欄位', () => {
   const snap = cm.buildSnapshot(fullMap());
-  const d = cm.describe(snap);
-  const s = JSON.stringify(d);
-  assert.ok(!/"candles"/.test(s), 'describe 不應帶 candles');
-  assert.ok(!/"ema8Arr"/.test(s), 'describe 不應帶指標陣列');
-  assert.ok(s.length < 200000, `describe 應輕量，實得 ${s.length} bytes`);
-});
-
-t('describe 帶 summary 與 verdict（前端置頂與報告共用）', () => {
-  const d = cm.describe(cm.buildSnapshot(fullMap()));
-  assert.ok(typeof d.summary === 'string' && d.summary.length > 0, '必須有 summary');
-  assert.ok(d.verdict && Array.isArray(d.verdict.layers), '必須有 verdict.layers');
-  assert.strictEqual(d.verdict.layers.length, 3, '三層證據');
-  const names = d.verdict.layers.map((l) => l.layer);
-  assert.deepStrictEqual(names, ['情緒', '資金', '結構'], '層序應為情緒→資金→結構');
-});
-
-t('verdict 的 bias 只能是 bull / bear / neutral / na', () => {
-  const d = cm.describe(cm.buildSnapshot(fullMap()));
-  for (const l of d.verdict.layers) {
-    assert.ok(['bull', 'bear', 'neutral', 'na'].indexOf(l.bias) >= 0, `非法 bias: ${l.bias}`);
+  const out = cm.ohlcPayload(snap);
+  assert.strictEqual(out.ok, true);
+  for (const k of cm.ORDER) {
+    const a = out.assets[k];
+    assert.ok(a && a.ok === true, `${k} 應可用`);
+    assert.ok(Array.isArray(a.ohlc) && a.ohlc.length === a.bars, `${k} ohlc 長度應等於 bars`);
+    assert.ok(a.tools && typeof a.tools === 'object', `${k} 必須有 tools`);
+    for (const key of ['fibs', 'anchor', 'gaps', 'insideBars', 'channel', 'ma']) {
+      assert.ok(key in a.tools, `${k}.tools 缺少 ${key}`);
+    }
   }
 });
 
-console.log('\n=== 9. PNG 繪製 ===');
-
-t('renderDashboard 產出合法 PNG 且尺寸固定 1600x1180', () => {
+/*
+ * ── 這個斷言是為了修一個「按鈕按了沒反應」的 bug ────────────
+ * ohlcPayload 原本每根只回 [t,o,h,l,c] 五個數字，而前端的
+ * 「量能」圖層讀的是 r[6] —— 那個索引永遠是 undefined，
+ * 於是那顆按鈕按下去毫無反應，而且 console 乾淨。
+ * 這個 bug 在舊版一直存在，因為既沒有測試斷言陣列長度，
+ * 也沒有人真的去按那顆按鈕。
+ */
+t('ohlcPayload 每根六個欄位（含成交量，否則量能圖層永遠畫不出來）', () => {
   const snap = cm.buildSnapshot(fullMap());
-  const buf = cm.renderDashboard(snap);
-  assert.ok(Buffer.isBuffer(buf), '應回 Buffer');
-  assert.strictEqual(buf.slice(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG magic');
-  const w = buf.readUInt32BE(16);
-  const h = buf.readUInt32BE(20);
-  assert.strictEqual(w, 1600);
-  assert.strictEqual(h, 1180);
-  assert.ok(buf.length > 20000, `檔案不應過小（實得 ${buf.length} bytes）`);
+  const out = cm.ohlcPayload(snap);
+  for (const k of cm.ORDER) {
+    const row = out.assets[k].ohlc[0];
+    assert.strictEqual(row.length, 6, `${k} 每根應為 [t,o,h,l,c,v]，實得 ${row.length} 欄`);
+  }
 });
 
-t('缺檔時 renderDashboard 仍能出圖（不丟例外）', () => {
+t('ohlcPayload 的成交量：有量的標的有值，VIX 保留 0 而非爆成 null', () => {
+  const snap = cm.buildSnapshot(fullMap());
+  const out = cm.ohlcPayload(snap);
+  const esV = out.assets.ES.ohlc[0][5];
+  assert.ok(Number.isFinite(esV) && esV > 0, `ES 應有成交量，實得 ${esV}`);
+  const vixV = out.assets.VIX.ohlc[0][5];
+  assert.ok(vixV === 0 || vixV === null, `VIX 無量應為 0 或 null，實得 ${vixV}`);
+});
+
+t('ohlcPayload 的 channel 三軌長度與 K 線一致（前端要逐根 slice）', () => {
+  const snap = cm.buildSnapshot(fullMap());
+  const out = cm.ohlcPayload(snap);
+  for (const k of cm.ORDER) {
+    const a = out.assets[k];
+    assert.strictEqual(a.tools.channel.upper.length, a.bars, `${k} upper 長度不符`);
+    assert.strictEqual(a.tools.channel.lower.length, a.bars, `${k} lower 長度不符`);
+    assert.strictEqual(a.tools.channel.mid.length, a.bars, `${k} mid 長度不符`);
+    assert.strictEqual(a.tools.ma.ema8.length, a.bars, `${k} ema8 長度不符`);
+    assert.strictEqual(a.tools.ma.sma200.length, a.bars, `${k} sma200 長度不符`);
+  }
+});
+
+t('ohlcPayload 不含 candles 原始物件（只回壓縮後的陣列）', () => {
+  const snap = cm.buildSnapshot(fullMap());
+  const s = JSON.stringify(cm.ohlcPayload(snap));
+  assert.ok(!/"candles"/.test(s), '不應帶 candles');
+  assert.ok(!/"ema8Arr"/.test(s), '不應帶指標陣列');
+});
+
+/*
+ * ── ok 的語意與 snap.ok 刻意不同 ────────────────────────────
+ * snap.ok = 「至少兩檔有分數」（共振判斷要有可比對象才有意義），
+ * 但互動圖是**逐檔看 K 線**，只要有一檔畫得出來就該畫。
+ * 若沿用 snap.ok，某天只有 ES 一檔取到資料時，整張圖會被判成
+ * 失敗、五檔全部不畫 —— 但其實 ES 的 K 線是好的。
+ */
+t('ohlcPayload 的 ok 只看「有幾檔畫得出來」，不看評分門檻', () => {
   const m = fullMap();
-  m.NQ = [];
-  const buf = cm.renderDashboard(cm.buildSnapshot(m));
-  assert.ok(Buffer.isBuffer(buf) && buf.length > 10000);
+  m.NQ = []; m.YM = []; m.SOX = [];
+  const snap = cm.buildSnapshot(m);
+  assert.strictEqual(snap.ok, false, '評分語意下不足兩檔應失敗');
+  const out = cm.ohlcPayload(snap);
+  assert.strictEqual(out.ok, true, '但互動圖只要還有一檔可畫就算成功');
+  assert.ok(out.drawable.indexOf('ES') >= 0, 'ES 應在可畫清單');
 });
 
-console.log('\n=== 10. 快取語意 ===');
+t('全部標的都取不到時給出看得懂的錯誤（不可只有 HTTP 200）', () => {
+  const m = {};
+  for (const k of cm.ORDER) m[k] = [];
+  const out = cm.ohlcPayload(cm.buildSnapshot(m));
+  assert.strictEqual(out.ok, false);
+  assert.ok(out.error && out.error.code === 'NO_CANDLES', '必須有 NO_CANDLES');
+  assert.ok(typeof out.error.message === 'string' && out.error.message.length > 0);
+  assert.ok(typeof out.error.hint === 'string' && out.error.hint.length > 0);
+});
+
+t('ohlcPayload 可只取單檔（前端切標的時省流量）', () => {
+  const snap = cm.buildSnapshot(fullMap());
+  const out = cm.ohlcPayload(snap, 'NQ');
+  assert.ok(out.assets.NQ && out.assets.NQ.ok, 'NQ 應在回應中');
+  assert.strictEqual(Object.keys(out.assets).length, 1, '只應回一檔');
+});
+
+console.log('\n=== 9. 快取語意 ===');
 
 t('clearCache 後 cached 為 null', () => {
   cm.clearCache();
@@ -473,6 +529,79 @@ t('readDashboard 缺 datasource 時明確報錯（不可靜默回空）', async 
    真正的 await 在這裡補做一次 */
 (async () => {
   await cm.readDashboard({}).catch(() => {});
+
+  /*
+   * ── 快取必須按 range|interval 分開 ──────────────────────────
+   * 這一段是回歸測試，對應一個實際發生過的 bug：
+   * 原本只有一個 cache 變數，在「只有日線」的年代完全正確。
+   * 首頁加上「日線／週線」切換之後，先看日線（寫入快取）再切週線，
+   * readDashboard 發現快取還新鮮，就直接把**日線**的 snapshot
+   * 回給週線的請求 —— 於是週線按鈕按下去毫無反應。
+   *
+   * 而這個 bug 在畫面上完全看不出是 bug：圖有畫、資料有值，
+   * 只有週期標籤與 K 線數量悄悄對不上。
+   *
+   * ⚠ t() 是同步的（只做 try { fn() }），所以這裡不能把 async
+   *   丟進去 —— 它會立刻回傳一個 Promise、斷言全部不執行，
+   *   而測試仍然印「✓」。所以改用一個能 await 的 at()。
+   */
+  async function at(name, fn) {
+    try {
+      await fn();
+      pass += 1;
+      console.log('  ✓', name);
+    } catch (e) {
+      fail += 1;
+      failures.push({ name, msg: e.message });
+      console.log('  ✗', name, '—', e.message);
+    }
+  }
+
+  cm.clearCache();
+  let calls = 0;
+  const fakeDs = {
+    async chartWithAdj(ticker, range, interval) {
+      calls += 1;
+      const cds = mkCandles(
+        Array.from({ length: 260 }, (_, i) => 100 + Math.sin(i / 11) * 4 + i * 0.05),
+        1000
+      );
+      return { source: 'test', candles: cds, meta: { range, interval } };
+    },
+  };
+
+  await at('第一次日線請求會真的打上游', async () => {
+    await cm.readDashboard({ datasource: fakeDs, range: '1y', interval: '1d' });
+    assert.strictEqual(calls, cm.ORDER.length, `應打 ${cm.ORDER.length} 次，實得 ${calls}`);
+  });
+
+  const callsAfterDaily = calls;
+
+  await at('同日線再請求命中快取（不打上游）', async () => {
+    const b = await cm.readDashboard({ datasource: fakeDs, range: '1y', interval: '1d' });
+    assert.strictEqual(calls, callsAfterDaily, `不該再打上游，實得 ${calls}`);
+    assert.strictEqual(b.cached, true);
+  });
+
+  await at('切週線時不會誤用日線快取（必須重新打上游）', async () => {
+    const c = await cm.readDashboard({ datasource: fakeDs, range: '5y', interval: '1wk' });
+    assert.strictEqual(calls, callsAfterDaily + cm.ORDER.length,
+      `calls ${calls} vs ${callsAfterDaily + cm.ORDER.length}`);
+    assert.strictEqual(c.cached, false);
+    assert.strictEqual(c.interval, '1wk', `區間口徑應為 1wk，實得 ${c.interval}`);
+    assert.strictEqual(c.range, '5y', `range 應為 5y，實得 ${c.range}`);
+  });
+
+  await at('切回日線命中既有的日線快取', async () => {
+    const before = calls;
+    const d = await cm.readDashboard({ datasource: fakeDs, range: '1y', interval: '1d' });
+    assert.strictEqual(calls, before, `不該再打上游，實得 ${calls}`);
+    assert.strictEqual(d.cached, true);
+    assert.strictEqual(d.interval, '1d');
+  });
+
+  cm.clearCache();
+
   console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===`);
   if (fail) {
     failures.forEach((f) => console.log('  失敗：', f.name, '—', f.msg));

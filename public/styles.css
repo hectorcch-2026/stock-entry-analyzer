@@ -9026,90 +9026,189 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   line-height: 1.65;
   color: var(--text-2);
 }
-
 /* ===================================================
-   跨市場共振 — 互動 K 線圖（public/confluence-chart.js）
+   首頁 — 指數互動 K 線圖（public/index-kline.js）
 
-   ── 為什麼這一段的配色與 .cm-* 不同 ────────────────────
-   .cm-* 那組是「深色卡片」風格，但互動圖用的是**本站主色系**
-   （白底、紅漲綠跌）。這不是不一致，是刻意的：
-     · 上面的合成 PNG 沿用它原本的 TradingView 深色慣例
-     · 下面的互動圖是頁面的一部分，必須與個股 K 線頁長得像
-   使用者從個股頁切過來時，互動圖的操作感與配色要能延續。
+   ── 這一段從哪裡來 ──────────────────────────────────────
+   原本是 #/confluence「跨市場共振」頁的 .cmx-* 樣式。
+   該頁下線、圖表搬到首頁之後，前綴改為 .hk-*（home kline），
+   但底層仍然沿用同一套視覺語言：白底、紅漲綠跌、
+   與個股 K 線頁一致的圓角與邊框。
+
+   ── 為什麼搬到首頁要重新設計頭部 ────────────────────────
+   在共振頁裡，這張圖是「主角」——上方有合成 PNG、下方有卡片，
+   圖本身佔滿整個內容寬度，標題用 <h2> 置左、標籤靠右。
+   搬到首頁之後它是「開場資訊」：使用者進來是為了查股票，
+   這張圖要在不打擾的前提下把大盤講清楚。
+   所以縮小標題、把五檔標籤與齒輪收在同一列、把圖例壓成一行。
    =================================================== */
 
-.cmx-wrap {
-  margin-top: 18px;
-  padding: 16px 18px 18px;
+/* 容器由 index.html 提供（hidden 由 JS 控制）。
+   為什麼是 section 而不是 div：
+   它有一個可辨識的標題（「指數走勢」），語意上是一個獨立區塊，
+   螢幕閱讀器可以按區塊跳轉。 */
+.home-kline {
+  margin: 0 0 18px;
+}
+
+.hk-wrap {
+  padding: 14px 16px 16px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius, 12px);
 }
 
-.cmx-head {
+.hk-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
 
-.cmx-wrap .cm-h2 {
+.hk-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hk-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: .2px;
+}
+
+/* 副標同時承擔「現價 + 漲跌 + 口徑」。
+   刻意不用 flex align-items:center —— 數字要能與 .hk-meta 一起換行 */
+.hk-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hk-px {
+  font-family: var(--mono);
+  font-size: 15px;
   font-weight: 700;
   color: var(--text);
 }
 
+.hk-chg {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hk-meta {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.hk-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* ---- 標的切換 ---- */
-.cmx-tabs {
+.hk-tabs {
   display: inline-flex;
-  gap: 4px;
+  gap: 3px;
   padding: 3px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 
-.cmx-tab {
+/* 沿用 .cmx-tab 的實際樣式（class 同時掛了兩者），
+   這裡只補首頁需要的尺寸微調 */
+.hk-tabs .cmx-tab {
+  font-size: 12.5px;
+  padding: 4px 11px;
+}
+
+/* ---- 齒輪（圖表設定的唯一入口） ---- */
+.hk-gear {
   appearance: none;
-  border: 0;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
   color: var(--text-3);
   font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 5px 12px;
-  border-radius: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 8px;
   cursor: pointer;
-  transition: background .15s, color .15s;
+  transition: background .15s, color .15s, border-color .15s;
 }
 
-.cmx-tab:hover { background: var(--surface); color: var(--text); }
-
-.cmx-tab.active {
-  background: var(--brand);
-  color: #fff;
+.hk-gear:hover {
+  border-color: var(--brand);
+  color: var(--brand);
 }
 
-/* ---- 工具列 ---- */
-.cmx-toolbar {
+.hk-gear.open {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.hk-gear span[aria-hidden] {
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* ---- 設定面板 ---- */
+.hk-panel {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  gap: 10px 18px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 
-.cmx-ovs, .cmx-ranges {
+.hk-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hk-group-wide {
+  flex: 1 1 auto;
+}
+
+.hk-group-t {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .6px;
+  color: var(--text-3);
+  text-transform: uppercase;
+}
+
+.hk-opts {
   display: inline-flex;
   gap: 4px;
   flex-wrap: wrap;
 }
 
-.cmx-ov, .cmx-range {
+.hk-opt {
   appearance: none;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -9122,20 +9221,30 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   transition: background .15s, color .15s, border-color .15s;
 }
 
-.cmx-ov:hover, .cmx-range:hover {
+.hk-opt:hover:not(.disabled) {
   border-color: var(--brand);
   color: var(--brand);
 }
 
-.cmx-ov.active, .cmx-range.active {
+.hk-opt.active {
   background: var(--brand-soft);
   border-color: var(--brand);
   color: var(--brand);
   font-weight: 600;
 }
 
+/* 停用態：VIX 沒有成交量。
+   用 disabled 屬性 + class 雙保險 —— 屬性擋點擊，class 給視覺，
+   單靠 class 的話鍵盤 Tab 仍能聚焦並用 Enter 觸發。 */
+.hk-opt.disabled,
+.hk-opt:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
 /* ---- 畫布 ---- */
-.cmx-canvas-wrap {
+.hk-canvas-wrap {
   position: relative;
   width: 100%;
   /* K 線圖在窄螢幕仍要能讀；不設 min-height 會因為 canvas
@@ -9149,6 +9258,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   border-radius: 8px;
   background: #fff;
   cursor: crosshair;
+  /* pan-y：允許垂直捲動頁面，水平手勢留給圖表自己判讀 */
   touch-action: pan-y;
 }
 
@@ -9180,7 +9290,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   flex-wrap: wrap;
   gap: 4px 14px;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-3);
 }
 
@@ -9188,6 +9298,23 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+/* 圖例裡的線段/虛線示意 */
+.lg-line {
+  display: inline-block;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  vertical-align: middle;
+}
+
+.lg-dash {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  border-top: 2px dashed currentColor;
+  vertical-align: middle;
 }
 
 /* ---- 狀態訊息 ---- */
@@ -9223,11 +9350,17 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 2px 8px;
 }
 
+/* ---- 窄螢幕 ---- */
 @media (max-width: 720px) {
-  .cmx-wrap { padding: 12px 12px 14px; }
-  .cmx-head { flex-direction: column; align-items: flex-start; }
-  .cmx-tab { padding: 5px 9px; font-size: 12px; }
-  .cmx-ov, .cmx-range { padding: 3px 8px; font-size: 11px; }
+  .hk-wrap { padding: 12px 12px 14px; }
+  .hk-head { flex-direction: column; align-items: stretch; }
+  .hk-head-right { justify-content: space-between; }
+  .hk-tabs { flex: 1 1 auto; }
+  .hk-tabs .cmx-tab { padding: 4px 8px; font-size: 11.5px; }
+  /* 齒輪只留圖示：窄螢幕上「圖表設定」四個字會把標籤列擠成兩行 */
+  .hk-gear-t { display: none; }
+  .hk-panel { gap: 8px 14px; }
+  .hk-opt { padding: 3px 8px; font-size: 11px; }
   /* 窄螢幕提示會蓋住半張圖，改成貼右上角固定位置 */
   .cmx-tip { font-size: 11px; min-width: 108px; }
 }

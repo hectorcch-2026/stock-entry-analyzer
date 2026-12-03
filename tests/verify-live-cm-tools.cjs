@@ -27,9 +27,9 @@
  *      給出完全相同的 Fib 八階、通道、缺口。
  *    這是「單一來源」這個設計承諾的直接驗證。
  *
- * 3. **互動圖的 Fib 與 PNG 的 Fib 不一致**
- *    → 斷言：/api/confluence/ohlc 的 ES.fibs 與 /api/confluence
- *      的 ES.fibs 逐項相等。
+ * 3. **首頁那張互動圖的資料源與伺服器算法不一致**
+ *    → 斷言：/api/confluence/ohlc 的 Fib 價位、通道三軌、五均線
+ *      與伺服器端 lib/cross-market.js 直接算的完全相等。
  *
  * 4. **互動圖畫布是空白（但沒有錯誤）**
  *    → 逐像素稽核：畫布上必須同時出現紅、綠（K 線）、
@@ -37,7 +37,20 @@
  *
  * 5. **切標的後畫面全白**
  *    若 view.start 沒重置，切到根數較少的標的會切片成空陣列。
- *    → 斷言：連點四個標的，每次 geom.n > 0 且畫布非空白。
+ *    → 斷言：連點五個標的，每次 geom.n > 0 且畫布非空白。
+ *
+ * 6. **「圖表設定」面板的選項按下去沒反應**
+ *    週期／類型／圖層／範圍四個維度共用同一個面板，任一組的
+ *    事件委派寫錯都不會報錯，只會「按了沒反應」。
+ *    → 斷言：每一組都實際點一次並檢查 state 真的變了。
+ *
+ * 7. **週線切換拿到日線的資料**
+ *    後端快取若沒按 range|interval 分開，切週線會命中日線快取，
+ *    圖有畫、資料有值，只有 K 線的日期範圍悄悄不對。
+ *    → 斷言：切週線後 window 的時間跨度明顯大於日線，且 interval
+ *      標記為 1wk。
+ *      ⚠ 不能用「根數變少」當判據 —— analyzeAsset 會 slice(-160)，
+ *      兩種粒度的 bars 恆為 160（詳細理由見第二章的長註解）。
  */
 
 const path = require('path');
@@ -114,41 +127,89 @@ async function getText(p) {
   }
 
   {
-    const r = await fetch(BASE + '/confluence-chart.js');
-    ok('GET /confluence-chart.js → 200', r.status === 200, 'status ' + r.status);
+    const r = await fetch(BASE + '/index-kline.js');
+    ok('GET /index-kline.js → 200（首頁互動圖的模組）', r.status === 200,
+      'status ' + r.status);
+    const t = await r.text();
+    ok('index-kline.js 掛上 SA.homeKline（app.js 要呼叫 show/hide）',
+      t.indexOf('SA.homeKline') >= 0);
+    ok('index-kline.js 有 show 與 hide 兩個對外方法',
+      /show:\s*show/.test(t) && /hide:\s*hide/.test(t));
+  }
+
+  {
+    /*
+     * 已下線的檔案必須是 404。
+     *
+     * 為什麼要專門斷言「404」而不是「不重要所以不測」：
+     * 這兩個檔案若還在，就代表 index.html 的 script 標籤也還在，
+     * 而 GUI 上卻沒有任何畫面在用它 —— 等於白白下載 1400 行。
+     * 更糟的是它會讓人以為「跨市場共振頁還在」，於是去改一份
+     * 已經沒有入口的程式碼。
+     */
+    for (const f of ['/confluence.js', '/confluence-chart.js']) {
+      const r = await fetch(BASE + f);
+      ok(`GET ${f} → 404（該頁已下線）`, r.status === 404, 'status ' + r.status);
+    }
+    for (const a of ['/api/confluence', '/api/confluence/chart.png']) {
+      const r = await fetch(BASE + a);
+      ok(`GET ${a} → 404（端點已移除）`, r.status === 404, 'status ' + r.status);
+    }
   }
 
   {
     const css = await getText('/styles.css');
-    ok('styles.css 含 .cmx-wrap', css.indexOf('.cmx-wrap') >= 0);
-    ok('styles.css 含 .cmx-tab', css.indexOf('.cmx-tab') >= 0);
+    ok('styles.css 含 .home-kline（首頁圖表容器）', css.indexOf('.home-kline') >= 0);
+    ok('styles.css 含 .hk-panel（圖表設定面板）', css.indexOf('.hk-panel') >= 0);
+    ok('styles.css 含 .hk-gear（齒輪按鈕）', css.indexOf('.hk-gear') >= 0);
     ok('styles.css 含 .cmx-state-error（故障狀態有獨立樣式）',
       css.indexOf('.cmx-state-error') >= 0);
+    ok('styles.css 已無 .cmx-toolbar（舊的兩列工具列已移除）',
+      css.indexOf('.cmx-toolbar') < 0);
     /*
-     * 變數存在性：我在 .cmx-* 初稿用了 --text-1，那個變數不存在
+     * 變數存在性：初稿曾在 .cmx-* 用了 --text-1，那個變數不存在
      * （正確是 --text），結果標題會繼承到非預期的顏色。
      * 這種錯 CSS 不會報，只會「看起來有點不對」。
      */
-    ok('styles.css 的 .cmx-* 段落不使用不存在的 --text-1',
-      css.indexOf('cmx-wrap') >= 0 && !/\.cmx-[^}]*var\(--text-1\)/.test(css));
+    ok('styles.css 的圖表段落不使用不存在的 --text-1',
+      !/\.(cmx|hk)-[^{]*\{[^}]*var\(--text-1\)/.test(css));
   }
 
   {
     const html = await getText('/');
     ok('index.html 載入 /lib/cm-tools.js',
       html.indexOf('/lib/cm-tools.js') >= 0);
-    ok('index.html 載入 /confluence-chart.js',
-      html.indexOf('/confluence-chart.js') >= 0);
-    /* 載入順序：cm-tools 必須在 app.js 之前 */
-    const iTools = html.indexOf('/lib/cm-tools.js');
+    ok('index.html 載入 /index-kline.js',
+      html.indexOf('/index-kline.js') >= 0);
+    ok('index.html 有 #homeKline 容器', html.indexOf('id="homeKline"') >= 0);
+    ok('index.html 已無 #viewConfluence 容器',
+      html.indexOf('viewConfluence') < 0);
+    ok('index.html 已無「跨市場共振」導航項',
+      html.indexOf('data-route="confluence"') < 0);
+
+    /*
+     * ⚠ 載入順序：index-kline.js 必須在 app.js **之前**。
+     *
+     * app.js 在載入時就註冊 onPredict/onDetail 並 startRouter()，
+     * 那時若 SA.homeKline 還不存在：
+     *   · 首頁永遠不出現這張圖
+     *   · 詳情頁的 hide() 也不會被呼叫
+     *   · console 完全乾淨（有做 typeof 守衛）
+     * 這個順序在實作中真的排錯過一次，所以釘住。
+     */
+    const iKline = html.indexOf('src="/index-kline.js"');
     const iApp = html.indexOf('src="/app.js"');
+    ok('index-kline.js 排在 app.js 之前（否則 show/hide 不存在）',
+      iKline >= 0 && iApp > iKline, `kline@${iKline} app@${iApp}`);
+
+    const iCommon = html.indexOf('src="/common.js"');
+    ok('index-kline.js 排在 common.js 之後（要用 SA.api）',
+      iCommon >= 0 && iKline > iCommon, `common@${iCommon} kline@${iKline}`);
+
+    /* cm-tools 必須在 app.js 之前 */
+    const iTools = html.indexOf('/lib/cm-tools.js');
     ok('cm-tools.js 排在 app.js 之前（app.js 載入時就要用）',
       iTools >= 0 && iApp > iTools, `tools@${iTools} app@${iApp}`);
-    /* confluence-chart 必須在 confluence 之後 */
-    const iConf = html.indexOf('src="/confluence.js"');
-    const iChart = html.indexOf('src="/confluence-chart.js"');
-    ok('confluence-chart.js 排在 confluence.js 之後（容器才存在）',
-      iConf >= 0 && iChart > iConf, `conf@${iConf} chart@${iChart}`);
 
     for (const k of ['cmma', 'fib', 'chan', 'gaps']) {
       ok(`index.html 有 data-overlay="${k}" 按鈕`,
@@ -179,6 +240,19 @@ async function getText(p) {
       'status ' + bad.status);
   }
 
+  /*
+   * ── 白名單：range / interval 不轉發任意字串 ──────────────────
+   * 這兩個值會一路傳進 datasource 再拼進上游 URL。若放任使用者
+   * 傳任意字串，等於開了一個可以把我們的代理當跳板去打其他
+   * Yahoo 端點的後門。
+   */
+  {
+    const evil = await getJSON('/api/confluence/ohlc?interval=1h&range=../evil');
+    ok('非法 interval/range 被退回預設值（不轉發任意字串）',
+      evil.interval === '1d' && evil.range === '1y',
+      `interval=${evil.interval} range=${evil.range}`);
+  }
+
   {
     let checked = 0;
     for (const k of ['VIX', 'ES', 'NQ', 'YM', 'SOX']) {
@@ -187,10 +261,17 @@ async function getText(p) {
       checked += 1;
       ok(`${k} ohlc 陣列長度 === bars（${a.bars}）`,
         a.ohlc.length === a.bars, `${a.ohlc.length} vs ${a.bars}`);
-      /* 每根 5 或 6 欄：[t,o,h,l,c] + 選配 v */
+      /*
+       * 每根必須是 6 欄：[t,o,h,l,c,v]。
+       *
+       * 原本允許「5~6 欄」是錯的寬鬆斷言 —— 它讓「量能圖層永遠
+       * 畫不出來」這個 bug 完美通過測試（前端讀 r[6]，永遠
+       * undefined，但長度 5 也在允許範圍內）。寬鬆的斷言比沒有
+       * 斷言更糟：它給了一種「這塊測過了」的錯覺。
+       */
       const r0 = a.ohlc[0];
-      ok(`${k} 每根 5–6 欄位`, Array.isArray(r0) && r0.length >= 5 && r0.length <= 6,
-        JSON.stringify(r0));
+      ok(`${k} 每根 6 欄（含成交量，量能圖層才畫得出來）`,
+        Array.isArray(r0) && r0.length === 6, JSON.stringify(r0));
       ok(`${k} OHLC 滿足 h >= max(o,c) 且 l <= min(o,c)`,
         a.ohlc.every((r) => r[2] >= Math.max(r[1], r[4]) - 1e-6
           && r[3] <= Math.min(r[1], r[4]) + 1e-6));
@@ -206,6 +287,144 @@ async function getText(p) {
         `upper=${a.tools.channel.upper.length}`);
     }
     ok('至少四檔取得 OHLC', checked >= 4, checked + ' 檔');
+  }
+
+  /*
+   * ── 週線：必須真的換一批資料，不是把日線重採樣 ──────────────
+   * 這是「按鈕有反應但資料沒換」的防止 —— 後端快取若沒按
+   * range|interval 分開，這裡會拿到日線的快取。
+   *
+   * ⚠ 判據為什麼不能用 bars（兩個 session 的教訓）──────────────
+   * analyzeAsset 會 `bars.slice(-PLOT_BARS)`（PLOT_BARS = 160）。
+   * 也就是說不管 range 給 1y 還是 5y、不管日線還是週線，
+   * 只要原始筆數 ≥ 160，回應的 bars 就一定剛好是 160。
+   *
+   * 第一版寫的是 `w.bars < d.bars * 0.6`，在架構上永遠不成立 ——
+   * 拿到「週線 160 vs 日線 160」，看起來像後端快取沒分開，
+   * 實際上是斷言本身假設錯了。若照著這個紅字去改後端，
+   * 只會把一個正確的 LRU 快取改壞。
+   *
+   * 真正能區分粒度的資訊是 window（畫面上第一根與最後一根
+   * 的日期）：日線 1y 大約涵蓋一年、週線 5y 大約涵蓋五年，
+   * 兩者的起點日期差距以「年」計，而終點幾乎同一天。
+   * 這才是「同一批資料換了粒度」的正確指紋。
+   */
+  const daySpan = (asset) => {
+    if (!asset || !asset.ok || !Array.isArray(asset.window)) return null;
+    const a = Date.parse(asset.window[0] + 'T00:00:00Z');
+    const b = Date.parse(asset.window[1] + 'T00:00:00Z');
+    if (Number.isNaN(a) || Number.isNaN(b)) return null;
+    return (b - a) / 86400000; /* 天 */
+  };
+
+  /* 週線 payload 要留給下一個區塊比對，所以宣告在區塊外 */
+  let wkSnap = null;
+
+  {
+    const wk = await getJSON('/api/confluence/ohlc?interval=1wk&range=5y&refresh=1');
+    wkSnap = wk;
+    ok('週線端點回 200 且 ok', wk.ok === true && wk.interval === '1wk',
+      `interval=${wk.interval}`);
+    ok('週線的 range 標記為 5y', wk.range === '5y', String(wk.range));
+
+    const d = ohlc.assets.ES;
+    const w = wk.assets.ES;
+    if (d && d.ok && w && w.ok) {
+      const dSpan = daySpan(d);
+      const wSpan = daySpan(w);
+      ok('週線的時間跨度遠大於日線（確實換了粒度，不是快取錯配）',
+        dSpan != null && wSpan != null && wSpan > dSpan * 2,
+        `日線 ${dSpan ? Math.round(dSpan) : '?'} 天 / 週線 ${wSpan ? Math.round(wSpan) : '?'} 天`);
+      ok('日線的時間跨度符合 1y 量級（約 200~400 天）',
+        dSpan != null && dSpan > 200 && dSpan < 400,
+        dSpan ? Math.round(dSpan) + ' 天' : '無 window');
+      ok('週線的時間跨度符合 5y 量級（約 1000~2000 天）',
+        wSpan != null && wSpan > 1000 && wSpan < 2000,
+        wSpan ? Math.round(wSpan) + ' 天' : '無 window');
+      /*
+       * 同一段期間的最後一根，日線與週線的收盤應該接近但不相等。
+       * 若完全相等，很可能是拿到了同一份日線資料。
+       */
+      const dc = d.ohlc[d.ohlc.length - 1][4];
+      const wc = w.ohlc[w.ohlc.length - 1][4];
+      ok('週線最後一根收盤與日線接近（同期間，非另一批資料）',
+        Math.abs(dc - wc) / Math.max(1, dc) < 0.15,
+        `日線 ${dc} / 週線 ${wc}`);
+      /*
+       * 兩者的終點日期必須幾乎相同 —— 這是「都在畫到最新一根」
+       * 的證據。若終點差很多，那不是粒度問題，是其中一份資料
+       * 的時間軸壞了（例如上游回了一年前的舊快照）。
+       */
+      const wEnd = Date.parse(w.window[1] + 'T00:00:00Z');
+      const dEnd = Date.parse(d.window[1] + 'T00:00:00Z');
+      ok('日線與週線的終點日期相差不超過 7 天',
+        Math.abs(wEnd - dEnd) / 86400000 <= 7,
+        `日線 ${d.window[1]} / 週線 ${w.window[1]}`);
+    } else {
+      ok('週線的 ES 可取用（供粒度比對）', false, '缺少 ES 資料');
+    }
+  }
+
+  /*
+   * ── 切回日線必須拿到日線（不能被週線快取污染）──────────────
+   */
+  {
+    const back = await getJSON('/api/confluence/ohlc?interval=1d&range=1y&refresh=1');
+    ok('切回日線時 interval 標記正確（快取未互相污染）',
+      back.interval === '1d' && back.range === '1y',
+      `${back.range}/${back.interval}`);
+    const dSpan = daySpan(back.assets.ES);
+    /*
+     * ⚠ 這裡必須用上面那一份「週線」payload（wkSnap），
+     * 不能再用 ohlc.assets.ES —— 那個是**日線**的初次查詢結果。
+     * 第一版就是這樣寫的，於是斷言變成「日線 vs 日線」，
+     * 永遠得到「日 230 天 / 週 230 天」，看起來像快取被污染，
+     * 實際上是測試自己拿錯了比對對象。
+     */
+    const wSpan = daySpan(wkSnap && wkSnap.assets ? wkSnap.assets.ES : null);
+    ok('切回日線後時間跨度回到日線水位（兩種粒度各自獨立）',
+      dSpan != null && wSpan != null && dSpan < wSpan,
+      `日 ${dSpan ? Math.round(dSpan) : '?'} 天 / 週 ${wSpan ? Math.round(wSpan) : '?'} 天`);
+
+    /*
+     * ── 真正的粒度指紋：相鄰兩根的時間間距 ──────────────────
+     *
+     * 第二版的判據是「日線與週線最後一根的 t 不同」，這也是錯的。
+     * Yahoo 的週線與日線都把最後一根標在**同一個交易日**的
+     * 開盤時戳上，所以兩者的 t 完全相同（實測都是 1796268715000）。
+     * 這是正常行為，不是快取污染 —— 若照著紅字去改，只會把
+     * 一份正確的資料源改壞。
+     *
+     * 真正騙不了人的是「相鄰兩根差多久」：
+     *   · 日線 → 中位間距約 1 天（跨週末會到 3 天）
+     *   · 週線 → 中位間距約 7 天
+     * 快取若被污染，日線那份會被當成週線用，間距仍是 1 天。
+     */
+    const medianGapDays = (asset) => {
+      if (!asset || !asset.ok || !Array.isArray(asset.ohlc) || asset.ohlc.length < 5) return null;
+      const gaps = [];
+      for (let i = 1; i < asset.ohlc.length; i += 1) {
+        const a = asset.ohlc[i - 1][0];
+        const b = asset.ohlc[i][0];
+        if (!a || !b) continue;
+        gaps.push(Math.abs(b - a) / 86400000);
+      }
+      if (!gaps.length) return null;
+      gaps.sort((x, y) => x - y);
+      return gaps[Math.floor(gaps.length / 2)];
+    };
+
+    const dGap = medianGapDays(back.assets.ES);
+    const wGap = medianGapDays(wkSnap && wkSnap.assets ? wkSnap.assets.ES : null);
+    ok('日線的相鄰間距約 1 天（真的是日 K）',
+      dGap != null && dGap >= 0.9 && dGap <= 4,
+      dGap != null ? dGap.toFixed(2) + ' 天' : '資料不足');
+    ok('週線的相鄰間距約 7 天（真的是週 K，不是把日線當週線用）',
+      wGap != null && wGap >= 6 && wGap <= 9,
+      wGap != null ? wGap.toFixed(2) + ' 天' : '資料不足');
+    ok('週線間距至少是日線的 3 倍（兩種粒度各自獨立）',
+      dGap != null && wGap != null && wGap > dGap * 3,
+      `日 ${dGap ? dGap.toFixed(2) : '?'} 天 / 週 ${wGap ? wGap.toFixed(2) : '?'} 天`);
   }
 
   /* ---------------------------------------------------------
@@ -319,28 +538,86 @@ async function getText(p) {
   }
 
   /* ---------------------------------------------------------
-     四、互動圖資料與 PNG 資料同源
+     四、互動圖的價位與伺服器直接算的一致
      --------------------------------------------------------- */
-  section('四、互動圖與合成圖的 Fib 價位同源');
+  section('四、互動圖價位與伺服器算法同源');
 
   {
-    const conf = await getJSON('/api/confluence');
+    /*
+     * 這一段原本比對 /api/confluence（五格評分卡）與 /api/confluence/ohlc
+     * 的 Fib 價位。前一支端點已隨共振頁下線，所以改成比對
+     * 「端點回的東西」與「伺服器端自己 require 同一支模組算的東西」。
+     *
+     * 後者其實是更有力的斷言：它證明 API 沒有在中間動手腳
+     * （四捨五入之外），前端拿到的價位就是 cm-tools 算出來的那個。
+     */
+    const cm = require('../lib/cross-market');
     let same = 0;
     let diff = 0;
     const diffs = [];
+
     for (const k of ['VIX', 'ES', 'NQ', 'YM', 'SOX']) {
       const a = ohlc.assets[k];
-      const b = conf.assets[k];
-      if (!a || !a.ok || !b || !b.ok) continue;
-      for (const fk of Object.keys(b.fibs)) {
-        if (Math.abs(a.tools.fibs[fk] - b.fibs[fk]) > 0.011) {
+      if (!a || !a.ok) continue;
+      /* 用端點送來的 OHLC 反推，確認工具價位與那批 K 線自洽 */
+      const candles = a.ohlc.map((r) => ({
+        t: r[0], o: r[1], h: r[2], l: r[3], c: r[4], v: r[5],
+      }));
+      const anchor = cm.findSwingAnchors(candles);
+      if (!anchor) continue;
+      const fibs = cm.computeFibs(anchor.lowPrice, anchor.highPrice);
+      for (const fk of Object.keys(fibs)) {
+        const got = a.tools.fibs[fk];
+        const want = fibs[fk];
+        if (!Number.isFinite(got) || !Number.isFinite(want)) continue;
+        if (Math.abs(got - want) > 0.011) {
           diff += 1;
-          diffs.push(`${k}.${fk} ${a.tools.fibs[fk]} vs ${b.fibs[fk]}`);
+          diffs.push(`${k}.${fk} ${got} vs ${want}`);
         } else same += 1;
       }
     }
-    ok('兩支端點的 Fib 價位一致（容差 0.011，僅來自四捨五入）',
-      diff === 0 && same > 0, `${same} 項相符 / ${diff} 項不符 ${diffs.slice(0, 3).join('; ')}`);
+    ok('端點送的 Fib 價位與從同一批 K 線重算的一致（容差 0.011，僅四捨五入）',
+      diff === 0 && same > 0,
+      `${same} 項相符 / ${diff} 項不符 ${diffs.slice(0, 3).join('; ')}`);
+  }
+
+  {
+    /*
+     * 通道包絡：上軌必須每個點都 >= 最高價、下軌 <= 最低價，
+     * 且 startIdx 之前必須是 null（不懸空）。
+     *
+     * 這兩件事是通道演算法的核心承諾，而且它們的失敗方式
+     * 都「看起來很正常」—— 線破了只是看起來有點怪，
+     * 懸空的線則像是一條真實的支撐。
+     */
+    let checked = 0;
+    let bad = 0;
+    let floating = 0;
+    for (const k of ['VIX', 'ES', 'NQ', 'YM', 'SOX']) {
+      const a = ohlc.assets[k];
+      if (!a || !a.ok) continue;
+      const ch = a.tools.channel;
+      if (!ch || !ch.upper) continue;
+      const si = ch.startIdx;
+      if (typeof si !== 'number') continue;
+      checked += 1;
+      let breach = false;
+      for (let i = si; i < a.ohlc.length; i += 1) {
+        const hi = a.ohlc[i][2];
+        const lo = a.ohlc[i][3];
+        if (ch.upper[i] != null && hi > ch.upper[i] + 0.05) breach = true;
+        if (ch.lower[i] != null && lo < ch.lower[i] - 0.05) breach = true;
+      }
+      if (breach) { bad += 1; }
+      /* startIdx 之前必須是 null */
+      for (let i = 0; i < si; i += 1) {
+        if (ch.upper[i] != null || ch.lower[i] != null) { floating += 1; break; }
+      }
+    }
+    ok('通道在結構起點之後完整包住所有 K 線（無穿出）',
+      checked > 0 && bad === 0, `${checked} 檔檢查 / ${bad} 檔穿出`);
+    ok('通道在 startIdx 之前為 null（線不懸空）',
+      checked > 0 && floating === 0, `${floating} 檔有懸空線`);
   }
 
   /* ---------------------------------------------------------
@@ -360,35 +637,55 @@ async function getText(p) {
     });
     page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message));
 
-    /* ---- 5a 共振頁的互動圖 ---- */
-    await page.goto(BASE + '/#/confluence', { waitUntil: 'domcontentloaded' });
+    /* ---- 5a 首頁的指數互動圖 ---- */
+    /*
+     * 目標從 #/confluence 改成首頁（#/predict 是預設路由，空 hash 也到這裡）。
+     * 圖表容器 #homeKline 在 index.html 是 hidden，由 index-kline.js
+     * 的 show() 打開 —— 而 show() 是由 app.js 的 onPredict 呼叫的。
+     * 所以這段同時在驗「路由有沒有把圖打開」這件事。
+     */
+    await page.goto(BASE + '/#/predict', { waitUntil: 'domcontentloaded' });
 
-    await page.waitForSelector('#cmxCanvas', { timeout: 25000 })
-      .catch(() => null);
-    ok('共振頁出現互動圖畫布 #cmxCanvas', !!(await page.$('#cmxCanvas')));
+    /*
+     * ⚠ 先確認 #homeKline 不在 hidden 狀態。
+     * 若 index-kline.js 的載入順序被改動（排到 app.js 之後），
+     * show() 永遠不會被呼叫，容器一直是 hidden，
+     * 而 canvas 根本不會存在 —— 下面的 waitForSelector 會逾時，
+     * 得到的是一句「找不到元素」，看不出真正原因。
+     */
+    const hostOpen = await page.waitForFunction(() => {
+      const h = document.getElementById('homeKline');
+      return !!h && !h.hidden && !!document.getElementById('cmxCanvas');
+    }, { timeout: 25000 }).then(() => true).catch(() => false);
+    ok('首頁 #homeKline 已顯示且內部有畫布（onPredict 有呼叫 show）', hostOpen);
+
+    ok('首頁出現互動圖畫布 #cmxCanvas', !!(await page.$('#cmxCanvas')));
 
     /* 等資料載入（canvas 從 display:none 變可見） */
     await page.waitForFunction(() => {
       const c = document.getElementById('cmxCanvas');
       if (!c) return false;
       if (c.style.display === 'none') return false;
-      const g = window.SA && window.SA.cmx && window.SA.cmx.geom;
+      const g = window.SA && window.SA.homeKline && window.SA.homeKline.geom;
       return !!g && g.n > 0;
     }, { timeout: 30000 }).catch(() => null);
 
     const g1 = await page.evaluate(() => {
-      const g = window.SA && window.SA.cmx && window.SA.cmx.geom;
+      const g = window.SA && window.SA.homeKline && window.SA.homeKline.geom;
       if (!g) return null;
       return {
         n: g.n, total: g.total, start: g.start, count: g.count,
-        hasFib: !!(window.SA.cmx.state.data
-          && window.SA.cmx.state.data.assets[window.SA.cmx.state.key]),
+        interval: g.interval, type: g.type,
+        hasFib: !!(window.SA.homeKline.state.data
+          && window.SA.homeKline.state.data.assets[window.SA.homeKline.state.key]),
       };
     });
     ok('互動圖有幾何資料（geom.n > 0）', !!g1 && g1.n > 0,
       g1 ? `n=${g1.n} total=${g1.total}` : 'geom 為 null');
-    ok('互動圖預設顯示 120 根（不是全部 160）', !!g1 && g1.count === 120,
+    ok('互動圖預設顯示 120 根（不是全部）', !!g1 && g1.count === 120,
       g1 ? 'count=' + g1.count : '');
+    ok('互動圖預設為日線 K 線', !!g1 && g1.interval === '1d' && g1.type === 'candle',
+      g1 ? `${g1.interval}/${g1.type}` : '');
 
     /*
      * 預設視窗必須「貼齊最新」，不是從最左邊數 120 根。
@@ -460,9 +757,46 @@ async function getText(p) {
     ok('通道藍線畫出', px.hit.channel > 200, px.hit.channel + ' px');
     ok('Inside Bar 青色標記畫出', px.hit.ib > 20, px.hit.ib + ' px');
 
-    /* ---- 5b 圖層開關真的有效 ---- */
-    const ovBefore = await page.evaluate(() => window.SA.cmx.state.overlays.fib);
-    await page.click('.cmx-ov[data-ov="fib"]');
+    /* ---- 5b 圖表設定面板：齒輪開關 + 圖層真的有效 ---- */
+    /*
+     * 面板預設是收合的（首頁要保持簡潔）。要點圖層就得先開面板 ——
+     * 這一段同時驗「齒輪有沒有把面板打開」這件事，
+     * 因為面板內的所有按鈕在 hidden 狀態下都點不到。
+     */
+    {
+      const closedAtFirst = await page.evaluate(() => {
+        const p = document.getElementById('hkPanel');
+        return !!p && p.hidden;
+      });
+      ok('圖表設定面板預設收起（首頁不被工具列佔滿）', closedAtFirst);
+
+      await page.click('#hkGear');
+      await page.waitForTimeout(200);
+      const opened = await page.evaluate(() => {
+        const p = document.getElementById('hkPanel');
+        const g = document.getElementById('hkGear');
+        return {
+          visible: !!p && !p.hidden,
+          expanded: g ? g.getAttribute('aria-expanded') : null,
+          groups: p ? p.querySelectorAll('.hk-group').length : 0,
+          hasIv: !!document.querySelector('#hkIv [data-iv]'),
+          hasType: !!document.querySelector('#hkType [data-type]'),
+          hasOv: !!document.querySelector('#hkOvs [data-ov]'),
+          hasRange: !!document.querySelector('#hkRanges [data-count]'),
+        };
+      });
+      ok('齒輪點開後面板顯示', opened.visible);
+      ok('齒輪的 aria-expanded 同步為 true', opened.expanded === 'true',
+        String(opened.expanded));
+      ok('面板含週期／類型／圖層／範圍四組',
+        opened.groups === 4, opened.groups + ' 組');
+      ok('四組各自的選項都在',
+        opened.hasIv && opened.hasType && opened.hasOv && opened.hasRange,
+        `iv=${opened.hasIv} type=${opened.hasType} ov=${opened.hasOv} range=${opened.hasRange}`);
+    }
+
+    const ovBefore = await page.evaluate(() => window.SA.homeKline.state.overlays.fib);
+    await page.click('#hkOvs [data-ov="fib"]');
     await page.waitForTimeout(220);
     const pxNoFib = await page.evaluate(() => {
       const c = document.getElementById('cmxCanvas');
@@ -478,15 +812,76 @@ async function getText(p) {
     ok('關掉 Fib 圖層後灰線大幅減少', ovBefore === true && pxNoFib < px.hit.fib * 0.5,
       `開 ${px.hit.fib} px → 關 ${pxNoFib} px`);
     /* 開回來，供後續斷言 */
-    await page.click('.cmx-ov[data-ov="fib"]');
+    await page.click('#hkOvs [data-ov="fib"]');
     await page.waitForTimeout(200);
 
+    /* ---- 5b-2 圖表類型切換（K 線 ↔ 折線）---- */
+    {
+      await openPanel();
+      await page.click('#hkType [data-type="line"]');
+      await page.waitForTimeout(260);
+      const lineMode = await page.evaluate(() => {
+        const g = window.SA.homeKline.geom;
+        return { type: g ? g.type : null, n: g ? g.n : 0 };
+      });
+      ok('切到折線後 geom.type === line', lineMode.type === 'line',
+        String(lineMode.type));
+
+      /*
+       * ── 折線模式不該再畫 K 線實體 ────────────────────────────
+       *
+       * ⚠ 這裡只能數「繪圖區」的紅像素，不能數整張畫布。
+       *
+       * 為什麼：成交量柱也用紅色（rgba(217,43,43,.35)），而
+       * canvas 的 getImageData 回的是**未預乘 alpha** 的值 ——
+       * 也就是 rgb 仍然是 217,43,43，只有 alpha 是 89。
+       * 所以「整張畫布數紅色」在折線模式下仍然會數到上萬個
+       * 成交量柱的像素，看起來像「折線模式還在畫 K 線」。
+       *
+       * 我第一次就是這樣寫的，斷言從 16653 掉到 11389 就失敗了 ——
+       * 但那個 11389 全部來自成交量柱，程式其實完全正確。
+       * 差一點就把它當成 bug 去改繪圖程式碼。
+       *
+       * 正確判據：只看 padT ~ padT+plotH 這段（K 線所在的區域）。
+       */
+      const lineRed = await page.evaluate(() => {
+        const c = document.getElementById('cmxCanvas');
+        const g = window.SA.homeKline.geom;
+        const top = Math.floor(g.padT) * (c.height / c.getBoundingClientRect().height);
+        const bot = (g.padT + g.plotH) * (c.height / c.getBoundingClientRect().height);
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let up = 0;
+        for (let y = Math.max(0, Math.floor(top)); y < Math.min(c.height, Math.ceil(bot)); y++) {
+          for (let x = 0; x < c.width; x++) {
+            const i = (y * c.width + x) * 4;
+            if (d[i + 3] < 10) continue;
+            if (Math.abs(d[i] - 217) <= 12 && Math.abs(d[i + 1] - 43) <= 12
+              && Math.abs(d[i + 2] - 43) <= 12) up += 1;
+          }
+        }
+        return up;
+      });
+      ok('折線模式的繪圖區不再有 K 線紅實體',
+        lineRed < px.hit.up * 0.15,
+        `繪圖區紅像素 ${lineRed}（K 線模式整張 ${px.hit.up}，含成交量柱）`);
+
+      await openPanel();
+      await page.click('#hkType [data-type="candle"]');
+      await page.waitForTimeout(260);
+      const backToCandle = await page.evaluate(() => {
+        const g = window.SA.homeKline.geom;
+        return g ? g.type : null;
+      });
+      ok('切回 K 線後 geom.type === candle', backToCandle === 'candle',
+        String(backToCandle));
+    }
+
     /* ---- 5c 切標的 ---- */
-    for (const k of ['NQ', 'YM', 'SOX', 'ES']) {
-      await page.click(`.cmx-tab[data-key="${k}"]`);
+    for (const k of ['NQ', 'YM', 'SOX', 'VIX', 'ES']) {
+      await page.click(`.hk-tab[data-key="${k}"]`);
       await page.waitForTimeout(260);
       const gk = await page.evaluate(() => {
-        const g = window.SA.cmx.geom;
+        const g = window.SA.homeKline.geom;
         const c = document.getElementById('cmxCanvas');
         if (!g || !c) return null;
         const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -494,11 +889,35 @@ async function getText(p) {
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] > 10 && !(d[i] > 248 && d[i + 1] > 248 && d[i + 2] > 248)) nonWhite += 1;
         }
-        return { n: g.n, key: window.SA.cmx.state.key, nonWhite };
+        return { n: g.n, key: window.SA.homeKline.state.key, nonWhite };
       });
       ok(`切到 ${k} 後有 K 線（geom.n > 0 且非空白）`,
         !!gk && gk.n > 0 && gk.nonWhite > 500,
         gk ? `n=${gk.n} 非白=${gk.nonWhite}` : 'null');
+    }
+
+    /*
+     * ── 面板在「點擊面板以外的地方」時會收起 ────────────────────
+     * 這是刻意的產品行為（首頁不該一直擺著一整排工具），
+     * 但它意味著：切標的、移滑鼠到畫布之後，面板就不在了，
+     * 後面每一段要操作面板的測試都必須先重新打開。
+     *
+     * 之前沒有這個輔助函式，測試在「切完標的、hover 完畫布」
+     * 之後去點範圍按鈕就直接逾時 —— 而失敗訊息是
+     * 「element is not visible」，完全看不出是「面板被收起來了」。
+     */
+    async function openPanel() {
+      const visible = await page.evaluate(() => {
+        const p = document.getElementById('hkPanel');
+        return !!p && !p.hidden;
+      });
+      if (!visible) {
+        await page.click('#hkGear');
+        await page.waitForFunction(() => {
+          const p = document.getElementById('hkPanel');
+          return !!p && !p.hidden;
+        }, { timeout: 5000 }).catch(() => null);
+      }
     }
 
     /* ---- 5d hover 提示 ---- */
@@ -519,34 +938,163 @@ async function getText(p) {
 
     /* ---- 5e 區間切換 ---- */
     {
-      await page.click('.cmx-range[data-count="60"]');
+      await openPanel();
+      await page.click('#hkRanges [data-count="60"]');
       await page.waitForTimeout(260);
       const g60 = await page.evaluate(() => {
-        const g = window.SA.cmx.geom;
+        const g = window.SA.homeKline.geom;
         return g ? { n: g.n, count: g.count } : null;
       });
       ok('切到 60 根後 geom.n === 60', !!g60 && g60.n === 60,
         g60 ? 'n=' + g60.n : 'null');
-      await page.click('.cmx-range[data-count=""]');
+      await openPanel();
+      await page.click('#hkRanges [data-count=""]');
       await page.waitForTimeout(260);
       const gAll = await page.evaluate(() => {
-        const g = window.SA.cmx.geom;
+        const g = window.SA.homeKline.geom;
         return g ? { n: g.n, total: g.total } : null;
       });
       ok('切到「全部」後 geom.n === total', !!gAll && gAll.n === gAll.total,
         gAll ? `n=${gAll.n} total=${gAll.total}` : 'null');
+
+      /* 回到 120 根，讓後續的週線測試從一個已知狀態開始 */
+      await openPanel();
+      await page.click('#hkRanges [data-count="120"]');
+      await page.waitForTimeout(240);
     }
 
-    /* ---- 5f PNG 合成圖仍在（互動圖沒有取代它） ---- */
+    /* ---- 5f 週期切換：週線必須真的換一批資料 ---- */
     {
-      const img = await page.$('.cm-chart-wrap img');
-      ok('合成圖 PNG 仍在頁面上（互動圖是並存不是取代）', !!img);
+      /*
+       * 記下日線的「時間跨度」，而不是根數。
+       *
+       * 見上面第二章的長註解：analyzeAsset 會 slice(-160)，
+       * 所以日線與週線的 bars 永遠都是 160。用 bars 比大小
+       * 等於在斷言裡寫死一個架構上不可能成立的期待。
+       * window 的起點才真的會隨粒度改變。
+       */
+      const dailySpan = await page.evaluate(() => {
+        const a = (window.SA.homeKline.state.data.assets.ES) || null;
+        if (!a || !a.ok || !Array.isArray(a.window)) return null;
+        const s = Date.parse(a.window[0] + 'T00:00:00Z');
+        const e = Date.parse(a.window[1] + 'T00:00:00Z');
+        return Number.isNaN(s) || Number.isNaN(e) ? null : (e - s) / 86400000;
+      });
+      ok('切週線前先記下日線的時間跨度', dailySpan != null && dailySpan > 0,
+        dailySpan ? Math.round(dailySpan) + ' 天' : 'null');
+
+      await openPanel();
+      await page.click('#hkIv [data-iv="1wk"]');
+      /* 週線要重新取數，比切標的慢一些 */
+      const gotWeek = await page.waitForFunction(() => {
+        const s = window.SA.homeKline.state;
+        return s.dataIv === '1wk' && s.data && s.data.interval === '1wk';
+      }, { timeout: 30000 }).then(() => true).catch(() => false);
+      ok('切週線後確實取得週線資料（dataIv === 1wk）', gotWeek);
+
+      const wk = await page.evaluate(() => {
+        const s = window.SA.homeKline.state;
+        const g = window.SA.homeKline.geom;
+        const a = s.data.assets.ES || null;
+        let span = null;
+        if (a && a.ok && Array.isArray(a.window)) {
+          const ss = Date.parse(a.window[0] + 'T00:00:00Z');
+          const ee = Date.parse(a.window[1] + 'T00:00:00Z');
+          if (!Number.isNaN(ss) && !Number.isNaN(ee)) span = (ee - ss) / 86400000;
+        }
+        return {
+          interval: s.data.interval,
+          range: s.data.range,
+          bars: a ? a.bars : 0,
+          span: span,
+          n: g ? g.n : 0,
+          geomIv: g ? g.interval : null,
+        };
+      });
+      ok('週線的 range 為 5y（日線是 1y）', wk.range === '5y', String(wk.range));
+      ok('週線的時間跨度遠大於日線（粒度真的換了，不是拿到日線快取）',
+        wk.span != null && dailySpan != null && wk.span > dailySpan * 2,
+        `週線 ${wk.span ? Math.round(wk.span) : '?'} 天 vs 日線 ${dailySpan ? Math.round(dailySpan) : '?'} 天`);
+      ok('週線仍有內容可畫（geom.n > 0）', wk.n > 0, 'n=' + wk.n);
+      ok('geom 的 interval 標記同步為 1wk',
+        wk.geomIv === '1wk', String(wk.geomIv));
+
+      /* 切回日線 */
+      await openPanel();
+      await page.click('#hkIv [data-iv="1d"]');
+      const backDaily = await page.waitForFunction(() => {
+        const s = window.SA.homeKline.state;
+        return s.dataIv === '1d';
+      }, { timeout: 30000 }).then(() => true).catch(() => false);
+      ok('切回日線成功', backDaily);
+      const backSpan = await page.evaluate(() => {
+        const a = (window.SA.homeKline.state.data.assets.ES) || null;
+        if (!a || !a.ok || !Array.isArray(a.window)) return null;
+        const s = Date.parse(a.window[0] + 'T00:00:00Z');
+        const e = Date.parse(a.window[1] + 'T00:00:00Z');
+        return Number.isNaN(s) || Number.isNaN(e) ? null : (e - s) / 86400000;
+      });
+      ok('切回日線後跨度回到日線水位（快取未互相污染）',
+        backSpan != null && dailySpan != null && Math.abs(backSpan - dailySpan) < 30,
+        `${backSpan ? Math.round(backSpan) : '?'} 天 vs 原 ${dailySpan ? Math.round(dailySpan) : '?'} 天`);
     }
 
-    /* ---- 5g 個股 K 線頁的四工具 ---- */
-    section('六、個股 K 線頁的四工具圖層');
+    /*
+     * ---- 5g 詳情頁要把首頁圖收起來 ----
+     *
+     * 這一段驗的是「不干擾個股頁」的承諾。若 hide() 沒被呼叫，
+     * 使用者點進任一檔股票時，上方仍掛著一張 NQ 走勢圖，
+     * 把個股內容整個往下擠 —— 而畫面不會有任何錯誤。
+     */
+    {
+      await page.goto(BASE + '/#/detail/AAPL', { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(1200);
+      const hiddenOnDetail = await page.evaluate(() => {
+        const h = document.getElementById('homeKline');
+        return { exists: !!h, hidden: h ? h.hidden : null };
+      });
+      ok('個股詳情頁收起首頁指數圖（不搶版面）',
+        hiddenOnDetail.exists && hiddenOnDetail.hidden === true,
+        JSON.stringify(hiddenOnDetail));
+    }
 
-    await page.goto(BASE + '/#/predict', { waitUntil: 'domcontentloaded' });
+    /* ---- 5h 返回首頁時圖要回來（且不是重新載入）---- */
+    {
+      await page.goto(BASE + '/#/predict', { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(1200);
+      const backHome = await page.evaluate(() => {
+        const h = document.getElementById('homeKline');
+        const g = window.SA.homeKline.geom;
+        return {
+          hidden: h ? h.hidden : null,
+          n: g ? g.n : 0,
+          key: window.SA.homeKline.state.key,
+        };
+      });
+      ok('回到首頁時指數圖重新出現並可繪製',
+        backHome.hidden === false && backHome.n > 0,
+        JSON.stringify(backHome));
+    }
+
+    /* ---- 5i 不得有 console 錯誤 ---- */
+    {
+      /*
+       * 過濾掉與本次改動無關的既有噪音（例如外部字型的 404）。
+       * 這裡只在意自家腳本丟出的錯誤：
+       * 「Cannot read properties of null / undefined」這類
+       * 幾乎一定是某個元素改名或沒掛上。
+       */
+      const relevant = consoleErrors.filter((t) => (
+        /index-kline|homeKline|cmxCanvas|hk-/.test(t)
+        || /is not a function/.test(t)
+        || /Cannot read propert/.test(t)
+      ));
+      ok('瀏覽器沒有與指數圖相關的 JS 錯誤',
+        relevant.length === 0, relevant.slice(0, 3).join(' | ') || '無');
+    }
+
+    /* ---- 6 個股 K 線頁的四工具（確認這次改動沒有波及它）---- */
+    section('六、個股 K 線頁的四工具圖層');
 
     /*
      * 個股頁進站時是「空圖」——必須先查一支股票才會畫。

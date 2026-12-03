@@ -1,23 +1,26 @@
 /* ===================================================
-   跨市場共振 — 互動圖表（#/confluence 頁內嵌）
+   首頁 — 指數互動 K 線圖
 
-   ── 這支解決什麼問題 ──────────────────────────────────────
-   共振頁原本只有一張伺服器端畫好的 PNG（/api/confluence/chart.png）。
-   PNG 的好處是「一張圖看完五檔」，壞處是完全不能操作：
-   看不到某一天的成交量、沒辦法放大某一段、也無法追一根 K 線的
-   開高低收。使用者要的是互動。
+   ── 這支從哪裡來 ──────────────────────────────────────────
+   原本是 #/confluence「跨市場共振」頁裡的單檔互動圖
+   （public/confluence-chart.js）。該頁連同五格評分卡、雙軌解讀、
+   三層證據裁決、五子圖 PNG 一起下線，只留下「看指數 K 線」這件事，
+   搬到首頁（#homeKline）。
 
-   ── 為什麼不乾脆把 PNG 拿掉 ──────────────────────────────
-   兩者回答的問題不同：
-     · PNG（五子圖）：一眼看出「誰同步、誰脫隊」——這是共振的核心
-     · 互動圖（單檔放大）：看清楚某一根、某一段發生什麼事
-   所以兩者並存，互動圖放在 PNG 下方，標的用標籤切換。
+   ── 為什麼放在首頁、且放在查詢區之上 ──────────────────────
+   大盤方向決定「今天該不該進場」，這件事在使用者決定要查哪一檔
+   之前就該知道。放在查詢區下方，等於要求先輸入代碼才看得到環境。
 
    ── 資料從哪來 ────────────────────────────────────────────
-   /api/confluence/ohlc。它與 /api/confluence 共用同一個
-   readDashboard 快取，所以互動圖畫的 K 線與 PNG 畫的必然是同一批，
-   連四工具的價位（Fib／通道／缺口／均線）都由伺服器算好送來，
-   前端只負責畫——不在瀏覽器重算，避免與 PNG 出現兩個版本。
+   /api/confluence/ohlc（端點名沿用，避免無謂的改名風險）。
+   四工具價位（Fib／通道／缺口／均線）都由伺服器算好送來，
+   前端只負責畫 —— 不在瀏覽器重算，避免與個股頁出現兩個版本。
+
+   ── 工具列為什麼只有一顆齒輪 ──────────────────────────────
+   舊版是「五個圖層開關 + 三個區間按鈕」平鋪成兩列。那在整頁
+   儀表板裡還撐得住，搬到首頁後會變成整頁最吵的一塊 ——
+   首頁的主體應該是「查股票」，不是「調圖表」。所以收成
+   單一「圖表設定」面板：平時只有一顆齒輪，點開才看到全部選項。
 
    ── 約束（沿用 macro.js / confluence.js 已驗證三條）────────
      1. 單檔失敗不影響其他檔 —— 各標的獨立，切過去才知道壞了。
@@ -30,16 +33,20 @@
   var SA = global.SA;
   if (!SA) return;
 
-  var ORDER = ['ES', 'NQ', 'YM', 'SOX'];
+  /*
+   * 五檔全留（ES/NQ/YM/SOX + VIX）。
+   *
+   * 前四檔是「方向」的四種說法，VIX 是「情緒」，性質不同但同樣
+   * 是看盤時會來回切換的對象 —— 少了它，使用者看到大盤跌卻不知道
+   * 是恐慌還是無量陰跌，得另外開一個網站。
+   */
+  var ORDER = ['ES', 'NQ', 'YM', 'SOX', 'VIX'];
 
   /**
    * 顏色。
    *
    * ── 紅漲綠跌 ────────────────────────────────────────────
-   * 本站是中文使用者，漲用紅、跌用綠。這與 PNG 用的
-   * TradingView 深色主題（漲綠跌紅）**刻意相反**——PNG 是
-   * 「專業圖表風格」，互動圖是頁面的一部分，必須與全站一致。
-   * 這個差異寫在這裡，免得下次有人「統一配色」時把它改壞。
+   * 本站是中文使用者，漲用紅、跌用綠。這與個股頁刻意一致。
    */
   var C = {
     up: '#d92b2b',
@@ -69,14 +76,38 @@
   var state = {
     key: 'ES',
     data: null,           // 整個 /api/confluence/ohlc 的回應
+    /*
+     * dataIv：這份 data 實際上是哪個週期的資料。
+     *
+     * 為什麼不直接用 state.interval：
+     * 使用者按下「週線」的那一刻，interval 就變成 1wk 了，
+     * 但資料要等網路回來才換。中間這段時間兩者不一致，
+     * 若不記錄「資料的週期」，畫面上就會出現「副標寫週線、
+     * 圖是日 K」的錯配，而且完全沒有載入提示。
+     */
+    dataIv: null,
     loading: false,
     error: null,
     /* 可見區間：[start, start+count)。count=null 表示全部 */
-    view: { start: 0, count: null },
+    view: { start: 0, count: 120 },
     hover: -1,
+    /*
+     * 圖表設定 —— 三個維度一次講清楚。
+     *
+     * interval：日線 / 週線。**切換時要重新取數**（伺服器端換
+     *   range/interval 抓不同粒度的 K 線），不是前端重採樣。
+     * type：K 線 / 折線。純前端繪製差異，不動資料。
+     * overlays：五個圖層開關。
+     */
+    interval: '1d',
+    type: 'candle',
     overlays: { ma: true, fib: true, chan: true, gaps: true, vol: true },
+    /* 設定面板是否展開（預設收起，保持首頁簡潔） */
+    panelOpen: false,
     geom: null,
     raf: 0,
+    /* 週線資料是否已載入過（切回日線時可省一次請求，但仍以快取為準） */
+    dataByIv: {},
   };
 
   function $(id) { return document.getElementById(id); }
@@ -109,95 +140,193 @@
 
   function shell() {
     return ''
-      + '<section class="cmx-wrap">'
-      + '  <div class="cmx-head">'
-      + '    <h2 class="cm-h2">互動 K 線圖</h2>'
-      + '    <div class="cmx-tabs" role="tablist" aria-label="切換標的" id="cmxTabs">'
+      + '<section class="hk-wrap">'
+      + '  <div class="hk-head">'
+      + '    <div class="hk-title-block">'
+      + '      <h2 class="hk-title">指數走勢</h2>'
+      + '      <p class="hk-sub" id="hkSub">大盤環境先看清楚，再決定要不要動手</p>'
+      + '    </div>'
+      + '    <div class="hk-head-right">'
+      + '      <div class="hk-tabs" role="tablist" aria-label="切換指數" id="hkTabs">'
       + ORDER.map(function (k) {
-        return '<button type="button" class="cmx-tab' + (k === state.key ? ' active' : '')
+        return '<button type="button" class="cmx-tab hk-tab' + (k === state.key ? ' active' : '')
           + '" role="tab" data-key="' + k + '" aria-selected="' + (k === state.key) + '">' + k + '</button>';
       }).join('')
+      + '      </div>'
+      + '      <button type="button" class="hk-gear" id="hkGear" '
+      + '        aria-expanded="false" aria-controls="hkPanel" title="圖表設定">'
+      + '        <span aria-hidden="true">&#9881;</span><span class="hk-gear-t">圖表設定</span>'
+      + '      </button>'
       + '    </div>'
       + '  </div>'
-      + '  <div class="cmx-toolbar" role="group" aria-label="圖層與區間">'
-      + '    <div class="cmx-ovs" id="cmxOvs"></div>'
-      + '    <div class="cmx-ranges" id="cmxRanges"></div>'
-      + '  </div>'
-      + '  <div class="cmx-canvas-wrap">'
+      /* 設定面板：預設 hidden，展開時才佔位 */
+      + '  <div class="hk-panel" id="hkPanel" hidden></div>'
+      + '  <div class="hk-canvas-wrap">'
       + '    <canvas id="cmxCanvas" role="img" tabindex="0" '
-      + '      aria-label="跨市場股指互動 K 線圖，可用滾輪縮放、拖曳平移，滑鼠移動查看單根 K 線"></canvas>'
+      + '      aria-label="指數互動 K 線圖，可用滾輪縮放、拖曳平移，滑鼠移動查看單根 K 線"></canvas>'
       + '    <div class="cmx-tip" id="cmxTip" hidden></div>'
       + '  </div>'
-      + '  <div class="cmx-legend" id="cmxLegend"></div>'
-      + '  <p class="cm-figcap" id="cmxFigcap"></p>'
+      + '  <div class="cmx-legend hk-legend" id="cmxLegend"></div>'
       + '</section>';
   }
+
+  /* ---------------- 設定面板 ---------------- */
 
   var OV_LABEL = {
     ma: '五均線', fib: 'Fib 八階', chan: '通道', gaps: '缺口/內包', vol: '量能',
   };
 
-  function renderToolbar() {
-    var host = $('cmxOvs');
-    if (host) {
-      host.innerHTML = Object.keys(OV_LABEL).map(function (k) {
-        return '<button type="button" class="cmx-ov' + (state.overlays[k] ? ' active' : '')
-          + '" data-ov="' + k + '" aria-pressed="' + !!state.overlays[k] + '">'
+  /**
+   * 面板內容。
+   *
+   * 三組、每組一個維度，組與組之間不重疊：
+   *   週期  → 影響「跟伺服器要什麼資料」
+   *   類型  → 影響「同一份資料怎麼畫」
+   *   圖層  → 影響「畫哪些技術位」
+   * 這三件事混在一起就是舊版工具列的問題：使用者分不清
+   * 「量能」按鈕與「週線」按鈕的差別（一個是畫不畫、一個是換資料）。
+   */
+  function panelHtml() {
+    var a = curAsset();
+    var noVol = !!(a && a.ok && !hasVolume(a));
+
+    return ''
+      + '<div class="hk-group">'
+      + '  <span class="hk-group-t">週期</span>'
+      + '  <div class="hk-opts" id="hkIv">'
+      + '    <button type="button" class="hk-opt' + (state.interval === '1d' ? ' active' : '') + '" '
+      + '      data-iv="1d" aria-pressed="' + (state.interval === '1d') + '">日線</button>'
+      + '    <button type="button" class="hk-opt' + (state.interval === '1wk' ? ' active' : '') + '" '
+      + '      data-iv="1wk" aria-pressed="' + (state.interval === '1wk') + '">週線</button>'
+      + '  </div>'
+      + '</div>'
+      + '<div class="hk-group">'
+      + '  <span class="hk-group-t">類型</span>'
+      + '  <div class="hk-opts" id="hkType">'
+      + '    <button type="button" class="hk-opt' + (state.type === 'candle' ? ' active' : '') + '" '
+      + '      data-type="candle" aria-pressed="' + (state.type === 'candle') + '">K 線</button>'
+      + '    <button type="button" class="hk-opt' + (state.type === 'line' ? ' active' : '') + '" '
+      + '      data-type="line" aria-pressed="' + (state.type === 'line') + '">折線</button>'
+      + '  </div>'
+      + '</div>'
+      + '<div class="hk-group hk-group-wide">'
+      + '  <span class="hk-group-t">圖層</span>'
+      + '  <div class="hk-opts" id="hkOvs">'
+      + Object.keys(OV_LABEL).map(function (k) {
+        /*
+         * VIX 沒有成交量資料（Yahoo 對 ^VIX 回 0）。
+         * 這裡直接 disable 而不是讓它變成「打開但畫不出來」——
+         * 後者使用者會以為圖壞了，前者一看就知道這檔沒有這個維度。
+         */
+        var dis = (k === 'vol' && noVol);
+        return '<button type="button" class="hk-opt hk-ov' + (state.overlays[k] ? ' active' : '')
+          + (dis ? ' disabled' : '')
+          + '" data-ov="' + k + '" aria-pressed="' + !!state.overlays[k] + '"'
+          + (dis ? ' disabled title="此標的無成交量資料"' : '') + '>'
           + OV_LABEL[k] + '</button>';
-      }).join('');
+      }).join('')
+      + '  </div>'
+      + '</div>'
+      + '<div class="hk-group">'
+      + '  <span class="hk-group-t">範圍</span>'
+      + '  <div class="hk-opts" id="hkRanges">'
+      + [60, 120, null].map(function (n) {
+        var on = (state.view.count === n) || (n === null && state.view.count === null);
+        var lbl = n === null ? '全部' : (n + ' 根');
+        return '<button type="button" class="hk-opt hk-range' + (on ? ' active' : '') + '" '
+          + 'data-count="' + (n === null ? '' : n) + '" aria-pressed="' + on + '">' + lbl + '</button>';
+      }).join('')
+      + '  </div>'
+      + '</div>';
+  }
+
+  function renderPanel() {
+    var p = $('hkPanel');
+    if (!p) return;
+    p.innerHTML = panelHtml();
+  }
+
+  function hasVolume(a) {
+    if (!a || !a.ohlc || !a.ohlc.length) return false;
+    for (var i = Math.max(0, a.ohlc.length - 30); i < a.ohlc.length; i++) {
+      if (isFinite(a.ohlc[i][5]) && a.ohlc[i][5] > 0) return true;
     }
-    var rh = $('cmxRanges');
-    if (rh) {
-      var ranges = [
-        { n: 60, label: '60 根' },
-        { n: 120, label: '120 根' },
-        { n: null, label: '全部' },
-      ];
-      rh.innerHTML = ranges.map(function (r) {
-        var on = (state.view.count === r.n) || (r.n === null && state.view.count === null);
-        return '<button type="button" class="cmx-range' + (on ? ' active' : '')
-          + '" data-count="' + (r.n === null ? '' : r.n) + '">' + r.label + '</button>';
-      }).join('');
-    }
+    return false;
   }
 
   /* ---------------- 取數 ---------------- */
 
-  function load(force) {
+  /**
+   * 拿資料。
+   *
+   * ── force 的三種用途 ──────────────────────────────────────
+   *   load(false)         進頁／切標的：有快取就用快取
+   *   load(true)          重試按鈕：繞過伺服器 10 分鐘快取
+   *   load(false, true)   切週期：前端快取不算數，但伺服器快取可以用
+   *                       （同一組 range|interval 的資料仍然有效）
+   */
+  function load(force, skipLocal) {
+    var ivKey = state.interval;
+    if (!skipLocal && state.dataByIv[ivKey]) {
+      state.data = state.dataByIv[ivKey];
+      state.dataIv = ivKey;
+      state.error = null;
+      state.loading = false;
+      resetView();
+      render();
+      return;
+    }
     if (state.loading) return;
     state.loading = true;
     state.error = null;
     render();
-    var url = '/api/confluence/ohlc' + (force ? '?refresh=1' : '');
-    SA.api(url).then(function (body) {
+
+    var qs = '?interval=' + encodeURIComponent(ivKey)
+      + '&range=' + (ivKey === '1wk' ? '5y' : '1y')
+      + (force ? '&refresh=1' : '');
+
+    SA.api('/api/confluence/ohlc' + qs).then(function (body) {
       state.loading = false;
-      state.data = body || null;
       /*
-       * 換資料後把視窗貼到「最新的 120 根」。
-       *
-       * 原本寫的是 start = 0 —— 那會顯示**最舊**的 120 根。
-       * 160 根資料下，畫面停在 4/16 ~ 10/6，而最新資料是 12/3：
-       * 使用者一打開圖，看到的是兩個月前為止的走勢，最近的行情
-       * 完全不在畫面上。而通道是從「最近一個結構」起畫的
-       * （startIdx 常落在 100 之後），於是整條通道只剩右邊一欄
-       * —— 像素測試量到 70 px 就是這樣來的。畫面不會報錯，
-       * 只會讓人以為「這檔沒有通道」。
-       *
-       * 置中計算：start = total - count，並夾在 >= 0。
-       * 這裡刻意不在 render 裡算，因為 render 要支援使用者手動
-       * 捲動（state.view.start 是使用者狀態），只有重新載入才該歸位。
+       * 回應回來時，使用者可能已經又切了一次週期。
+       * 若這份資料不是「目前要的週期」，就只存進快取、不覆蓋畫面
+       * —— 否則會出現「切到週線、回來的是日線」的錯配，
+       * 而副標寫著週線、圖上是日 K，兩者都看起來正常。
        */
-      var totalBars = body && body.assets && body.assets[state.key]
-        ? (body.assets[state.key].ohlc || []).length : 0;
-      state.view.count = 120;
-      state.view.start = Math.max(0, totalBars - 120);
-      state.hover = -1;
+      state.dataByIv[ivKey] = body || null;
+      if (state.interval !== ivKey) return;
+      state.data = body || null;
+      state.dataIv = ivKey;
+      resetView();
       render();
     }).catch(function (err) {
       state.loading = false;
+      if (state.interval !== ivKey) return;
       state.error = err;
       render();
     });
+  }
+
+  /**
+   * 換資料後把視窗貼到「最新的 120 根」。
+   *
+   * 原本寫的是 start = 0 —— 那會顯示**最舊**的 120 根。
+   * 160 根資料下，畫面停在 4/16 ~ 10/6，而最新資料是 12/3：
+   * 使用者一打開圖，看到的是兩個月前為止的走勢。而通道是從
+   * 「最近一個結構」起畫的（startIdx 常落在 100 之後），
+   * 於是整條通道只剩右邊一欄。畫面不會報錯，只會讓人以為
+   * 「這檔沒有通道」。這個 bug 在舊版實測到通道只有 70 px。
+   *
+   * 置中計算：start = total - count，並夾在 >= 0。
+   * 這裡刻意不在 render 裡算，因為 render 要支援使用者手動捲動
+   * （state.view.start 是使用者狀態），只有重新載入才該歸位。
+   */
+  function resetView() {
+    var a = curAsset();
+    var total = (a && a.ohlc) ? a.ohlc.length : 0;
+    var want = state.view.count == null ? total : state.view.count;
+    state.view.start = Math.max(0, total - want);
+    state.hover = -1;
   }
 
   function curAsset() {
@@ -208,29 +337,47 @@
   /* ---------------- 主渲染 ---------------- */
 
   function render() {
-    renderToolbar();
+    renderPanel();
 
     var cv = $('cmxCanvas');
     var tip = $('cmxTip');
     var legend = $('cmxLegend');
-    var cap = $('cmxFigcap');
+    var sub = $('hkSub');
     if (!cv) return;
 
     /* ---- 狀態分離 ---- */
     var msg = null;
     var msgCls = '';
-    if (state.loading && !state.data) {
-      msg = 'K 線資料載入中…';
+
+    /*
+     * 週期錯配：資料還是舊週期的，新週期正在路上。
+     *
+     * 這一段是必要的，不是保險 —— 少了它會出現最糟的一種畫面：
+     * 副標（由 state.interval 生成）已經寫「週線」，
+     * 而畫面上畫的還是日 K，且**沒有任何載入指示**。
+     * 使用者因此會確信「切週線沒反應，而且資料錯了」。
+     *
+     * 判定靠 dataIv（資料實際的週期）與 interval（使用者要的週期）
+     * 是否一致，而不是靠 loading 旗標 —— 後者在命中前端快取時
+     * 是 false，但那份快取也可能是別的週期。
+     */
+    var stale = !state.loading && state.data && state.dataIv !== state.interval;
+
+    if (state.loading || stale) {
+      msg = (state.interval === '1wk' ? '週線' : '日線') + '資料載入中…';
       msgCls = 'cmx-state-loading';
     } else if (state.error) {
       var de = SA.describeError ? SA.describeError(state.error) : null;
-      msg = (de && de.message) || '互動 K 線取數失敗';
+      msg = (de && de.message) || '指數 K 線取數失敗';
       msgCls = 'cmx-state-error';
     } else {
       var a0 = curAsset();
       if (a0 && a0.ok === false) {
         /* 第三種狀態：這一檔本來就沒資料，不是抓取失敗 */
         msg = (a0.label || state.key) + '：' + (a0.reason || '本次未取得 K 線');
+        msgCls = 'cmx-state-empty';
+      } else if (!a0 && state.data) {
+        msg = '本次回應裡沒有 ' + state.key + ' 的資料';
         msgCls = 'cmx-state-empty';
       }
     }
@@ -252,7 +399,7 @@
       }
       cv.style.display = 'none';
       if (legend) legend.innerHTML = '';
-      if (cap) cap.textContent = '';
+      if (sub) sub.textContent = '暫時取不到指數資料';
       bindRetry();
       return;
     }
@@ -262,16 +409,39 @@
 
     draw();
     if (legend) legend.innerHTML = legendHtml();
-    if (cap) cap.textContent = figcap();
+    if (sub) sub.textContent = subLine();
     syncTip();
     if (tip && state.hover < 0) tip.hidden = true;
+  }
+
+  /**
+   * 標題下方那行說明。
+   *
+   * 放「現價 + 漲跌 + 當週期口徑」而不是固定文案：
+   * 使用者在五檔之間來回切換，最想知道的就是「這檔現在多少、
+   * 今天是漲還是跌」。把它放在標題旁，切標的時不用移開視線。
+   */
+  function subLine() {
+    var a = curAsset();
+    if (!a || a.ok === false || !a.ohlc || !a.ohlc.length) return '大盤環境先看清楚，再決定要不要動手';
+    var last = a.ohlc[a.ohlc.length - 1];
+    var chg = last[1] ? ((last[4] - last[1]) / last[1]) * 100 : 0;
+    var tint = chg > 0 ? '#d92b2b' : (chg < 0 ? '#0f9d58' : C.text);
+    /* 口徑用「資料實際的週期」，不是使用者剛按下的那個 —— 見 render 的 stale 說明 */
+    var iv = state.dataIv === '1wk' ? '1wk' : '1d';
+    return '<span class="hk-px">' + fmt(last[4]) + '</span>'
+      + '<span class="hk-chg" style="color:' + tint + '">'
+      + (chg > 0 ? '+' : '') + chg.toFixed(2) + '%</span>'
+      + '<span class="hk-meta">' + a.label + '（' + a.ticker + '）· '
+      + (iv === '1wk' ? '週線' : '日線') + ' · 共 ' + a.bars + ' 根'
+      + (state.data && state.data.cached ? ' · 快取' : '') + '</span>';
   }
 
   function bindRetry() {
     var b = $('cmxRetry');
     if (!b || b.dataset.bound) return;
     b.dataset.bound = '1';
-    b.addEventListener('click', function () { load(true); });
+    b.addEventListener('click', function () { load(true, true); });
   }
 
   /* ---------------- 繪製 ---------------- */
@@ -327,7 +497,7 @@
     var series = rows.slice(start, start + count);
     var n = series.length;
 
-    var showVol = state.overlays.vol;
+    var showVol = state.overlays.vol && hasVolume(a);
     var padL = 8, padT = 12, padB = 24;
     var padR = 62;
     var volH = showVol ? Math.max(40, H * 0.18) : 0;
@@ -381,6 +551,7 @@
       xOf: xOf, yOf: yOf, slot: slot, padL: padL, padT: padT,
       plotW: plotW, plotH: plotH, n: n, series: series,
       start: start, count: count, total: total, lo: lo, hi: hi,
+      interval: state.interval, type: state.type, key: state.key,
     };
 
     /*
@@ -389,11 +560,7 @@
      * 這是全站兩張 K 線圖的共同約定（個股頁的 #priceChart 也是這樣）：
      * 「這張圖畫了幾根、從哪一根開始、每格的 x/y 對應」都掛在
      * canvas 元素本身。好處是驗證腳本不必知道模組內部怎麼組織狀態，
-     * 只要拿到元素就能斷言——否則就得靠 SA.cmx.state 這種
-     * 半公開的內部結構，模組一改名測試就全紅。
-     *
-     * 這裡也順便讓「關掉圖層重繪」之後 n 仍然正確：
-     * geom 是每次 render 都重算的，不是只在初次載入時算一次。
+     * 只要拿到元素就能斷言。
      */
     wrapCanvasGeom($('cmxCanvas'), state.geom);
 
@@ -432,21 +599,11 @@
       drawFib(ctx, tools.fibs, tools.anchor, xOf, yOf, start, n, padL, plotW, padT, plotH);
     }
 
-    /* ---- K 線 ---- */
-    for (var k = 0; k < n; k++) {
-      var r = series[k];
-      var x = xOf(k);
-      var up = r[4] >= r[1];
-      var col = up ? C.up : C.down;
-      ctx.strokeStyle = col;
-      ctx.fillStyle = col;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, yOf(r[2]));
-      ctx.lineTo(x, yOf(r[3]));
-      ctx.stroke();
-      var yo = yOf(r[1]), yc = yOf(r[4]);
-      ctx.fillRect(x - bw / 2, Math.min(yo, yc), bw, Math.max(1, Math.abs(yc - yo)));
+    /* ---- 主體：K 線或折線 ---- */
+    if (state.type === 'line') {
+      drawLineClose(ctx, series, xOf, yOf, padL, plotW, padT, plotH);
+    } else {
+      drawCandles(ctx, series, xOf, yOf, bw, n);
     }
 
     /* ---- 缺口與 Inside Bar ---- */
@@ -477,8 +634,9 @@
     /* ---- 成交量 ---- */
     if (showVol) {
       var vTop = padT + plotH + 6;
-      var vols = series.map(function (r2) { return r2[6]; });
-      var vMax = Math.max.apply(null, vols.filter(function (v2) { return isFinite(v2); }));
+      var vols = series.map(function (r2) { return r2[5]; });
+      var valid = vols.filter(function (v2) { return isFinite(v2); });
+      var vMax = valid.length ? Math.max.apply(null, valid) : 0;
       if (isFinite(vMax) && vMax > 0) {
         for (var vi = 0; vi < n; vi++) {
           var vv = vols[vi];
@@ -510,7 +668,79 @@
       ctx.lineTo(padL + plotW, hy);
       ctx.stroke();
       ctx.setLineDash([]);
+      /* 右側價格標籤：游標停在哪一根都能直接讀到收盤 */
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#1d4ed8';
+      var lbl = fmt(series[state.hover][4]);
+      var lw2 = ctx.measureText(lbl).width + 8;
+      ctx.fillRect(padL + plotW + 2, hy - 8, Math.max(lw2, padR - 4), 16);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.fillText(lbl, padL + plotW + 6, hy);
     }
+  }
+
+  /**
+   * K 線主體。
+   *
+   * 紅漲綠跌（中文使用者慣例，與全站一致）。
+   */
+  function drawCandles(ctx, series, xOf, yOf, bw, n) {
+    for (var k = 0; k < n; k++) {
+      var r = series[k];
+      var x = xOf(k);
+      var up = r[4] >= r[1];
+      var col = up ? C.up : C.down;
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, yOf(r[2]));
+      ctx.lineTo(x, yOf(r[3]));
+      ctx.stroke();
+      var yo = yOf(r[1]), yc = yOf(r[4]);
+      ctx.fillRect(x - bw / 2, Math.min(yo, yc), bw, Math.max(1, Math.abs(yc - yo)));
+    }
+  }
+
+  /**
+   * 折線模式：只畫收盤。
+   *
+   * 為什麼要有這個模式（而不是「K 線已經夠用」）：
+   * 短週期看 K 線很容易被上下影線的雜訊帶走；拉長看趨勢時，
+   * 一條收盤折線比 160 根蠟燭乾淨得多。這是看盤軟體的標準選項，
+   * 也是「圖表類型」這一組存在的理由。
+   *
+   * 線下方補一層淡漸層：不是裝飾 —— 純白背景上一條細線，
+   * 在手機上很容易看不出「哪裡是上方、哪裡是下方」。
+   */
+  function drawLineClose(ctx, series, xOf, yOf, padL, plotW, padT, plotH) {
+    var n = series.length;
+    if (n < 2) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
+
+    ctx.beginPath();
+    for (var i = 0; i < n; i++) {
+      var x = xOf(i), y = yOf(series[i][4]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#1d4ed8';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    /* 漸層填滿：以同一條路徑往下封口 */
+    ctx.lineTo(xOf(n - 1), padT + plotH);
+    ctx.lineTo(xOf(0), padT + plotH);
+    ctx.closePath();
+    var grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    grad.addColorStop(0, 'rgba(29,78,216,.14)');
+    grad.addColorStop(1, 'rgba(29,78,216,0)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.restore();
   }
 
   function linePlot(ctx, data, xOf, yOf, color, lw) {
@@ -530,10 +760,10 @@
   }
 
   /**
-   * ③ 平行通道（轉折點包絡線版）。
+   * 平行通道（轉折點包絡線版）。
    *
    * 與個股頁的 drawChannel 同一套規則：
-   *   · 上／下軌各自錨定在 pivot 上，中軸白色虛線
+   *   · 上／下軌各自錨定在 pivot 上，中軸灰色虛線
    *   · startIdx 之前是 null → linePlot 斷線，左半邊不會有懸空的線
    *
    * 這裡的 `start` 是「目前視窗在完整序列中的起點」，
@@ -685,7 +915,7 @@
     ctx.restore();
   }
 
-  /* ---------------- 圖例與圖說 ---------------- */
+  /* ---------------- 圖例與說明 ---------------- */
 
   function legendHtml() {
     var items = [];
@@ -711,20 +941,6 @@
       items.push('<span style="color:' + C.ib + '"><b>▲</b>Inside Bar</span>');
     }
     return items.join('');
-  }
-
-  function figcap() {
-    var a = curAsset();
-    if (!a || a.ok === false) return '';
-    var parts = [];
-    parts.push(a.label + '（' + a.ticker + '）');
-    if (a.window && a.window.length === 2) {
-      parts.push('區間 ' + a.window[0] + ' ~ ' + a.window[1] + '，共 ' + a.bars + ' 根');
-    }
-    parts.push('現價 ' + fmt(a.ohlc[a.ohlc.length - 1][4]));
-    return parts.join('　·　')
-      + '。四工具價位由伺服器計算後送達，與上方合成圖同源；互動圖採紅漲綠跌，'
-      + '合成圖沿用 TradingView 深色慣例（綠漲紅跌），兩者配色差異是刻意的。';
   }
 
   /* ---------------- 互動 ---------------- */
@@ -757,7 +973,7 @@
       + '<div>開 ' + fmt(r[1]) + '　高 ' + fmt(r[2]) + '</div>'
       + '<div>低 ' + fmt(r[3]) + '　收 ' + fmt(r[4]) + '</div>'
       + '<div>漲跌 <b class="' + cm + '">' + (chg > 0 ? '+' : '') + chg.toFixed(2) + '%</b></div>'
-      + (isFinite(r[6]) ? '<div>量 ' + fmtInt(r[6]) + '</div>' : '');
+      + (isFinite(r[5]) ? '<div>量 ' + fmtInt(r[5]) + '</div>' : '');
 
     /* 位置：跟著滑鼠的 X，但不超出容器 */
     var wrap = $('cmxCanvas').parentNode;
@@ -806,7 +1022,7 @@
      * 而畫面上不會有任何錯誤訊息，看起來像「手機版壞了」。
      *
      * 仍不支援 pinch 縮放：這張圖兩指手勢會與頁面捲動衝突，
-     * 縮放交給上方的區間按鈕（60／120／全部），那在手機上可點。
+     * 縮放交給設定面板的範圍選項（60／120／全部），那在手機上可點。
      */
     cv.addEventListener('touchstart', function (ev) {
       if (ev.touches && ev.touches.length) onMove(ev.touches[0]);
@@ -879,31 +1095,40 @@
 
   /* ---------------- 事件綁定 ---------------- */
 
+  function setPanelOpen(open) {
+    state.panelOpen = !!open;
+    var p = $('hkPanel');
+    var g = $('hkGear');
+    if (p) p.hidden = !state.panelOpen;
+    if (g) {
+      g.setAttribute('aria-expanded', state.panelOpen ? 'true' : 'false');
+      g.classList.toggle('open', state.panelOpen);
+    }
+    if (state.panelOpen) renderPanel();
+  }
+
   function bindOnce() {
-    var tabs = $('cmxTabs');
-    if (tabs && !tabs.dataset.bound) {
-      tabs.dataset.bound = '1';
+    var host = $('homeKline');
+    if (!host || host.dataset.hkBound) return;
+    host.dataset.hkBound = '1';
+
+    /* 標籤切換 */
+    var tabs = $('hkTabs');
+    if (tabs) {
       tabs.addEventListener('click', function (ev) {
-        var b = ev.target.closest('.cmx-tab');
+        var b = ev.target.closest('.hk-tab');
         if (!b) return;
         var k = b.dataset.key;
         if (!k || k === state.key) return;
         state.key = k;
-        /**
+        /*
          * 切標的後把視窗貼到該標的「最新的 120 根」。
          * 不重置的話，若上一個標的放了全部（1200 根），切到一個
          * 只有 160 根的標的，start 會停在一個超出範圍的值，
          * 切片結果是空的——畫面全白且不報錯。
-         *
-         * 貼齊尾端而不是 start=0：start=0 是**最舊**的 120 根，
-         * 畫面會停在幾個月前，使用者以為圖壞了（見 load() 的註解）。
          */
-        var a2 = state.data && state.data.assets && state.data.assets[k];
-        var t2 = a2 ? (a2.ohlc || []).length : 0;
-        state.view.count = 120;
-        state.view.start = Math.max(0, t2 - 120);
-        state.hover = -1;
-        Array.prototype.forEach.call(tabs.querySelectorAll('.cmx-tab'), function (x) {
+        resetView();
+        Array.prototype.forEach.call(tabs.querySelectorAll('.hk-tab'), function (x) {
           var on = x === b;
           x.classList.toggle('active', on);
           x.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -912,44 +1137,106 @@
       });
     }
 
-    var ovs = $('cmxOvs');
-    if (ovs && !ovs.dataset.bound) {
-      ovs.dataset.bound = '1';
-      ovs.addEventListener('click', function (ev) {
-        var b = ev.target.closest('.cmx-ov');
-        if (!b) return;
-        var k = b.dataset.ov;
-        state.overlays[k] = !state.overlays[k];
-        b.classList.toggle('active', state.overlays[k]);
-        b.setAttribute('aria-pressed', state.overlays[k] ? 'true' : 'false');
-        render();
-      });
+    /* 齒輪開關 */
+    var gear = $('hkGear');
+    if (gear) {
+      gear.addEventListener('click', function () { setPanelOpen(!state.panelOpen); });
     }
 
-    var rh = $('cmxRanges');
-    if (rh && !rh.dataset.bound) {
-      rh.dataset.bound = '1';
-      rh.addEventListener('click', function (ev) {
-        var b = ev.target.closest('.cmx-range');
-        if (!b) return;
-        var v = b.dataset.count;
-        state.view.count = v === '' ? null : Number(v);
-        /*
-         * 選「60 根 / 120 根 / 全部」都應該看到**最近**的那一段，
-         * 不是從最左邊數起。全部（count=null）時 start 會被
-         * render 的夾挤成 0，效果等同顯示全部，兩者一致。
-         */
-        var a3 = state.data && state.data.assets && state.data.assets[state.key];
-        var t3 = a3 ? (a3.ohlc || []).length : 0;
-        state.view.start = state.view.count == null
-          ? 0
-          : Math.max(0, t3 - state.view.count);
-        state.hover = -1;
-        render();
+    /*
+     * 面板內的選項全部用**事件委派**掛在面板容器上。
+     *
+     * 面板的 innerHTML 每次 render 都重寫（例如切標的時「量能」
+     * 可能要變 disabled），若把監聽器綁在按鈕本身，重寫一次就
+     * 全部失效——而且按下去毫無反應、不報錯。委派在容器上，
+     * 內容怎麼換都還有效。
+     */
+    var panel = $('hkPanel');
+    if (panel) {
+      panel.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button');
+        if (!b || !panel.contains(b)) return;
+
+        /* 週期：要重新取數 */
+        if (b.dataset.iv) {
+          var iv = b.dataset.iv;
+          if (iv === state.interval) return;
+          state.interval = iv;
+          /*
+           * skipLocal=true 的用意：dataByIv 是「這次瀏覽階段抓過的」，
+           * 同一個 interval 再切回來可以直接用；但若剛才是失敗的
+           * （dataByIv 存了 {ok:false}），切回來會立刻又看到失敗畫面。
+           * 這裡仍走 dataByIv 快取，但 load 內會判斷內容是否可用。
+           */
+          render();
+          load(false, false);
+          return;
+        }
+
+        /* 圖表類型：純繪製差異，不動資料 */
+        if (b.dataset.type) {
+          var ty = b.dataset.type;
+          if (ty === state.type) return;
+          state.type = ty;
+          render();
+          return;
+        }
+
+        /* 圖層開關 */
+        if (b.dataset.ov) {
+          if (b.classList.contains('disabled')) return;
+          var ov = b.dataset.ov;
+          state.overlays[ov] = !state.overlays[ov];
+          render();
+          return;
+        }
+
+        /* 顯示範圍 */
+        if (b.dataset.count !== undefined) {
+          var v = b.dataset.count;
+          state.view.count = v === '' ? null : Number(v);
+          /*
+           * 選「60 根 / 120 根 / 全部」都應該看到**最近**的那一段，
+           * 不是從最左邊數起。全部（count=null）時 start 會被
+           * render 的夾挤成 0，效果等同顯示全部，兩者一致。
+           */
+          resetView();
+          render();
+        }
       });
     }
 
     bindCanvas();
+
+    /*
+     * 點面板外部收合（首頁空間寶貴，展開後不該一直佔位）。
+     *
+     * ── 為什麼一定要用捕獲階段（capture: true）────────────────
+     * 這是修一個實際踩到的 bug，不是防禦性寫法。
+     *
+     * 冒泡階段時：使用者在面板裡點「Fib 八階」
+     *   → panel 的委派處理器先跑，呼叫 render()
+     *   → renderPanel() 用 innerHTML 重寫整個面板
+     *   → 剛被點的那顆 <button> 從 DOM 脫離（變成孤兒節點）
+     *   → 事件繼續冒泡到這裡，ev.target 是那個孤兒
+     *   → p2.contains(ev.target) === false（它已經不在樹上）
+     *   → 被判定為「點在外部」，面板關掉
+     *
+     * 結果：面板裡每按一個選項就整個收起來 —— 使用者想連按
+     * 三個圖層，就得開三次面板。而畫面上不會有任何錯誤，
+     * 只會覺得「這面板很難用」。
+     *
+     * 改成捕獲階段後，這個監聽器在 panel 的處理器**之前**執行，
+     * 那時節點還在樹上、contains 能正確判斷，於是正常 return。
+     */
+    document.addEventListener('click', function (ev) {
+      if (!state.panelOpen) return;
+      var g2 = $('hkGear');
+      var p2 = $('hkPanel');
+      if (g2 && g2.contains(ev.target)) return;
+      if (p2 && p2.contains(ev.target)) return;
+      setPanelOpen(false);
+    }, true);
 
     /* 視窗大小改變時重繪（canvas 尺寸依容器寬度） */
     if (!state.raf) {
@@ -957,77 +1244,65 @@
         if (state.raf) return;
         state.raf = global.setTimeout(function () {
           state.raf = 0;
-          if (state.data) render();
+          if (state.data && !$('homeKline').hidden) render();
         }, 150);
       });
     }
   }
 
-  /* ---------------- 對外 ---------------- */
+  /* ---------------- 對外：顯示 / 隱藏 ---------------- */
 
-  function onConfluence() {
-    var host = $('viewConfluence');
-    if (!host) return;
-    /*
-     * 互動圖插在 PNG 之後。
-     *
-     * 順序是刻意的：先看「五檔一起」的共振圖建立全局印象，
-     * 再看「單檔放大」的細節。反過來會讓使用者一開始就掉進
-     * 某一檔的細節，失去共振的視角。
-     *
-     * 這裡用 DOM 插入而不是改 confluence.js 的 shell()：
-     * 那支檔案的三條約束（分區塊失敗、四狀態、esc）已經穩定，
-     * 為了加一張圖去動它的骨架，風險大於收益。
-     */
-    if (!host.dataset.cmxMounted) {
-      var wrap = document.createElement('div');
-      wrap.id = 'cmxHost';
-      wrap.innerHTML = shell();
-      host.appendChild(wrap);
-      host.dataset.cmxMounted = '1';
+  function mount() {
+    var host = $('homeKline');
+    if (!host) return false;
+    if (!host.dataset.hkMounted) {
+      host.innerHTML = shell();
+      host.dataset.hkMounted = '1';
       bindOnce();
+      /* 掛好之後立刻抓一次（首頁是預設路由，這是最常見的進場路徑） */
+      load(false);
     }
-
-    /* 資料共用：confluence.js 已經抓過就等它，沒抓過就自己抓 */
-    if (state.data) {
-      render();
-      return;
-    }
-    load(false);
+    return true;
   }
 
   /**
-   * 掛進路由。
+   * 顯示（首頁用）。
    *
-   * ── 為什麼是「包一層」而不是直接註冊 ────────────────────
-   * `SA.onRoute` 是**覆寫**語意（handlers[k] = map[k]），不是串接。
-   * 若這裡直接 `SA.onRoute({ onConfluence: onConfluence })`，
-   * 就會把 confluence.js 剛註冊的處理器蓋掉——結果是整頁只剩
-   * 互動圖、PNG 與卡片全部消失，而且不會有任何錯誤。
-   *
-   * 所以先拿舊的、包起來再註冊：先讓原處理器跑完（建立骨架、
-   * 抓 /api/confluence），再掛互動圖。
-   * 這個順序也是必要的：互動圖要 append 到 #viewConfluence，
-   * 而那個容器正是原處理器建立的。
+   * app.js 的 onPredict 會呼叫這個。為什麼要有 show/hide 而不是
+   * 只靠 CSS：個股詳情頁（#/detail/…）不該出現大盤圖 ——
+   * 那時使用者問的是「這一檔」，上方掛一張 NQ 走勢只會干擾。
+   * 但**不銷毀**內容：從詳情頁返回首頁時，圖應該還在原處、
+   * 停在原來的標的與區間，而不是重新載入一次。
    */
-  var prev = (SA.confluence && typeof SA.confluence.onConfluence === 'function')
-    ? SA.confluence.onConfluence
-    : null;
-
-  function routeHandler() {
-    if (prev) {
-      try { prev(); } catch (e) { /* 原頁失敗不該拖垮互動圖 */ }
-    }
-    onConfluence();
+  function show() {
+    var host = $('homeKline');
+    if (!host) return;
+    host.hidden = false;
+    if (!mount()) return;
+    /*
+     * 第一次進場 mount() 已觸發 load；之後再進來：
+     *   · 有資料 → 重繪（離開時容器 hidden，寬度量到 0，
+     *     canvas 被壓成最小值，不重繪會看到一張拉扁的圖）
+     *   · 沒資料且沒在載入 → 補抓一次
+     */
+    if (state.data) render();
+    else if (!state.loading) load(false);
   }
 
-  SA.onRoute({ onConfluence: routeHandler });
+  function hide() {
+    var host = $('homeKline');
+    if (host) host.hidden = true;
+    if (state.panelOpen) setPanelOpen(false);
+  }
 
-  SA.cmx = {
-    onConfluence: routeHandler,
+  global.SA = global.SA || {};
+  SA.homeKline = {
+    show: show,
+    hide: hide,
     load: load,
     render: render,
     state: state,
+    ORDER: ORDER,
     /* 供測試讀取：目前畫布的幾何與資料 */
     get geom() { return state.geom; },
   };
