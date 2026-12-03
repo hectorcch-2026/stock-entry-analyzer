@@ -139,6 +139,9 @@ stock-entry-analyzer/
 │   ├── alias.js           # 中文名稱→代碼 別名索引（上游不支援中文查詢）
 │   ├── indicators.js      # 純函式技術指標：SMA/EMA/RSI/MACD/ATR/布林/擺動點/聚類
 │   ├── analyzer.js        # 核心：技術快照 → 加權評分 → 買入區間 → 回測 → 機率合成
+│   ├── cm-tools.js        # 四工具唯一實作（五均線／八階 Fib／通道／缺口內包），
+│   │                      #   雙棲匯出：伺服器 require、瀏覽器載 /lib/cm-tools.js
+│   ├── cross-market.js    # 跨市場共振：10 分制評分 + 三層證據 + PNG 繪圖
 │   └── telegram.js        # Telegram 通知（未設定時為模擬模式）
 ├── public/
 │   ├── index.html         # 版面結構、PWA meta、iOS 引導
@@ -150,6 +153,7 @@ stock-entry-analyzer/
 │   ├── news-ai.js         # 新聞與 AI 分析卡
 │   ├── rrg-client.js      # 版塊輪動（RRG）
 │   ├── confluence.js      # 跨市場共振頁（四工具圖表 + 10 分制 + 雙軌解讀）
+│   ├── confluence-chart.js # 該頁的互動 K 線圖（標的切換／縮放／圖層開關）
 │   ├── screen.js          # AI 選股
 │   ├── sw.js              # Service Worker（分流快取策略）
 │   ├── manifest.webmanifest
@@ -193,6 +197,62 @@ stock-entry-analyzer/
 另有一組**雙軌解讀**（指數走勢軌 vs K 線技術軌），逐檔標註 `confirm`（印證）、
 `conflict`（衝突）、`mixed`（一軌中性）。衝突才是需要人工判斷的地方，
 因此不把它壓成一句話。
+
+### 四工具：一個實作，兩張圖（`/lib/cm-tools.js`）
+
+「四工具」是本專案反覆使用的四組判讀：
+
+| 工具 | 內容 |
+|---|---|
+| 五均線 | EMA8 / EMA21 / SMA50 / SMA100 / SMA200（多空排列判讀） |
+| 八階斐波那契 | 0 / .236 / .382 / .5 / .618 / .786 / .886 / 1，.5 與 .618 提亮 |
+| 平行通道 | 最近兩個峰連線為上軌，平行下移為下軌，中點為中軸 |
+| 缺口與內包 | 未回補跳空（雙向）+ Inside Bar（連續內包只標最新一根） |
+
+它同時被**兩個地方**使用，而且使用者會把兩張圖擺在一起看：
+
+- 個股 K 線頁（`#/predict` 與 `#/detail/:symbol`）的四個圖層 `cmma` / `fib` / `chan` / `gaps`
+- 跨市場共振頁（`#/confluence`）合成圖與互動圖
+
+因此計算是**單一實作**：`lib/cm-tools.js` 以 CommonJS 與 `window.CMTools` 雙棲匯出，
+伺服器 `require` 它，瀏覽器透過 `/lib/` 白名單載入同一支檔案。
+
+> **為什麼不能各寫一份**：同一根 K 線，若兩邊各自找「視窗最高點」當 Fib 錨點，
+> 一張選到 10/28、一張選到 10/30，兩張圖都「看起來合理」，卻互相矛盾。
+> 這種漂移沒有任何機制會發現——直到有人拿兩張圖去對同一個決策。
+> 這與 `lib/trend-core.js` 當年抽出來的道理完全相同。
+>
+> 回歸測試 `tests/verify-live-cm-tools.cjs` 用同一組 K 線餵兩邊，
+> 逐項比對八階 Fib、通道序列、缺口、Inside Bar 是否完全相同。
+
+**四個圖層在個股頁預設全部關閉**。理由不是保守，是版面：八階 Fib 是 8 條水平線、
+通道是 3 條斜線、缺口是數個框，全部預設開啟會把 K 線淹掉。
+想一次看齊用「四工具」模式按鈕（`MODES.tools`），該模式同時會關掉原有的
+MA5/10/20/60——否則 9 條均線疊在一起，資訊量反而下降。
+
+**均線要吃完整序列，Fib 與通道只吃可見範圍**。這兩者性質不同：
+
+- 均線是移動平均，同一根 K 線的 SMA200 不該因為縮放而改變 → 需 `closesAll` + `offset` 暖機
+- 斐波那契是波段比例、通道是峰連線，錨點**本來就由可見範圍決定** → 換縮放就該換一組價位
+
+`tests/cm-tools.cjs` 有一條回歸斷言釘住前者：260 根取後 160 根時，
+SMA200 尾值不得為 `null`（移植時真的踩過，YM 因此從 8 分掉到 6 分）。
+
+### 指數互動圖（`#/confluence` 頁內）
+
+共振頁同時提供兩種圖，回答不同問題：
+
+| 形式 | 內容 | 回答什麼 |
+|---|---|---|
+| 合成 PNG | 五子圖一次看完 | 「誰同步、誰脫隊」——共振的核心 |
+| 互動 K 線 | 單檔放大，可縮放／平移／hover | 某一根、某一段發生什麼事 |
+
+互動圖支援標的切換（ES／NQ／YM／SOX）、五個圖層開關、三種區間、滾輪縮放、拖曳平移。
+四工具價位由伺服器算好送達（`/api/confluence/ohlc`），前端只負責畫，
+所以與 PNG 的 Fib 價位逐項相同。
+
+> 配色差異是刻意的：合成 PNG 沿用 TradingView 深色慣例（**綠漲紅跌**），
+> 互動圖則是頁面的一部分，沿用本站主色系（**紅漲綠跌**）。
 | `#/macro/:symbol` | （舊網址） | 保留但**自動轉址**到 `#/detail/:symbol`，不讓舊連結失效 |
 
 後端 `GET /api/macro/:symbol` 未變動，回應結構與欄位完全保留。
@@ -825,13 +885,18 @@ curl -X POST http://localhost:5177/api/notify \
 | GET | `/api/diag*` | 來源連線診斷（見「來源診斷端點」） |
 | GET | `/api/confluence[?refresh=1]` | 跨市場共振（ES/NQ/YM/SOX + VIX）：四工具診斷、10 分制評分、三層證據裁決、雙軌解讀 |
 | GET | `/api/confluence/chart.png` | 跨市場共振合成圖（五子圖，1600×1180 PNG） |
+| GET | `/api/confluence/ohlc[?symbol=ES]` | 互動 K 線圖用的 OHLC 序列 + 四工具價位（Fib／通道／均線／缺口） |
 | GET | `/api/index-confluence` | 四大股指共振濾網（11 分制，供個股頁大盤燈號使用） |
 | POST | `/api/notify` | 發送 Telegram 通知 |
 
-> **兩個 confluence 端點的差別**：`/api/index-confluence` 回答「這支股票現在能不能進場」，
+> **三個 confluence 端點的差別**：`/api/index-confluence` 回答「這支股票現在能不能進場」，
 > 把大盤當濾網輸出四種裁決（滿分 11，含整數關卡）；`/api/confluence` 回答
-> 「大盤本身長什麼樣」，輸出四工具圖表與逐檔診斷（滿分 10，規格書四項）。
-> 兩者權重不同、服務對象不同，刻意並存而非合併——硬合併會讓其中一邊的評分失真。
+> 「大盤本身長什麼樣」，輸出四工具圖表與逐檔診斷（滿分 10，規格書四項）；
+> `/api/confluence/ohlc` 只給**畫圖用的原始序列**（每檔 160 根的 OHLC 與四工具價位）。
+>
+> `describe()` 刻意不含 K 線大陣列（會讓 20KB 漲到 200KB，而文字區塊不需要它），
+> 所以互動圖另開一支端點。兩者共用同一個 `readDashboard` 快取，
+> 因此**互動圖畫的 K 線與 PNG 畫的必然是同一批資料**，連 Fib 價位都逐項相同。
 
 已開啟 CORS，方便 Power BI 或外部系統呼叫。
 

@@ -505,6 +505,22 @@ const LIB_STATIC_ALLOW = new Set([
    * 它不含任何密鑰或內部評分權重（那些在 lib/analyzer.js，未列入白名單）。
    */
   '/lib/signal-bundle.js',
+  /*
+   * cm-tools 是「四工具」的唯一實作：五均線、八階斐波那契、
+   * 平行通道、缺口與 Inside Bar。
+   *
+   * 它必須供應給瀏覽器，理由與 trend-core 完全相同，但後果更明顯：
+   * 這個專案現在同時有兩張圖會畫斐波那契——
+   *   · 個股 K 線頁（public/app.js 的 drawChart）
+   *   · 跨市場共振頁（伺服器端 PNG）
+   * 若各寫一份，同一根 K 線在兩張圖上的錨點可能不同（一張選 10/28
+   * 的高點、一張選 10/30），而兩張圖都「看起來合理」。
+   * 那種矛盾沒有任何人會發現，直到有人拿兩張圖去對同一個決策。
+   *
+   * 它不含密鑰、不含評分權重（10 分制的權重留在 cross-market.js），
+   * 只有純幾何計算，所以可以公開。
+   */
+  '/lib/cm-tools.js',
 ]);
 const LIB_DIR = path.join(__dirname, 'lib');
 
@@ -994,6 +1010,54 @@ const server = http.createServer(async (req, res) => {
           assets: {},
           missing: crossMarket.ORDER.slice(),
           summary: '跨市場共振取數失敗，本次無法判定大盤環境',
+        });
+      }
+    }
+
+    /*
+     * 跨市場共振的 OHLC 序列：給瀏覽器**互動圖表**用。
+     *
+     * ── 為什麼要獨立一支端點 ────────────────────────────────
+     * /api/confluence 回的是「判讀結果」（評分、裁決、文字），
+     * 刻意不含 K 線大陣列——那會讓 20KB 漲到 200KB，而文字區塊
+     * 根本不需要它。
+     * 但互動圖需要每一根的 OHLC。所以拆成兩支：文字看 /api/confluence，
+     * 畫圖看這支。兩者共用同一個 readDashboard 快取，
+     * 因此「互動圖的 K 線」與「static PNG 的 K 線」必然同源。
+     *
+     * ── 為什麼不讓前端自己抓 Yahoo ─────────────────────────
+     * 前端直連會被 CORS 擋；走自家代理等於把「抓取＋清洗＋補洞」
+     * 在後端再實作一次，遲早與 readDashboard 的清洗規則不一致。
+     */
+    if (pathname === '/api/confluence/ohlc' && req.method === 'GET') {
+      try {
+        const only = (q.symbol || '').toUpperCase();
+        /* 只接受已知標的，避免變成「任意字串查詢」的入口 */
+        if (only && crossMarket.ORDER.indexOf(only) < 0) {
+          return sendError(res, 400, 'BAD_SYMBOL',
+            '不支援的標的', `可用：${crossMarket.ORDER.join(' / ')}`);
+        }
+        const snap = await crossMarket.readDashboard({
+          datasource,
+          refresh: q.refresh === '1',
+        });
+        const payload = crossMarket.ohlcPayload(snap, only || null);
+        /*
+         * 不快取（沿用專案「API 一律 no-store」的既有約定）。
+         *
+         * 原本想給 max-age=600 省流量，但那樣會與 Service Worker 的
+         * 離線回退互相干擾——使用者重新整理後可能拿到舊的 K 線，
+         * 而卡片上的評分是新的，兩者對不上時最難除錯。
+         * 真正該省的重複請求已經由 readDashboard 的 10 分鐘資料快取
+         * 吸收了（上游行情不會被重打），這裡回的是記憶體現成資料。
+         */
+        return sendJSON(res, 200, payload);
+      } catch (e) {
+        return sendJSON(res, 200, {
+          ok: false,
+          error: e.message,
+          assets: {},
+          vixCooling: null,
         });
       }
     }

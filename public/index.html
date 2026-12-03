@@ -502,6 +502,9 @@
             <button class="mode-btn active" data-mode="structure" title="結構模式：日線，看防守區在哪">結構</button>
             <button class="mode-btn" data-mode="confirm" title="確認模式：1H／15M，看是真跌破還是掃損">確認</button>
             <button class="mode-btn" data-mode="execute" title="執行模式：5M，看現在該不該扣扳機">執行</button>
+            <!-- 四工具：五均線 + 八階 Fib + 平行通道 + 缺口／內包，一次開齊。
+                 與「跨市場共振」頁使用同一套判讀法與同一支計算模組。 -->
+            <button class="mode-btn" data-mode="tools" title="四工具模式：五均線／八階斐波那契／平行通道／缺口與內包，與跨市場共振頁同一套">四工具</button>
           </div>
         </div>
 
@@ -547,6 +550,13 @@
           <button class="tab active" data-overlay="fvg">FVG 缺口</button>
           <button class="tab" data-overlay="boll">布林</button>
           <button class="tab" data-overlay="vol">量能</button>
+          <!-- 四工具：與「跨市場共振」頁同一套判讀法，計算走 /lib/cm-tools.js。
+               預設全部關閉 —— 見 app.js 的 overlays 說明（八階 Fib 是 8 條線，
+               全開會把 K 線淹掉）。想一次看齊用上方「四工具」模式按鈕。 -->
+          <button class="tab tab-cm" data-overlay="cmma" title="EMA8／EMA21／SMA50／SMA100／SMA200 五均線（多空排列判讀）">五均線</button>
+          <button class="tab tab-cm" data-overlay="fib" title="八階斐波那契：0／0.236／0.382／0.5／0.618／0.786／0.886／1">Fib 八階</button>
+          <button class="tab tab-cm" data-overlay="chan" title="平行通道：最近兩個峰連線為上軌，平行下移為下軌">通道</button>
+          <button class="tab tab-cm" data-overlay="gaps" title="未回補缺口（虛線框）與 Inside Bar（青色三角）">缺口／內包</button>
         </div>
       </header>
       <div class="chart-wrap">
@@ -2163,6 +2173,13 @@
      必須排在 trend-core、peak-core、trough-core 之後（它 require 這三者），
      且必須在 app.js 之前（app.js 載入時就會用到）。 -->
 <script src="/lib/signal-bundle.js"></script>
+<!-- 四工具核心：五均線、八階斐波那契、平行通道、缺口與 Inside Bar。
+     這是「個股 K 線圖」與「跨市場共振儀表板」的**唯一**算法來源 ——
+     伺服器 require 同一支檔案（lib/cross-market.js 已改成委派它）。
+     不抽出來的話，同一根 K 線在兩張圖上會有兩個 Fib 錨點，
+     而兩張圖各自都看起來合理，沒有人會發現這件事。
+     必須在 app.js 之前：app.js 的 drawChart 會讀 window.CMTools。 -->
+<script src="/lib/cm-tools.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
 
@@ -2180,6 +2197,12 @@
      因此註冊在 SA.onRoute 的 onConfluence，不接任何 symbol。
      它只打 /api/confluence，不碰 /api/analyze，與個股頁完全解耦。 -->
 <script src="/confluence.js"></script>
+<!-- 跨市場共振的互動 K 線圖。
+     必須排在 confluence.js 之後：它掛載到 #viewConfluence，
+     而那個容器是先載入的那支建立的。載入順序顛倒時 onConfluence
+     會找不到容器而靜默 return —— 畫面只剩 PNG、沒有互動圖，
+     且 console 完全乾淨，是最難回報的一種故障。 -->
+<script src="/confluence-chart.js"></script>
 <script src="/rrg-client.js"></script>
 <script src="/rrg-treemap.js"></script>
 <script src="/news-ai.js"></script>

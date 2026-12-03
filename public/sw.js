@@ -227,7 +227,24 @@
 //          ⚠ lib/cross-market.js **刻意不進 SHELL_ASSETS**：
 //          它 require('./datasource')，那會 fetch 上游行情。
 //          圖與數據一律走 /api/confluence*（伺服器算完再送）。
-const VERSION = 'v1.0.41';
+// v1.0.42：四工具全面套用到線上互動圖表 + 股指互動 K 線
+//          · 新增 lib/cm-tools.js（五均線／八階 Fib／平行通道／缺口內包）
+//            的**唯一**實作，並加入 LIB_STATIC_ALLOW 白名單
+//          · lib/cross-market.js 改為委派 cm-tools（移除自身的重複實作）
+//          · 新增 /api/confluence/ohlc（互動圖用的 OHLC + 四工具價位）
+//          · 新增 public/confluence-chart.js（#/confluence 頁的互動 K 線）
+//          · 個股 K 線頁新增四個圖層：cmma／fib／chan／gaps，並加
+//            「四工具」模式按鈕（MODES.tools）
+//          · 改 index.html（四個 tab + 四工具模式鈕 + 兩支 script）
+//          · 改 app.js（四個圖層的繪製、圖例、hover、快取）
+//          · 改 styles.css（.cmx-* 一整套）
+//          必須升版：舊 shell 的 index.html 沒有四個 data-overlay 按鈕，
+//          也沒有 <script src="/lib/cm-tools.js"> —— 使用者會看到
+//          「四工具」模式按鈕存在但按下去毫無反應，且 console 乾淨
+//          （overlays 的 key 存在，只是沒有繪製分支會讀它）。
+//          ⚠ lib/cm-tools.js **必須**進 SHELL_ASSETS（它要給瀏覽器），
+//          但 lib/cross-market.js 仍然**不可**進（它會 fetch 上游行情）。
+const VERSION = 'v1.0.42';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -266,6 +283,14 @@ const SHELL_ASSETS = [
      #viewConfluence 時是靜默 return（不報錯），離線時若這支 JS 取不到，
      使用者會看到一片空白且 console 乾淨——最難回報的一種故障。 */
   '/confluence.js',
+  /* 跨市場共振的互動 K 線圖。必須預快取：它掛載到 #viewConfluence，
+     離線時若這支取不到，PNG 仍在（它由 /api 供應或 SW 快取），
+     但下方互動圖整塊消失，使用者會以為功能沒做。 */
+  '/confluence-chart.js',
+  /* 四工具核心（五均線／Fib／通道／缺口內包）。
+     它由 /lib/ 白名單供應，與 trend-core 同級 —— 離線時個股 K 線頁
+     的四個圖層要靠它，取不到就只剩空白圖層（不報錯）。 */
+  '/lib/cm-tools.js',
   '/rrg-client.js',
   '/rrg-treemap.js',
   '/news-ai.js',

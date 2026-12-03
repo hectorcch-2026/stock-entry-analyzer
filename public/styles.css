@@ -9026,3 +9026,208 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   line-height: 1.65;
   color: var(--text-2);
 }
+
+/* ===================================================
+   跨市場共振 — 互動 K 線圖（public/confluence-chart.js）
+
+   ── 為什麼這一段的配色與 .cm-* 不同 ────────────────────
+   .cm-* 那組是「深色卡片」風格，但互動圖用的是**本站主色系**
+   （白底、紅漲綠跌）。這不是不一致，是刻意的：
+     · 上面的合成 PNG 沿用它原本的 TradingView 深色慣例
+     · 下面的互動圖是頁面的一部分，必須與個股 K 線頁長得像
+   使用者從個股頁切過來時，互動圖的操作感與配色要能延續。
+   =================================================== */
+
+.cmx-wrap {
+  margin-top: 18px;
+  padding: 16px 18px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 12px);
+}
+
+.cmx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.cmx-wrap .cm-h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* ---- 標的切換 ---- */
+.cmx-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.cmx-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+
+.cmx-tab:hover { background: var(--surface); color: var(--text); }
+
+.cmx-tab.active {
+  background: var(--brand);
+  color: #fff;
+}
+
+/* ---- 工具列 ---- */
+.cmx-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.cmx-ovs, .cmx-ranges {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.cmx-ov, .cmx-range {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+
+.cmx-ov:hover, .cmx-range:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.cmx-ov.active, .cmx-range.active {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* ---- 畫布 ---- */
+.cmx-canvas-wrap {
+  position: relative;
+  width: 100%;
+  /* K 線圖在窄螢幕仍要能讀；不設 min-height 會因為 canvas
+     style.height 尚未寫入而塌成 0 */
+  min-height: 240px;
+}
+
+#cmxCanvas {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  background: #fff;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+/* ---- hover 提示 ---- */
+.cmx-tip {
+  position: absolute;
+  z-index: 5;
+  min-width: 128px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, .98);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(16, 24, 40, .12);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.cmx-tip strong { font-weight: 700; }
+.cmx-tip .pos { color: var(--up); }
+.cmx-tip .neg { color: var(--down); }
+.cmx-tip .flat { color: var(--text-3); }
+
+/* ---- 圖例 ---- */
+.cmx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.cmx-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ---- 狀態訊息 ---- */
+.cmx-msg {
+  margin: 0;
+  padding: 26px 16px;
+  text-align: center;
+  font-size: 13px;
+  border-radius: 8px;
+  color: var(--text-3);
+}
+
+.cmx-msg.cmx-state-loading {
+  background: var(--bg);
+}
+
+/* 故障用 warn 色而非紅色：這是「暫時取不到」不是「你操作錯了」 */
+.cmx-msg.cmx-state-error {
+  background: var(--warn-soft, #fff7e6);
+  color: var(--warn, #b45309);
+}
+
+/* 本來就沒有資料：中性灰，且不出現重試按鈕 —— 重試不會變好 */
+.cmx-msg.cmx-state-empty {
+  background: var(--bg);
+  color: var(--text-3);
+  border: 1px dashed var(--border);
+}
+
+.cmx-retry {
+  margin-left: 8px;
+  font-size: 12px;
+  padding: 2px 8px;
+}
+
+@media (max-width: 720px) {
+  .cmx-wrap { padding: 12px 12px 14px; }
+  .cmx-head { flex-direction: column; align-items: flex-start; }
+  .cmx-tab { padding: 5px 9px; font-size: 12px; }
+  .cmx-ov, .cmx-range { padding: 3px 8px; font-size: 11px; }
+  /* 窄螢幕提示會蓋住半張圖，改成貼右上角固定位置 */
+  .cmx-tip { font-size: 11px; min-width: 108px; }
+}

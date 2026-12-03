@@ -209,9 +209,15 @@
      *
      * 預設 true：需求要求「疊加三條線」是這張圖的預設樣貌。
      */
-    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false },
+    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false },
     hoverIndex: null,
     chartGeom: null,
+    /**
+     * 四工具計算快取（見 computeCMTools）。
+     * key 是「輸入指紋」，data 是 CMTools.fourTools 的輸出。
+     * hover 高頻重繪時靠它避免重算 O(n²) 的缺口掃描。
+     */
+    cm: null,
     suggestTimer: null,
     suggestIndex: -1,
     suggestItems: [],
@@ -2011,6 +2017,34 @@
     // 但又不至於濃到蓋住 K 線實體。
     fvgBull: 'rgba(217,43,43,.18)', fvgBullEdge: 'rgba(217,43,43,.65)',
     fvgBear: 'rgba(15,157,88,.18)', fvgBearEdge: 'rgba(15,157,88,.65)',
+    /**
+     * 四工具圖層（邏輯在 /lib/cm-tools.js，顏色留在這裡）。
+     *
+     * ── 斐波那契 ────────────────────────────────────────────
+     * 用石板灰而非紅綠：Fib 階數本身不帶方向。同一條 0.618
+     * 在回檔波段是支撐、在反彈波段是壓力，用紅或綠都會把
+     * 「這個價位是什麼」講成「這個價位偏多/偏空」，那是錯的。
+     * 方向交給左側的標籤文字（支撐/壓力）表達。
+     * 0.5 與 0.618 加重（決策最常引用的兩階）。
+     */
+    fib: '#94a3b8', fibEmph: '#101828',
+    /**
+     * 平行通道：深藍。刻意與布林的紫（#a855f7）區隔——
+     * 兩者都是「帶狀」，同時開啟時必須一眼分得出哪條是誰。
+     * 通道是「峰連線外推」，布林是「標準差」，語義完全不同。
+     */
+    channel: '#1d4ed8', channelMid: '#64748b',
+    /**
+     * 缺口：向上跳空用紅框、向下用綠框，沿用本站紅漲綠跌。
+     * 但**只用邊框不用填色**——FVG 圖層已經是填色了，
+     * 兩者若都填色會疊成一團；缺口用虛線框更能表達
+     * 「這是一段真空區」而不是「這是一片區域」。
+     */
+    gapUp: 'rgba(217,43,43,.85)', gapDown: 'rgba(15,157,88,.85)',
+    /** Inside Bar：青色（與跨市場共振圖的 ib 同色，同一語意在兩張圖上一致） */
+    ib: '#00bcd4',
+    /** 四工具五均線：沿用 cross-market 的配色，讓兩張圖的線認得出是同一套 */
+    cEma8: '#2962ff', cEma21: '#f2a900', cSma50: '#4caf50', cSma100: '#ff9800', cSma200: '#f23645',
   };
 
   function setupCanvas() {
@@ -2183,6 +2217,21 @@
     var yOf = function (v) { return padT + plotH * (1 - (v - lo) / (hi - lo)); };
 
     /**
+     * 四工具必須在建立 geom **之前**算。
+     *
+     * 原本我把它放在繪製區塊（K 線之前），結果 `state.chartGeom.cm`
+     * 在第一幀永遠是 undefined —— 因為 geom 物件在更上面就建立好了，
+     * 那時 `cmTools` 還沒賦值（var 提升成 undefined）。
+     *
+     * 後果不明顯但很致命：圖其實畫對了（繪製區塊用的是後來的值），
+     * 可是 hover 說明與圖例讀 geom.cm 全部拿不到東西 ——
+     * 圖上看得到 Fib 線，滑過去卻不告訴你在哪一階。
+     */
+    var cmOn = state.overlays.cmma || state.overlays.fib
+      || state.overlays.chan || state.overlays.gaps;
+    var cmTools = cmOn ? computeCMTools(series, full, viewStart, viewCount) : null;
+
+    /**
      * 幾何契約（測試鎖定）。
      *
      * `series` 仍是「本幀繪製的序列」，所以 hover 與測試讀到的都是看得見的
@@ -2211,6 +2260,15 @@
        * 由 drawPeakMarkers 在畫完後覆寫。
        */
       peaks: [],
+      /**
+       * 本幀的四工具結果（五均線／Fib／通道／缺口）。
+       *
+       * 掛在 geom 上而不是另外開一個全域，理由與 trend/peaks 相同：
+       * 測試要能斷言「圖層真的畫了什麼價位」，而 hover 提示要能
+       * 講出「現價落在哪一階 Fib」。null 表示這一幀沒開任何四工具圖層
+       * 或計算失敗——兩者都不該讓 drawChart 丟例外。
+       */
+      cm: cmTools || null,
     };
     // 供回歸測試斷言「技術位是否畫在正確的價格座標」。
     // 掛在元素上而非 window，避免汙染全域；不影響任何渲染行為。
@@ -2274,6 +2332,34 @@
     if (state.overlays.fvg) drawFVG(ctx, advDataView.fvg, xOf, yOf, padL, plotW, padT, plotH);
     if (state.overlays.vp) drawVolumeProfile(ctx, advData.vp, yOf, padL, plotW, padT, plotH);
 
+    /**
+     * ==================== 四工具圖層 ====================
+     *
+     * 資料在這裡一次算齊（都走 CMTools），四個圖層共用同一份結果 ——
+     * 分開算會讓「通道的錨點」與「Fib 的錨點」用不同的 K 線陣列，
+     * 而兩者其實都應該由「本幀可見的這一段」決定。
+     *
+     * 只有真的有開啟任何一層才計算，避免 5y 區間的 O(n²) 缺口掃描
+     * 在每次 hover 都白跑一遍。
+     *
+     * 繪製順序（由下到上）：
+     *   通道填充 → Fib 水平線 → 缺口框 + Inside Bar → 五均線
+     * 理由：
+     *   · 通道填充最淡，必須最底層，否則會把 Fib 線染色
+     *   · Fib 是「價位刻度」性質，壓在缺口框下面才不會蓋住缺口的
+     *     上下沿（那兩條沿才是缺口的關鍵資訊）
+     *   · 五均線最上層：它是本圖最主要的趨勢判讀依據，不能被任何
+     *     背景元素切斷
+     *
+     * 註：`cmTools` 是在建立 geom 之前就算好的（見上方說明），
+     * 這裡只負責畫。
+     */
+    if (cmTools) {
+      if (state.overlays.chan) drawChannel(ctx, cmTools.channel, xOf, yOf, n, padL, plotW, padT, plotH);
+      if (state.overlays.fib) drawFib(ctx, cmTools.fib, xOf, yOf, n, padL, plotW, padT, plotH, lo, hi);
+      if (state.overlays.gaps) drawGapsAndIB(ctx, cmTools, xOf, yOf, n, padL, plotW, padT, plotH);
+    }
+
     // --- K 線 ---
     for (var k = 0; k < n; k++) {
       var bar = series[k];
@@ -2306,6 +2392,18 @@
     // --- 均線（L4 背景） ---
     if (state.overlays.ma) {
       maSeries.forEach(function (m) { linePlot(ctx, m.data, xOf, yOf, m.color, 1.5, []); });
+    }
+
+    /**
+     * 四工具五均線。
+     *
+     * 畫在既有均線**之後**：兩組同時開啟時（「四工具」模式會這樣），
+     * 四工具那組是判讀多空排列的主依據，必須壓在上面。
+     * 兩組線型刻意不同（既有 1.5px 實線，四工具 SMA200 是 2.2px），
+     * 疊在一起時仍看得出是兩組。
+     */
+    if (state.overlays.cmma && cmTools) {
+      drawCMMa(ctx, cmTools.ma, xOf, yOf, n, padL, plotW, padT, plotH);
     }
 
     /**
@@ -3240,6 +3338,367 @@
     if (dash && dash.length) ctx.setLineDash([]);
   }
 
+  /* ==================== 四工具圖層（五均線／Fib／通道／缺口） ==================== */
+  /**
+   * 為什麼這四個圖層要存在
+   * ========================
+   *
+   * 跨市場共振頁（#/confluence）用的是「四工具」判讀法：五均線、八階
+   * 斐波那契、平行通道、缺口與 Inside Bar。但個股 K 線頁原本只有
+   * 「MA5/10/20/60 + 支撐壓力 + FVG」，等於兩張圖教使用者兩套語言。
+   *
+   * 使用者要的是「同一套方法套進所有互動圖表」，所以這裡把四工具
+   * 搬進個股圖。**所有計算都走 CMTools（/lib/cm-tools.js）**，
+   * 不在此另寫一份——否則同一根 K 線在兩張圖上會有兩個 Fib 錨點，
+   * 而兩張圖都看起來合理。這正是 lib/trend-core.js 當年被抽出來的
+   * 同一個理由，只是這次的後果更明顯（兩張圖擺在一起就能對照）。
+   *
+   * ── 這四個圖層預設全部關閉 ──────────────────────────────
+   * 理由有兩個：
+   *   ① 既有預設（均線 + 支撐壓力 + 籌碼 + FVG + 趨勢）是已經被
+   *      測試鎖定、也被使用者習慣的樣貌，不能因為新增功能就變臉。
+   *   ② 八階 Fib 是 8 條水平線、通道是 3 條斜線、缺口是數個框——
+   *      全部預設開啟會把 K 線淹掉。四工具是「要主動打開來看的
+   *      診斷工具」，不是常駐背景。
+   *
+   * 想一次看到四工具，用「四工具」模式按鈕（見 MODES）。
+   */
+
+  /**
+   * 四工具的 hover 說明。
+   *
+   * ── 只講「這根 K 線上的位置關係」，不重複判讀結論 ──────────
+   * 圖表右側的判讀面板已經在講「多頭排列／黃金區」這些結論了。
+   * hover 再講一次會變成兩處措辭，遲早不一致。
+   * 這裡只回答兩個純幾何問題：
+   *   · 現價落在哪一階 Fib 之間（不講支撐或壓力，那要看 leg）
+   *   · 現價相對通道中軸偏多少（偏離中軸 = 短線過熱/過冷）
+   *
+   * ── 為什麼用 bar.c 而不是最後一根收盤 ────────────────────
+   * 使用者 hover 的是某一根歷史 K 線，講「那時候」的位置才有意義。
+   * 用最後一根收盤會變成「不管你指哪裡都在講今天」，很容易誤導。
+   */
+  function hoverCMLines(bar) {
+    var g = state.chartGeom;
+    var cm = g && g.cm;
+    if (!cm || !bar) return '';
+    var out = '';
+    var price = bar.c;
+
+    /* ---- Fib：找出這根收盤落在哪兩階之間 ---- */
+    if (state.overlays.fib && cm.fib && cm.fib.levels) {
+      var keys = cm.fib.keys || [];
+      var pairs = [];
+      keys.forEach(function (k) {
+        var v = cm.fib.levels[k];
+        if (v != null && isFinite(v)) pairs.push({ k: k, v: v });
+      });
+      /* 階數由高到低（0 是高點、1 是低點） */
+      pairs.sort(function (a, b) { return b.v - a.v; });
+      if (pairs.length >= 2) {
+        var where = null;
+        for (var i = 0; i < pairs.length - 1; i++) {
+          if (price <= pairs[i].v && price >= pairs[i + 1].v) {
+            where = pairs[i].k + ' – ' + pairs[i + 1].k;
+            break;
+          }
+        }
+        if (!where) {
+          where = price > pairs[0].v
+            ? '高於 0 階（' + fmtPrice(pairs[0].v) + '）'
+            : '低於 1 階（' + fmtPrice(pairs[pairs.length - 1].v) + '）';
+        }
+        out += '<br><span style="opacity:.75">Fib 區間 </span>' + where;
+      }
+    }
+
+    /* ---- 通道：這根收盤相對中軸偏離多少 ---- */
+    if (state.overlays.chan && cm.channel && cm.channel.mid) {
+      var idx = g.series.indexOf(bar);
+      var mid = (idx >= 0 && idx < cm.channel.mid.length) ? cm.channel.mid[idx] : null;
+      if (mid != null && isFinite(mid) && mid !== 0) {
+        var dev = ((price - mid) / mid) * 100;
+        var side = dev >= 0 ? '中軸上' : '中軸下';
+        out += '<br><span style="opacity:.75">通道 </span>' + side
+          + ' ' + Math.abs(dev).toFixed(2) + '%';
+      }
+    }
+
+    /* ---- 缺口：這根收盤是否落在某個未回補缺口內 ---- */
+    if (state.overlays.gaps && cm.gaps && cm.gaps.length) {
+      var hit = null;
+      cm.gaps.forEach(function (gp) {
+        if (price >= gp.bottom && price <= gp.top) hit = gp;
+      });
+      if (hit) {
+        out += '<br><span style="opacity:.75">位於</span> '
+          + (hit.dir === 'up' ? '向上' : '向下') + '缺口 '
+          + fmtPrice(hit.bottom) + '~' + fmtPrice(hit.top);
+      }
+    }
+
+    /* ---- 五均線：收盤在 EMA8 上或下（多空第一道分界） ---- */
+    if (state.overlays.cmma && cm.ma) {
+      var idx2 = g.series.indexOf(bar);
+      var e8 = (idx2 >= 0 && cm.ma.ema8Arr) ? cm.ma.ema8Arr[idx2] : null;
+      var e21 = (idx2 >= 0 && cm.ma.ema21Arr) ? cm.ma.ema21Arr[idx2] : null;
+      if (e8 != null && e21 != null && isFinite(e8) && isFinite(e21)) {
+        out += '<br><span style="opacity:.75">EMA8／21 </span>'
+          + (price >= e8 ? '在上' : '在下') + '／'
+          + (e8 >= e21 ? '多排' : '空排');
+      }
+    }
+
+    return out;
+  }
+
+  /**
+   * 把四工具算出來（帶快取）。
+   *
+   * ── 為什麼要快取 ────────────────────────────────────────────
+   * drawChart 在 hover 時會高頻重繪（每次 mousemove），而
+   * buildChannel 內含 O(n·w) 的峰偵測、detectGaps 是 O(n²) 的
+   * 未回補掃描。250 根下還撐得住，但 5y 區間（1200+ 根）的
+   * detectGaps 會變成 144 萬次比較——每 move 一次畫一次。
+   *
+   * 快取鍵包含「序列長度 + 頭尾時間戳 + 可見範圍 + 三檔缺口幅度」，
+   * 任一改變就重算。因為這些就是四工具的全部輸入。
+   */
+  function cmCacheKey(series, full, viewStart, viewCount) {
+    if (!series || !series.length) return '';
+    var a = series[0], b = series[series.length - 1];
+    return [
+      series.length,
+      a && a.t, b && b.t,
+      full ? full.length : 0,
+      viewStart, viewCount,
+    ].join('|');
+  }
+
+  function computeCMTools(series, full, viewStart, viewCount) {
+    if (!window.CMTools) return null;
+    var key = cmCacheKey(series, full, viewStart, viewCount);
+    if (state.cm && state.cm.key === key) return state.cm.data;
+
+    var closesAll = null;
+    var offset = 0;
+    if (full && full.length && full.length !== series.length) {
+      closesAll = full.map(function (x) { return x.c; });
+      offset = viewStart;
+    } else if (full && full.length) {
+      closesAll = full.map(function (x) { return x.c; });
+      offset = 0;
+    }
+
+    var data = null;
+    try {
+      data = window.CMTools.fourTools(series, {
+        closesAll: closesAll,
+        offset: offset,
+      });
+    } catch (e) {
+      /**
+       * 四工具算不出來不能讓整張圖消失。
+       * 這是「附加診斷層」，主圖（K 線、均線、決策線）必須照常。
+       */
+      data = null;
+    }
+    state.cm = { key: key, data: data };
+    return data;
+  }
+
+  /**
+   * ① 五均線（EMA8 / EMA21 / SMA50 / SMA100 / SMA200）。
+   *
+   * 與現有 `ma` 圖層（MA5/10/20/60）**並存不取代**。
+   * 理由：MA5/10/20/60 是「短中線節奏」，四工具的五均線是
+   * 「多空排列判讀」（EMA8>EMA21>SMA50>SMA100>SMA200 才是完全多頭）。
+   * 兩組回答的問題不同，硬要合併會讓原本习惯 MA20 的人找不到線。
+   */
+  function drawCMMa(ctx, ma, xOf, yOf, n, padL, plotW, padT, plotH) {
+    if (!ma) return;
+    var defs = [
+      { arr: ma.ema8Arr, p: 'EMA8', color: COLORS.cEma8, lw: 1.4 },
+      { arr: ma.ema21Arr, p: 'EMA21', color: COLORS.cEma21, lw: 1.4 },
+      { arr: ma.sma50Arr, p: 'SMA50', color: COLORS.cSma50, lw: 1.3 },
+      { arr: ma.sma100Arr, p: 'SMA100', color: COLORS.cSma100, lw: 1.3 },
+      /* SMA200 加粗：年線是多空分界，視覺上必須最容易被找到 */
+      { arr: ma.sma200Arr, p: 'SMA200', color: COLORS.cSma200, lw: 2.2 },
+    ];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
+    defs.forEach(function (d) {
+      if (!d.arr || !d.arr.length) return;
+      linePlot(ctx, d.arr, xOf, yOf, d.color, d.lw, []);
+    });
+    ctx.restore();
+  }
+
+  /**
+   * ② 八階斐波那契。
+   *
+   * ── 從「錨點往右延伸」改成「橫貫全寬」────────────────────
+   * Python 版用 ax.hlines(xmin=ref_idx)，線只從錨點往右延伸幾根。
+   * 在那張 2075px 寬的總圖上還看得出，但搬到 787px 的子圖後
+   * 只剩 20–79px，實測稽核判定「8 階水平線 0 條」——等於沒畫。
+   * 交易平台的慣例本來就是橫貫全寬，這裡照慣例。
+   *
+   * ── 落在 Y 軸外的階數 ────────────────────────────────────
+   * Y 軸範圍只由 K 線高低點決定（規格 A6：技術位不得壓縮 K 線）。
+   * 強行把 8 階全納入會把 K 線壓成細帶。所以框外的階數改在
+   * 上下邊緣標一個箭頭價位，讓「8 階完整」的資訊不丟。
+   */
+  function drawFib(ctx, fib, xOf, yOf, n, padL, plotW, padT, plotH, lo, hi) {
+    if (!fib || !fib.levels || !fib.anchor) return;
+    var keys = fib.keys || ['0', '0.236', '0.382', '0.5', '0.618', '0.786', '0.886', '1'];
+    var right = padL + plotW;
+    var bottom = padT + plotH;
+    var offTop = [];
+    var offBot = [];
+
+    ctx.save();
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    keys.forEach(function (k) {
+      var price = fib.levels[k];
+      if (price == null || !isFinite(price)) return;
+      var y = yOf(price);
+      if (y < padT - 2) { offTop.push({ k: k, price: price }); return; }
+      if (y > bottom + 2) { offBot.push({ k: k, price: price }); return; }
+
+      var empha = (k === '0.5' || k === '0.618');
+      ctx.strokeStyle = empha ? COLORS.fibEmph : COLORS.fib;
+      ctx.lineWidth = empha ? 1.4 : 1;
+      if (!empha) ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      /* 標籤放右緣內側：放外面會被 Y 軸刻度蓋住，放左邊會壓到第一根 K 線 */
+      var label = k + '  ' + fmtPrice(price);
+      var tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(255,255,255,.82)';
+      ctx.fillRect(right - tw - 6, y - 7, tw + 5, 13);
+      ctx.fillStyle = empha ? COLORS.fibEmph : COLORS.fib;
+      ctx.fillText(label, right - tw - 3, y);
+    });
+
+    /* 框外階數：上下邊緣各標最近兩階，帶箭頭表示「在更上面／下面」 */
+    offTop.slice(-2).forEach(function (o, i) {
+      ctx.fillStyle = COLORS.fib;
+      ctx.fillText('↑ ' + o.k + ' ' + fmtPrice(o.price), padL + 3 + i * 78, padT + 8);
+    });
+    offBot.slice(0, 2).forEach(function (o, i) {
+      ctx.fillStyle = COLORS.fib;
+      ctx.fillText('↓ ' + o.k + ' ' + fmtPrice(o.price), padL + 3 + i * 78, bottom - 8);
+    });
+
+    /* 錨點起算線：一條短的白線標出「較晚那一端」在哪根，不然 8 階沒有起點 */
+    var refIdx = fib.anchor.refIdx;
+    if (refIdx >= 0 && refIdx < n) {
+      ctx.strokeStyle = COLORS.fibEmph;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(xOf(refIdx), padT);
+      ctx.lineTo(xOf(refIdx), padT + 8);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * ③ 平行通道。
+   * 上軌＝最近兩個峰連線，下軌＝平行下移，中軸＝兩軌中點（白色虛線）。
+   * 通道不貼合現價時 CMTools 會自動退回水平帶——這裡不必再判斷，
+   * 照給定的三條線畫即可。
+   */
+  function drawChannel(ctx, ch, xOf, yOf, n, padL, plotW, padT, plotH) {
+    if (!ch || !ch.upper || !ch.upper.length) return;
+    /* 半透明填充：只有斜向通道才填，水平帶填起來會像另一條支撐壓力帶 */
+    if (ch.fitsPrice && ch.source !== 'horizontal_recent_band') {
+      bandArea(ctx, ch.upper, ch.lower, xOf, yOf, n, 'rgba(29,78,216,.06)');
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
+    linePlot(ctx, ch.upper, xOf, yOf, COLORS.channel, 1.5, []);
+    linePlot(ctx, ch.lower, xOf, yOf, COLORS.channel, 1.5, []);
+    linePlot(ctx, ch.mid, xOf, yOf, COLORS.channelMid, 1.1, [6, 4]);
+    ctx.restore();
+  }
+
+  /**
+   * ④ 缺口與 Inside Bar。
+   *
+   * 缺口**只用虛線框不填色**：
+   * FVG 圖層已經是填色帶了，兩者若都填色會疊成一團。
+   * 而且「缺口」的語意是「這段價格真空、沒人成交」，
+   * 用框線表達比用色塊更準確。
+   *
+   * 標示方向：
+   *   向上跳空（今日最低 > 昨日最高）→ 缺口在下方，是支撐 → 紅框
+   *   向下跳空（今日最高 < 昨日最低）→ 缺口在上方，是壓力 → 綠框
+   * 紅漲綠跌，與本站慣例一致。
+   */
+  function drawGapsAndIB(ctx, tools, xOf, yOf, n, padL, plotW, padT, plotH) {
+    if (!tools) return;
+    var right = padL + plotW;
+    var bottom = padT + plotH;
+    var bottomY = padT + plotH;
+
+    ctx.save();
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    (tools.gaps || []).forEach(function (g) {
+      if (g.idx == null || g.idx < 0 || g.idx >= n) return;
+      var yTop = yOf(g.top);
+      var yBot = yOf(g.bottom);
+      if (yTop > bottomY || yBot < padT) return;
+
+      var up = g.dir === 'up';
+      var x = xOf(g.idx);
+      var w = Math.max(2, right - x);
+
+      /* 只框到「該缺口之後的 K 線」而不是整個右半邊：
+         缺口若在很左邊，框到右緣會讓人以為整段都是真空區。 */
+      var span = Math.min(w, Math.max(18, (right - padL) * 0.42));
+      ctx.strokeStyle = up ? COLORS.gapUp : COLORS.gapDown;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(x, Math.min(yTop, yBot), span, Math.max(2, Math.abs(yBot - yTop)));
+      ctx.setLineDash([]);
+
+      var txt = (up ? '↑缺 ' : '↓缺 ') + fmtPrice(g.size);
+      ctx.fillStyle = up ? COLORS.gapUp : COLORS.gapDown;
+      ctx.fillText(txt, x + 2, Math.min(yTop, yBot) - 6);
+    });
+
+    /* Inside Bar：青色三角，畫在 K 線下方（不遮實體） */
+    (tools.insideBars || []).forEach(function (idx) {
+      if (idx == null || idx < 0 || idx >= n) return;
+      var bar = null;
+      var x = xOf(idx);
+      ctx.fillStyle = COLORS.ib;
+      ctx.beginPath();
+      ctx.moveTo(x, bottomY - 16);
+      ctx.lineTo(x - 4, bottomY - 8);
+      ctx.lineTo(x + 4, bottomY - 8);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    ctx.restore();
+  }
+
   function bandArea(ctx, upper, lower, xOf, yOf, n, fill) {
     ctx.fillStyle = fill;
     ctx.beginPath();
@@ -3359,6 +3818,34 @@
     if (state.overlays.fvg) {
       items.push('<span><i class="lg-box" style="background:' + COLORS.fvgBull + ';border-color:' + COLORS.fvgBullEdge + '"></i>看漲 FVG</span>');
       items.push('<span><i class="lg-box" style="background:' + COLORS.fvgBear + ';border-color:' + COLORS.fvgBearEdge + '"></i>看跌 FVG</span>');
+    }
+    /**
+     * 四工具的圖例。
+     *
+     * 只在該層真的開了、且真的有算到東西時才列——圖例說「Fib 八階」
+     * 但圖上一條都沒有（資料不足 2 根、錨點算不出來）比不列更糟。
+     * `state.chartGeom.cm` 是本幀實際算出的結果，讀它最誠實。
+     */
+    var cmg = state.chartGeom && state.chartGeom.cm;
+    if (state.overlays.cmma && cmg && cmg.ma) {
+      items.push('<span style="color:' + COLORS.cEma8 + '"><i class="lg-line" style="background:' + COLORS.cEma8 + '"></i>EMA8</span>');
+      items.push('<span style="color:' + COLORS.cEma21 + '"><i class="lg-line" style="background:' + COLORS.cEma21 + '"></i>EMA21</span>');
+      items.push('<span style="color:' + COLORS.cSma50 + '"><i class="lg-line" style="background:' + COLORS.cSma50 + '"></i>SMA50</span>');
+      items.push('<span style="color:' + COLORS.cSma100 + '"><i class="lg-line" style="background:' + COLORS.cSma100 + '"></i>SMA100</span>');
+      items.push('<span style="color:' + COLORS.cSma200 + '"><i class="lg-line" style="background:' + COLORS.cSma200 + ';height:2.5px"></i>SMA200</span>');
+    }
+    if (state.overlays.fib && cmg && cmg.fib && cmg.fib.anchor) {
+      items.push('<span style="color:' + COLORS.fibEmph + '"><i class="lg-line" style="background:' + COLORS.fibEmph + '"></i>Fib 0.5／0.618</span>');
+      items.push('<span style="color:' + COLORS.fib + '"><i class="lg-dash" style="color:' + COLORS.fib + '"></i>Fib 其餘六階</span>');
+    }
+    if (state.overlays.chan && cmg && cmg.channel) {
+      items.push('<span style="color:' + COLORS.channel + '"><i class="lg-line" style="background:' + COLORS.channel + '"></i>通道上下軌</span>');
+      items.push('<span style="color:' + COLORS.channelMid + '"><i class="lg-dash" style="color:' + COLORS.channelMid + '"></i>通道中軸</span>');
+    }
+    if (state.overlays.gaps && cmg) {
+      items.push('<span style="color:' + COLORS.gapUp + '"><i class="lg-dash" style="color:' + COLORS.gapUp + '"></i>向上缺口（支撐）</span>');
+      items.push('<span style="color:' + COLORS.gapDown + '"><i class="lg-dash" style="color:' + COLORS.gapDown + '"></i>向下缺口（壓力）</span>');
+      items.push('<span style="color:' + COLORS.ib + '"><b>▲</b>Inside Bar</span>');
     }
     $('chartLegend').innerHTML = items.join('');
   }
@@ -4727,6 +5214,30 @@
     confirm: { ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: true },
     // 第三層（5M）：看現在該不該扣扳機。幾乎全部關掉，只留決策線與缺口。
     execute: { ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: false },
+    /**
+     * 四工具模式：一次看齊「五均線 + 八階 Fib + 平行通道 + 缺口／內包」。
+     *
+     * ── 為什麼要關掉 ma（MA5/10/20/60）──────────────────────
+     * 五均線（EMA8/21+SMA50/100/200）與原有四條短均線在畫面上是
+     * 兩組獨立的線，全開就是 9 條線壓在 250 根 K 線上——那不是
+     * 「資訊豐富」，是「看不出任何東西」。四工具模式要的是乾淨的
+     * 多空排列判讀，所以只留四工具那一組。
+     *
+     * ── 為什麼關掉 vp（籌碼分佈）與 fvg ────────────────────
+     * 兩者都是填色帶，會與通道的半透明填充、缺口的虛線框互相干擾。
+     * 而且四工具模式的重點是「價位結構」，不是「成交密集區」。
+     *
+     * ── 為什麼留著 trend ──────────────────────────────────
+     * 趨勢圖層畫的是 EMA12/26+MA50 與轉折箭頭，與四工具五均線
+     * 高度重疊但**語義不同**（一個是「什麼時候轉折」，一個是
+     * 「現在排列如何」）。留著會有點擠，但關掉會讓人失去轉折點
+     * 的定位參考。折衷：留 trend，因為它的箭頭在均線上方，
+     * 不會被線蓋住。
+     */
+    tools: {
+      ma: false, trend: true, levels: true, vp: false, fvg: false, boll: false, vol: true,
+      cmma: true, fib: true, chan: true, gaps: true,
+    },
   };
 
   /**
@@ -5084,6 +5595,8 @@
         + '低 ' + fmt(b.l) + '　收 ' + fmt(b.c) + '　'
         + '漲跌 ' + pct(chg, 2) + '　量 ' + fmtInt(b.v);
       var extra = hoverAdvLines(state.data, b);
+      /* 四工具的位置關係（Fib 區間／通道偏離／缺口／EMA 排列） */
+      extra += hoverCMLines(b);
       /*
        * 趨勢信號說明接在進階技術位之後。
        *
