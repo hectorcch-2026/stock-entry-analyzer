@@ -8423,3 +8423,606 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 }
 
 .aa-empty { color: var(--text-3); cursor: help; }
+
+/* ===================================================
+   跨市場共振頁（#/confluence）
+   ---------------------------------------------------
+   與個股頁的 .cf-* （五格共振濾網）刻意用不同前綴：
+   兩者資料來源部分重疊，但版面與語意完全不同 ——
+   .cf-* 是「一句話裁決 + 五格小卡」，
+   .cm-* 是「合成圖 + 逐檔四工具診斷 + 三層證據」。
+   共用前綴會讓後續改樣式時誤傷另一頁（本專案已發生過一次）。
+   =================================================== */
+
+.cm-hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  margin-bottom: 14px;
+}
+
+.cm-hero-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cm-hero h1 {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0;
+  color: var(--text);
+}
+
+.cm-hero-meta {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-hero-sub {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.cm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.cm-btn {
+  appearance: none;
+  border: 1px solid var(--brand);
+  background: var(--brand);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-decoration: none;
+  line-height: 1.2;
+}
+
+.cm-btn:hover { filter: brightness(1.06); }
+.cm-btn:active { transform: translateY(1px); }
+
+.cm-btn-ghost {
+  background: var(--surface);
+  color: var(--brand);
+}
+
+/* ---------- 結論先行卡 ---------- */
+
+.cm-summary {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--brand-soft);
+  border: 1px solid #c7d7fe;
+  border-left: 4px solid var(--brand);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.cm-summary-tag {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  color: var(--brand);
+  background: #fff;
+  border: 1px solid #c7d7fe;
+  border-radius: 999px;
+  padding: 3px 9px;
+  margin-top: 1px;
+}
+
+.cm-summary-text {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+/* ---------- 四種狀態分離 ---------- */
+
+.cm-state {
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  border: 1px solid var(--border);
+}
+
+.cm-state b { display: block; margin-bottom: 4px; font-size: 14px; }
+.cm-state p { margin: 0; color: var(--text-2); }
+
+.cm-state-loading {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.cm-state-error {
+  background: var(--up-soft);
+  border-color: #f5c2c2;
+  color: #8a1c1c;
+}
+
+.cm-state-error .cm-btn { margin-top: 10px; }
+
+.cm-state-empty {
+  background: var(--warn-soft);
+  border-color: #f0d9b5;
+  color: #7a4a06;
+}
+
+/* ---------- 圖表卡 ---------- */
+
+.cm-chartcard {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.cm-h2 {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 12px;
+  color: var(--text);
+}
+
+.cm-chart-wrap {
+  position: relative;
+  background: #131722;
+  border-radius: 10px;
+  overflow: hidden;
+  min-height: 120px;
+}
+
+.cm-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cm-chart-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #b2b5be;
+  font-size: 13px;
+  text-align: center;
+  padding: 20px;
+  background: #131722;
+}
+
+.cm-figcap {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+/* ---------- 四張逐檔診斷卡 ---------- */
+
+.cm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 880px) {
+  .cm-grid { grid-template-columns: 1fr; }
+}
+
+.cm-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.cm-card-vix {
+  border-style: dashed;
+  background: var(--surface-2);
+}
+
+.cm-card-off { opacity: .72; }
+
+.cm-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.cm-card-key {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cm-card-ticker {
+  display: block;
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-card-reason {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.cm-badge {
+  flex: none;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-badge i {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: .72;
+}
+
+.cm-badge-up  { background: var(--up-soft); color: var(--up); }
+.cm-badge-mid { background: var(--surface-2); color: var(--text-2); }
+.cm-badge-dn  { background: var(--down-soft); color: var(--down); }
+
+.cm-grade {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  margin-bottom: 8px;
+}
+
+.cm-price {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+.cm-price b {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-price span { font-size: 12px; font-weight: 600; }
+
+.cm-rows { display: grid; gap: 4px; }
+
+.cm-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.cm-row b {
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-row-muted b { color: var(--text-3); }
+
+.cm-note {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-3);
+  background: var(--surface-2);
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin-top: 2px;
+}
+
+/* ---------- 評分四項燈號 ---------- */
+
+.cm-items {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px dashed var(--border);
+  display: grid;
+  gap: 5px;
+}
+
+.cm-items li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+}
+
+.cm-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.cm-items li.is-hit .cm-dot { background: var(--up); }
+.cm-items li.is-miss .cm-dot { background: var(--border-strong); }
+
+.cm-items li.is-hit .cm-item-label { color: var(--text-2); font-weight: 600; }
+.cm-items li.is-miss .cm-item-label { color: var(--text-3); }
+
+.cm-item-label { flex: 1; }
+
+.cm-item-w {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.cm-items li.is-hit .cm-item-w { color: var(--up); }
+
+/* ---------- 三層證據裁決 ---------- */
+
+.cm-verdict {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.cm-verdict-lead {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--text);
+}
+
+.cm-layers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 880px) {
+  .cm-layers { grid-template-columns: 1fr; }
+}
+
+.cm-layercard {
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: var(--surface-2);
+}
+
+.cm-layercard.lv-bull { border-left-color: var(--up); }
+.cm-layercard.lv-bear { border-left-color: var(--down); }
+.cm-layercard.lv-neu  { border-left-color: var(--warn); }
+.cm-layercard.lv-na   { border-left-color: var(--border-strong); }
+
+.cm-layercard-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+
+.cm-layer-idx {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cm-layer-name {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cm-layer-bias {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.lv-bull .cm-layer-bias { color: var(--up); border-color: #f5c2c2; }
+.lv-bear .cm-layer-bias { color: var(--down); border-color: #b7e4cd; }
+.lv-neu  .cm-layer-bias { color: var(--warn); border-color: #f0d9b5; }
+
+.cm-layer-src {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-bottom: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-layer-detail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.cm-layer-weight {
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.cm-priority {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.cm-priority b { color: var(--text); }
+
+/* ---------- 雙軌解讀（指數走勢 × K 線技術） ---------- */
+
+.cm-dual {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.cm-dual-lead {
+  margin: -4px 0 14px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+.cm-dual-list { display: grid; gap: 12px; }
+
+.cm-dualcard {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+}
+
+.cm-dual-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cm-dual-key {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cm-dual-score {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-dual-ag {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+/* 「印證」用品牌藍而非綠：這裡的語意是「兩軌說法一致」，
+   不是「看多」或「看空」。用 --down（綠）會被誤讀成偏空訊號，
+   因為本站在 📈 價格語境下綠＝跌。方向交給兩側的 bias 文字表達。 */
+.ag-confirm  { background: var(--brand-soft); color: var(--brand); }
+.ag-conflict { background: var(--warn-soft); color: var(--warn); }
+.ag-mixed    { background: var(--surface); color: var(--text-3); border: 1px solid var(--border); }
+
+.cm-dual-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 880px) {
+  .cm-dual-cols { grid-template-columns: 1fr; }
+}
+
+.cm-dual-col {
+  background: var(--surface);
+  border-radius: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+}
+
+.cm-dual-colhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+  padding-bottom: 7px;
+  margin-bottom: 7px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.cm-dual-colhead b { font-size: 12px; }
+
+.bias-bull    { color: var(--up); }
+.bias-bear    { color: var(--down); }
+.bias-neutral { color: var(--text-3); }
+
+.cm-dual-col ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 4px;
+}
+
+.cm-dual-col li {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.cm-dual-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 0 6px 6px 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text-2);
+}

@@ -149,6 +149,7 @@ stock-entry-analyzer/
 │   ├── stock-fin.js       # 個股財報卡（個股詳情頁用，見下方「模塊歸屬」）
 │   ├── news-ai.js         # 新聞與 AI 分析卡
 │   ├── rrg-client.js      # 版塊輪動（RRG）
+│   ├── confluence.js      # 跨市場共振頁（四工具圖表 + 10 分制 + 雙軌解讀）
 │   ├── screen.js          # AI 選股
 │   ├── sw.js              # Service Worker（分流快取策略）
 │   ├── manifest.webmanifest
@@ -172,7 +173,26 @@ stock-entry-analyzer/
 | 路由 | 責任 | 說明 |
 |---|---|---|
 | `#/macro` | 宏觀（全市場） | 純宏觀儀表板，不帶股票代碼 |
+| `#/confluence` | 跨市場共振（全市場） | ES / NQ / YM / SOX + VIX 四工具診斷，不帶股票代碼 |
 | `#/detail/:symbol` | 個股 | 技術面分析 + 個股財報卡 + 新聞 AI 分析 |
+
+### 三層證據與雙軌解讀（`#/confluence`）
+
+這一頁刻意不給單一分數就收工，理由是所有單維評分在「情緒先轉、結構沒轉」的盤勢
+下都會誤導。它把證據拆成三層並訂出取捨優先序：
+
+| 層 | 看什麼 | 翻轉速度 | 優先序 |
+|---|---|---|---|
+| 情緒 | VIX 相對 EMA8（退潮＝恐慌消退） | 最快 | 低 |
+| 資金 | 期貨 5 日 / 20 日量比（只有期貨有成交量） | 中 | 中 |
+| 結構 | EMA8>EMA21、站穩 SMA200 | 最慢 | **高** |
+
+衝突時以「**結構 > 資金 > 情緒**」為準。最常見的組合是「情緒偏多、結構偏空」，
+系統會標為 `bear-rally`（空頭反彈）而不是「偏多」——這是本頁存在的核心價值。
+
+另有一組**雙軌解讀**（指數走勢軌 vs K 線技術軌），逐檔標註 `confirm`（印證）、
+`conflict`（衝突）、`mixed`（一軌中性）。衝突才是需要人工判斷的地方，
+因此不把它壓成一句話。
 | `#/macro/:symbol` | （舊網址） | 保留但**自動轉址**到 `#/detail/:symbol`，不讓舊連結失效 |
 
 後端 `GET /api/macro/:symbol` 未變動，回應結構與欄位完全保留。
@@ -802,8 +822,16 @@ curl -X POST http://localhost:5177/api/notify \
 | GET | `/api/screen?…` | AI 選股篩選，回傳符合條件的標的與完整統計 |
 | GET | `/api/screen/meta` | 篩選預設值、可排序欄位、標的池組成 |
 | GET | `/api/picks[?preview=1][?run=1]` | 每日排程候選清單（惰性補跑，詳見下節） |
-| POST | `/api/notify` | 發送 Telegram 通知 |
 | GET | `/api/diag*` | 來源連線診斷（見「來源診斷端點」） |
+| GET | `/api/confluence[?refresh=1]` | 跨市場共振（ES/NQ/YM/SOX + VIX）：四工具診斷、10 分制評分、三層證據裁決、雙軌解讀 |
+| GET | `/api/confluence/chart.png` | 跨市場共振合成圖（五子圖，1600×1180 PNG） |
+| GET | `/api/index-confluence` | 四大股指共振濾網（11 分制，供個股頁大盤燈號使用） |
+| POST | `/api/notify` | 發送 Telegram 通知 |
+
+> **兩個 confluence 端點的差別**：`/api/index-confluence` 回答「這支股票現在能不能進場」，
+> 把大盤當濾網輸出四種裁決（滿分 11，含整數關卡）；`/api/confluence` 回答
+> 「大盤本身長什麼樣」，輸出四工具圖表與逐檔診斷（滿分 10，規格書四項）。
+> 兩者權重不同、服務對象不同，刻意並存而非合併——硬合併會讓其中一邊的評分失真。
 
 已開啟 CORS，方便 Power BI 或外部系統呼叫。
 

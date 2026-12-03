@@ -314,7 +314,7 @@ t('E3 每個導航都接到真實頁面，且不含已搬移的財報', () => {
   const EXPECT = {
     predict: 'viewChart', screen: 'viewScreen', tracker: 'viewTracker',
     macro: 'viewMacro', rrg: 'viewRrg', watch: 'viewWatch',
-    vcp: 'viewVcp',
+    vcp: 'viewVcp', confluence: 'viewConfluence',
   };
   const common = read('public/common.js');
 

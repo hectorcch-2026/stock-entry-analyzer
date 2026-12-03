@@ -55,6 +55,7 @@
       <a href="#/tracker" data-route="tracker" class="nav-item">推介追蹤</a>
       <a href="#/watch" data-route="watch" class="nav-item">觀察清單</a>
       <a href="#/macro" data-route="macro" class="nav-item">宏觀與基本面</a>
+      <a href="#/confluence" data-route="confluence" class="nav-item">跨市場共振</a>
       <a href="#/rrg" data-route="rrg" class="nav-item">版塊輪動</a>
       <a href="#/predict" data-route="detail" class="nav-item nav-detail" hidden>個股詳情</a>
     </nav>
@@ -1833,6 +1834,15 @@
 
   </div><!-- /#viewMacro -->
 
+  <!-- ============ 檢視：跨市場共振（ES / NQ / YM / SOX + VIX） ============
+       內容完全由 public/confluence.js 在進場時注入（骨架 + 資料）。
+       這裡只留一個空容器：五子圖與逐檔診斷的結構高達數百行，
+       寫死在 HTML 裡會讓 index.html 再長 200 行，且無法隨資料缺檔調整。
+       為什麼不用 #viewMacro 的一個分頁：兩者的失敗模式完全不同
+       （宏觀是 FRED/SEC 逾時，這裡是 Yahoo 五檔行情），
+       混在一頁會讓其中一邊的錯誤顯示在另一邊的區塊上。 -->
+  <div id="viewConfluence" hidden></div>
+
   <!-- ============ 檢視四：版塊輪動（RRG） ============ -->
   <div id="viewRrg" hidden>
 
@@ -2166,6 +2176,10 @@
 <script src="/watchlist.js"></script>
 <script src="/macro.js"></script>
 <script src="/macro-charts.js"></script>
+<!-- 跨市場共振頁。與 macro.js 同類：全市場資料、不隨個股變動，
+     因此註冊在 SA.onRoute 的 onConfluence，不接任何 symbol。
+     它只打 /api/confluence，不碰 /api/analyze，與個股頁完全解耦。 -->
+<script src="/confluence.js"></script>
 <script src="/rrg-client.js"></script>
 <script src="/rrg-treemap.js"></script>
 <script src="/news-ai.js"></script>

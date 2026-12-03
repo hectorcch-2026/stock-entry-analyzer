@@ -213,7 +213,21 @@
 //          送到瀏覽器只會得到一個「看似能算、實際打不到資料」的模組，
 //          而使用者會看到五格全部空白且沒有錯誤訊息。
 //          指數共振一律走 /api/index-confluence（伺服器算完再送）。
-const VERSION = 'v1.0.40';
+// v1.0.41：跨市場共振頁（ES / NQ / YM / SOX + VIX，四工具 × 10 分制）
+//          · 新增導航頁「跨市場共振」#/confluence
+//          · 新增 public/confluence.js（全新檔案，SHELL_ASSETS 已收錄）
+//          · 新增 /api/confluence 與 /api/confluence/chart.png 兩端點
+//          · 改 index.html（#viewConfluence 容器 + nav 項 + script）
+//          · 改 common.js（ROUTES / parseHash / showView / handlers）
+//          · 改 styles.css（.cm-* 一整套）
+//          必須升版：舊 shell 供應的 index.html 沒有 #viewConfluence，
+//          也沒有 <script src="/confluence.js"> 與 .cm-* 樣式 ——
+//          使用者點導航會看到完全空白的一頁，而且 console 不會報錯
+//          （confluence.js 的 onConfluence 找不到容器就靜默 return）。
+//          ⚠ lib/cross-market.js **刻意不進 SHELL_ASSETS**：
+//          它 require('./datasource')，那會 fetch 上游行情。
+//          圖與數據一律走 /api/confluence*（伺服器算完再送）。
+const VERSION = 'v1.0.41';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -248,6 +262,10 @@ const SHELL_ASSETS = [
   '/watchlist.js',
   '/macro.js',
   '/macro-charts.js',
+  /* 跨市場共振頁。必須預快取：confluence.js 的 onConfluence 在找不到
+     #viewConfluence 時是靜默 return（不報錯），離線時若這支 JS 取不到，
+     使用者會看到一片空白且 console 乾淨——最難回報的一種故障。 */
+  '/confluence.js',
   '/rrg-client.js',
   '/rrg-treemap.js',
   '/news-ai.js',

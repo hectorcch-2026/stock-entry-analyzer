@@ -98,6 +98,17 @@ const signalBundle = require('./lib/signal-bundle');
 const indexConfluence = require('./lib/index-confluence');
 
 /*
+ * 跨市場共振儀表板（ES / NQ / YM / SOX + VIX，四工具 + 10 分制）。
+ *
+ * 與 lib/index-confluence.js 刻意並存而非合併：
+ *   index-confluence：滿分 11、含整數關卡、服務個股濾網的 applyFilter
+ *   本模組          ：滿分 10、四工具圖表、服務跨市場儀表板
+ * 兩者權重不同，硬合併會讓其中一邊的評分失真。
+ * 同樣不進 SHELL_ASSETS —— 它 require('./datasource') 會打上游行情。
+ */
+const crossMarket = require('./lib/cross-market');
+
+/*
  * 環境溫度計的記憶體快取。
  *
  * 只有一個槽位（不是 Map）：溫度計描述的是「全市場環境」，
@@ -932,6 +943,88 @@ const server = http.createServer(async (req, res) => {
           usingFallback: [],
           summary: '四大股指共振取數失敗，本次無法判定大盤環境',
         });
+      }
+    }
+
+    /*
+     * 跨市場共振：四工具（均線／斐波那契／平行通道／缺口+Inside Bar）+ 10 分制。
+     *
+     * 與 /api/index-confluence 的分工：
+     *   前者回答「個股能不能進場」（濾網、四種裁決）
+     *   這裡回答「大盤環境長什麼樣」（四工具圖表、逐檔診斷）
+     *
+     * 參數 refresh=1 強制繞過 10 分鐘快取（前端「重新整理」按鈕用）。
+     */
+    if (pathname === '/api/confluence' && req.method === 'GET') {
+      try {
+        const snap = await crossMarket.readDashboard({
+          datasource,
+          refresh: q.refresh === '1',
+        });
+        const payload = crossMarket.describe(snap);
+        return sendJSON(res, 200, Object.assign({ ok: snap.ok === true }, payload, {
+          /* 前端要畫「10 分制」的滿分與四項權重，這裡一併給，避免寫死 */
+          weights: { vixCooling: 3, fibZone: 3, aboveSma200: 2, emaBull: 2 },
+          maxScore: 10,
+          thresholds: { scoreStrong: 7, scoreMid: 5 },
+          labels: crossMarket.ORDER.reduce((acc, k) => {
+            acc[k] = {
+              label: crossMarket.ASSETS[k].titleZh,
+              title: crossMarket.ASSETS[k].title,
+              ticker: crossMarket.ASSETS[k].ticker,
+              role: crossMarket.ASSETS[k].role,
+              minGap: crossMarket.ASSETS[k].minGap,
+            };
+            return acc;
+          }, {}),
+          guide: {
+            tools: [
+              { n: 'MA', desc: 'EMA8 / EMA21 / SMA50 / SMA100 / SMA200 五線多空排列' },
+              { n: 'Fib', desc: '0 / .236 / .382 / .5 / .618 / .786 / .886 / 1 八階，.5 與 .618 提亮' },
+              { n: 'Channel', desc: '最近兩個峰的平行通道；不貼合現價時退回近 20 根水平帶' },
+              { n: 'Gap/IB', desc: '未回補缺口白框 + Inside Bar 青色倒三角' },
+            ],
+          },
+        }));
+      } catch (e) {
+        return sendJSON(res, 200, {
+          ok: false,
+          error: e.message,
+          vixCooling: null,
+          assets: {},
+          missing: crossMarket.ORDER.slice(),
+          summary: '跨市場共振取數失敗，本次無法判定大盤環境',
+        });
+      }
+    }
+
+    /*
+     * 跨市場共振圖（五子圖 PNG）。
+     * 交付整張圖而不是五張：使用者要的是「一眼看出誰同步、誰脫隊」，
+     * 拆成五張就得來回捲動比對，正好毀掉共振的意義。
+     */
+    if (pathname === '/api/confluence/chart.png' && req.method === 'GET') {
+      try {
+        const snap = await crossMarket.readDashboard({
+          datasource,
+          refresh: q.refresh === '1',
+        });
+        if (!snap.ok) {
+          return sendError(res, 502, 'CHART_UNAVAILABLE',
+            '跨市場共振圖暫時無法產生',
+            '上游行情取得失敗，五檔中可用者不足兩檔。請稍後重試。');
+        }
+        const png = crossMarket.renderDashboard(snap);
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          /* 資料本身有 10 分鐘快取，圖跟著同樣節奏即可 */
+          'Cache-Control': 'public, max-age=120',
+          'Content-Length': png.length,
+        });
+        return res.end(png);
+      } catch (e) {
+        return sendError(res, 500, 'RENDER_FAILED',
+          '跨市場共振圖繪製失敗', e.message);
       }
     }
 

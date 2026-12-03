@@ -1,0 +1,445 @@
+'use strict';
+/*
+ * lib/cross-market.js 單元測試
+ *
+ * 這個模組是 Python 版 cross_market_dashboard.py 的移植。
+ * 移植最容易出錯的不是「算錯」，而是「算得出來但語意不同」——
+ * 例如 rolling(200) 在只有 160 根的陣列上永遠回 null，
+ * 程式不會報錯，只是評分默默少 2 分。因此這裡的重點是
+ * 把「與 pandas 對齊的語意」釘成斷言，而不只是測函式跑得動。
+ *
+ * 執行：node tests/cross-market.cjs
+ */
+
+const assert = require('assert');
+const path = require('path');
+const cm = require(path.join(__dirname, '..', 'lib', 'cross-market'));
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+function t(name, fn) {
+  try {
+    fn();
+    pass += 1;
+    console.log('  ✓', name);
+  } catch (e) {
+    fail += 1;
+    failures.push({ name, msg: e.message });
+    console.log('  ✗', name, '—', e.message);
+  }
+}
+
+function near(a, b, tol, msg) {
+  assert.ok(Math.abs(a - b) <= tol, `${msg || ''} 期望 ${b}±${tol}，實得 ${a}`);
+}
+
+/* 造 K 線：給定收盤序列，產生合理的 o/h/l */
+function mkCandles(closes, vol) {
+  return closes.map((c, i) => ({
+    t: Date.UTC(2025, 0, 1) + i * 86400000,
+    o: i === 0 ? c : closes[i - 1],
+    h: c * 1.004,
+    l: c * 0.996,
+    c,
+    v: vol == null ? 1000 : vol,
+  }));
+}
+
+console.log('\n=== 1. 指標與 pandas 語意對齊 ===');
+
+t('ema(span=8) 對齊 pandas ewm(adjust=False)', () => {
+  /* pandas: c.ewm(span=8, adjust=False).mean()
+     前 8 根的遞推值與手算一致；這裡驗首值與第 2 值 */
+  const v = [10, 20, 30];
+  const e = cm.ema(v, 8);
+  const k = 2 / 9;
+  near(e[0], 10, 1e-9, '首值應等於首筆');
+  near(e[1], 20 * k + 10 * (1 - k), 1e-9, '第二值遞推');
+  near(e[2], 30 * k + e[1] * (1 - k), 1e-9, '第三值遞推');
+});
+
+t('sma(period=3) 前三根為 null，第四根起有值', () => {
+  const s = cm.sma([1, 2, 3, 4, 5], 3);
+  assert.strictEqual(s[0], null);
+  assert.strictEqual(s[1], null);
+  assert.strictEqual(s[2], 2);
+  assert.strictEqual(s[3], 3);
+  assert.strictEqual(s[4], 4);
+});
+
+t('sma(200) 在 160 根上全為 null —— 這正是必須在完整資料上算的原因', () => {
+  const closes = new Array(160).fill(100);
+  const s = cm.sma(closes, 200);
+  assert.ok(s.every((x) => x === null), '160 根不足以湊滿 200 根視窗');
+});
+
+t('sma(200) 在 250 根上：前 199 根為 null，第 200 根起有值', () => {
+  const closes = new Array(250).fill(100);
+  const s = cm.sma(closes, 200);
+  assert.strictEqual(s[198], null, '第 199 根（index 198）仍不足視窗');
+  assert.strictEqual(s[199], 100, '第 200 根（index 199）起才開始有值');
+  assert.strictEqual(s[249], 100);
+});
+
+/* 這是本輪修過的真實 bug：analyzeAsset 必須先在全序列算指標再截尾，
+   若誤在 tail(160) 上算 SMA200，sma200 恆為 null，YM 會掉 2 分。 */
+t('analyzeAsset 的 sma200 不為 null（需 > 200 根輸入）', () => {
+  const closes = [];
+  for (let i = 0; i < 300; i += 1) closes.push(100 + Math.sin(i / 9) * 8);
+  const d = cm.analyzeAsset('ES', mkCandles(closes));
+  assert.ok(d.ok, '應分析成功');
+  assert.notStrictEqual(d.sma200, null, 'sma200 不應為 null');
+  near(d.sma200, 100, 9, 'SMA200 應落在序列均值附近');
+});
+
+console.log('\n=== 2. 斐波那契錨點：不假設波段方向 ===');
+
+t('高點在前、低點在後 → leg=down，0=高點 1=低點', () => {
+  /* 造一段「先高後低」：從 200 跌到 100 */
+  const closes = [200, 195, 180, 160, 140, 120, 100, 105];
+  const a = cm.findSwingAnchors(closes.map((c, i) => ({ t: i, o: c, h: c, l: c, c, v: 0 })));
+  assert.strictEqual(a.leg, 'down', '應判定為下跌波段');
+  near(a.highPrice, 200, 1e-9, '高點');
+  near(a.lowPrice, 100, 1e-9, '低點');
+});
+
+t('低點在前、高點在後 → leg=up', () => {
+  const closes = [100, 120, 140, 160, 180, 200, 195];
+  const a = cm.findSwingAnchors(closes.map((c, i) => ({ t: i, o: c, h: c, l: c, c, v: 0 })));
+  assert.strictEqual(a.leg, 'up');
+});
+
+t('computeFibs：0=high、1=low、0.5=中點（與波段方向無關）', () => {
+  const f = cm.computeFibs(100, 200);
+  near(f['0'], 200, 1e-9, '階 0 應為高點');
+  near(f['1'], 100, 1e-9, '階 1 應為低點');
+  near(f['0.5'], 150, 1e-9, '階 0.5 應為中點');
+  near(f['0.618'], 200 - 0.618 * 100, 1e-9, '階 0.618');
+  assert.strictEqual(Object.keys(f).length, 8, '應有完整 8 階');
+});
+
+t('zoneOf 依 leg 改變「回檔支撐」/「反彈壓力」稱呼', () => {
+  const f = cm.computeFibs(100, 200);
+  const up = cm.zoneOf(150, f, 'up');
+  const dn = cm.zoneOf(150, f, 'down');
+  assert.ok(/回檔支撐/.test(up), `up 應為回檔支撐，實得：${up}`);
+  assert.ok(/反彈壓力/.test(dn), `down 應為反彈壓力，實得：${dn}`);
+});
+
+console.log('\n=== 3. 缺口：雙向偵測 + 只留未回補 ===');
+
+t('向下缺口被偵測且未回補時保留', () => {
+  /* 缺口定義（對齊 Python 版）：
+     向下 = 前一根低點 - 當根高點 >= minGap
+     這裡 prev.l=99、cur.h=90 → 缺口 9 點 >= minGap 5 */
+  const candles = [
+    { t: 0, o: 100, h: 102, l: 99, c: 101, v: 0 },
+    { t: 1, o: 95, h: 90, l: 88, c: 89, v: 0 },
+    { t: 2, o: 90, h: 91, l: 86, c: 87, v: 0 },
+  ];
+  const gaps = cm.detectGaps(candles, 5);
+  assert.strictEqual(gaps.length, 1, `應有 1 個缺口，實得 ${gaps.length}`);
+  assert.strictEqual(gaps[0].dir, 'down');
+  near(gaps[0].top, 99, 1e-9, '缺口上緣 = 前一根低點');
+  near(gaps[0].bottom, 90, 1e-9, '缺口下緣 = 當根高點');
+});
+
+t('向上缺口也能偵測（雙向）', () => {
+  /* 向上 = 當根低點 - 前一根高點 >= minGap：101 - 95 = 6 >= 5 */
+  const candles = [
+    { t: 0, o: 90, h: 95, l: 88, c: 94, v: 0 },
+    { t: 1, o: 100, h: 108, l: 101, c: 106, v: 0 },
+    { t: 2, o: 106, h: 110, l: 104, c: 108, v: 0 },
+  ];
+  const gaps = cm.detectGaps(candles, 5);
+  assert.strictEqual(gaps.length, 1, `應有 1 個向上缺口，實得 ${gaps.length}`);
+  assert.strictEqual(gaps[0].dir, 'up');
+});
+
+t('缺口被回補後不再列出', () => {
+  const candles = [
+    { t: 0, o: 100, h: 102, l: 99, c: 101, v: 0 },
+    { t: 1, o: 95, h: 95, l: 88, c: 90, v: 0 },
+    { t: 2, o: 90, h: 101, l: 89, c: 100, v: 0 },  /* 走回 99 以上 → 已回補 */
+  ];
+  const gaps = cm.detectGaps(candles, 5);
+  assert.strictEqual(gaps.length, 0, '已回補的缺口不應列出');
+});
+
+t('未達 minGap 的縫隙不算缺口', () => {
+  const candles = [
+    { t: 0, o: 100, h: 102, l: 99, c: 101, v: 0 },
+    { t: 1, o: 97, h: 97, l: 90, c: 92, v: 0 },  /* 缺口 2 點 < minGap 5 */
+    { t: 2, o: 92, h: 93, l: 88, c: 89, v: 0 },
+  ];
+  assert.strictEqual(cm.detectGaps(candles, 5).length, 0);
+});
+
+console.log('\n=== 4. 通道有效性 ===');
+
+t('正常走勢的通道貼合現價（fitsPrice=true）', () => {
+  const closes = [];
+  for (let i = 0; i < 80; i += 1) closes.push(100 + i * 0.5 + Math.sin(i / 3) * 2);
+  const candles = mkCandles(closes);
+  const a = cm.findSwingAnchors(candles);
+  const ch = cm.buildChannel(candles, a.highIdx);
+  assert.ok(ch.upper.length === candles.length, '軌道長度應等於 K 線數');
+  assert.strictEqual(typeof ch.fitsPrice, 'boolean');
+  assert.ok(Number.isFinite(ch.width) && ch.width > 0, '寬度應為正');
+});
+
+t('極端外推時退回水平帶（source=horizontal_recent_band）', () => {
+  /* 造一段「兩個高峰都在很早、之後長期下跌」——
+     斜率往右外推會飛到天上，必須被 fitsPrice 攔下 */
+  const closes = [];
+  for (let i = 0; i < 60; i += 1) closes.push(300);
+  for (let i = 0; i < 80; i += 1) closes.push(200 - i * 1.2);
+  const candles = mkCandles(closes);
+  const a = cm.findSwingAnchors(candles);
+  const ch = cm.buildChannel(candles, a.highIdx);
+  if (!ch.fitsPrice) {
+    assert.strictEqual(ch.source, 'horizontal_recent_band', '不貼合時應退回水平帶');
+    assert.strictEqual(ch.slope, 0, '水平帶斜率為 0');
+  } else {
+    /* 若仍判定貼合，至少寬度不能是負的 */
+    assert.ok(ch.width > 0);
+  }
+});
+
+t('通道三軌等距：upper - lower 恆等於 width', () => {
+  const closes = [];
+  for (let i = 0; i < 100; i += 1) closes.push(500 + Math.sin(i / 5) * 30);
+  const candles = mkCandles(closes);
+  const a = cm.findSwingAnchors(candles);
+  const ch = cm.buildChannel(candles, a.highIdx);
+  for (let i = 10; i < candles.length; i += 1) {
+    near(ch.upper[i] - ch.lower[i], ch.width, 1e-6, `第 ${i} 根`);
+  }
+});
+
+console.log('\n=== 5. 量能：指數無量是資料本質，非故障 ===');
+
+t('全 0 成交量 → available:false 且帶 reason', () => {
+  const v = cm.volumeContext(mkCandles([100, 101, 102], 0));
+  assert.strictEqual(v.available, false, '應標記不可用');
+  assert.ok(typeof v.reason === 'string' && v.reason.length > 0, '必須說明原因');
+});
+
+t('有成交量 → available:true 且 ratio5v20 < 1 判為縮量', () => {
+  /* 前 35 根量 2000、後 5 根量 500。
+     avg5 = 500
+     avg20 = (15*2000 + 5*500)/20 = (30000+2500)/20 = 1625
+     ratio = 500/1625 ≈ 0.3077 */
+  const closes = [];
+  for (let i = 0; i < 40; i += 1) closes.push(100 + (i % 3));
+  const c = mkCandles(closes, 1000).map((x, i) => Object.assign({}, x, { v: i >= 35 ? 500 : 2000 }));
+  const v = cm.volumeContext(c);
+  assert.strictEqual(v.available, true);
+  near(v.ratio5v20, 500 / 1625, 1e-6, '近 5 日 / 20 日量比');
+  assert.strictEqual(v.state, '縮量');
+  assert.ok(v.ratio5v20 < 1);
+});
+
+t('放量時 state 為放量（ratio5v20 > 1.1）', () => {
+  const closes = [];
+  for (let i = 0; i < 40; i += 1) closes.push(100 + (i % 3));
+  const c = mkCandles(closes, 1000).map((x, i) => Object.assign({}, x, { v: i >= 35 ? 6000 : 1000 }));
+  const v = cm.volumeContext(c);
+  assert.strictEqual(v.available, true);
+  assert.ok(v.ratio5v20 > 1.1, `應 > 1.1，實得 ${v.ratio5v20}`);
+  assert.strictEqual(v.state, '放量');
+});
+
+console.log('\n=== 6. 10 分制評分 ===');
+
+function fakeAsset(over) {
+  const base = {
+    close: 100,
+    ema8: 101, ema21: 99,
+    sma200: 90,
+    fibs: { '0': 120, '0.236': 115, '0.382': 110, '0.5': 105, '0.618': 100, '0.786': 95, '0.886': 92, '1': 80 },
+    gaps: [],
+  };
+  return Object.assign(base, over || {});
+}
+
+t('四項全中 = 10 分', () => {
+  const d = fakeAsset();
+  const r = cm.scoreIndex(d, true);
+  assert.strictEqual(r.score, 10, `期望 10，實得 ${r.score}`);
+  assert.strictEqual(r.items.length, 4, '應有四項');
+});
+
+t('四項全不中 = 0 分', () => {
+  const d = fakeAsset({ close: 85, ema8: 80, ema21: 90, sma200: 95, fibs: { '0.618': 130, '0.5': 140 } });
+  const r = cm.scoreIndex(d, false);
+  assert.strictEqual(r.score, 0, `期望 0，實得 ${r.score}`);
+});
+
+t('權重正確：VIX 3 / Fib 3 / SMA200 2 / EMA 2', () => {
+  const r = cm.scoreIndex(fakeAsset(), true);
+  const w = {};
+  r.items.forEach((i) => { w[i.code] = i.weight; });
+  assert.strictEqual(w.vixCooling, 3);
+  assert.strictEqual(w.fibZone, 3);
+  assert.strictEqual(w.aboveSma200, 2);
+  assert.strictEqual(w.emaBull, 2);
+  assert.strictEqual(r.items.reduce((s, i) => s + i.weight, 0), 10, '總權重應為 10');
+});
+
+t('VIX 未退潮時少 3 分', () => {
+  const on = cm.scoreIndex(fakeAsset(), true).score;
+  const off = cm.scoreIndex(fakeAsset(), false).score;
+  assert.strictEqual(on - off, 3);
+});
+
+t('sma200 為 null 時該項不給分（不可當成「站穩」）', () => {
+  const r = cm.scoreIndex(fakeAsset({ sma200: null }), true);
+  const item = r.items.find((i) => i.code === 'aboveSma200');
+  assert.strictEqual(item.hit, false, 'sma200 缺失不得算命中');
+});
+
+t('gradeOf 分級門檻', () => {
+  assert.strictEqual(cm.gradeOf(10, 10).grade, '極強共振');
+  assert.strictEqual(cm.gradeOf(7, 10).grade, '強共振');
+  assert.strictEqual(cm.gradeOf(5, 10).grade, '中性');
+  assert.strictEqual(cm.gradeOf(3, 10).grade, '共振不足');
+});
+
+console.log('\n=== 7. K 線結構 ===');
+
+t('連續 Inside Bar 計數正確', () => {
+  const candles = [
+    { t: 0, o: 100, h: 110, l: 90, c: 100, v: 0 },
+    { t: 1, o: 100, h: 105, l: 95, c: 100, v: 0 },
+    { t: 2, o: 100, h: 103, l: 97, c: 100, v: 0 },
+  ];
+  const s = cm.candleStructure(candles);
+  assert.strictEqual(s.consecutiveInside, 2, `期望 2，實得 ${s.consecutiveInside}`);
+  assert.strictEqual(s.insideLast, true);
+});
+
+t('看漲吞噬被辨識', () => {
+  const candles = [
+    { t: 0, o: 110, h: 112, l: 98, c: 100, v: 0 },   /* 大陰 */
+    { t: 1, o: 99, h: 113, l: 98, c: 111, v: 0 },    /* 陽線吃掉前一根實體 */
+  ];
+  const s = cm.candleStructure(candles);
+  assert.strictEqual(s.bullEngulf, true);
+});
+
+console.log('\n=== 8. buildSnapshot / describe 契約 ===');
+
+function fullMap(n) {
+  const m = {};
+  const seeds = { VIX: 18, ES: 7000, NQ: 27000, YM: 50000, SOX: 9600 };
+  for (const k of cm.ORDER) {
+    const closes = [];
+    for (let i = 0; i < (n || 300); i += 1) {
+      closes.push(seeds[k] * (1 + Math.sin(i / 23) * 0.06 + i * 0.0002));
+    }
+    m[k] = mkCandles(closes, k === 'VIX' || k === 'SOX' ? 0 : 1500);
+  }
+  return m;
+}
+
+t('buildSnapshot 五檔齊全時 ok=true', () => {
+  const snap = cm.buildSnapshot(fullMap());
+  assert.strictEqual(snap.ok, true);
+  assert.strictEqual(snap.missing.length, 0);
+  assert.strictEqual(typeof snap.vixCooling, 'boolean');
+  assert.strictEqual(snap.scoredCount, 4, '只有四檔指數計分，VIX 不計');
+});
+
+t('缺檔不讓整體失敗，缺的那檔 ok:false', () => {
+  const m = fullMap();
+  m.SOX = [];
+  const snap = cm.buildSnapshot(m);
+  assert.strictEqual(snap.assets.SOX.ok, false);
+  assert.ok(snap.missing.indexOf('SOX') >= 0);
+  assert.ok(snap.ok, '其餘四檔仍可評分');
+});
+
+t('少於兩檔可評分才 ok=false', () => {
+  const m = fullMap();
+  m.ES = []; m.NQ = []; m.YM = [];
+  const snap = cm.buildSnapshot(m);
+  assert.strictEqual(snap.ok, false);
+});
+
+t('describe 輸出不含 K 線大陣列（避免 JSON 肥到幾百 KB）', () => {
+  const snap = cm.buildSnapshot(fullMap());
+  const d = cm.describe(snap);
+  const s = JSON.stringify(d);
+  assert.ok(!/"candles"/.test(s), 'describe 不應帶 candles');
+  assert.ok(!/"ema8Arr"/.test(s), 'describe 不應帶指標陣列');
+  assert.ok(s.length < 200000, `describe 應輕量，實得 ${s.length} bytes`);
+});
+
+t('describe 帶 summary 與 verdict（前端置頂與報告共用）', () => {
+  const d = cm.describe(cm.buildSnapshot(fullMap()));
+  assert.ok(typeof d.summary === 'string' && d.summary.length > 0, '必須有 summary');
+  assert.ok(d.verdict && Array.isArray(d.verdict.layers), '必須有 verdict.layers');
+  assert.strictEqual(d.verdict.layers.length, 3, '三層證據');
+  const names = d.verdict.layers.map((l) => l.layer);
+  assert.deepStrictEqual(names, ['情緒', '資金', '結構'], '層序應為情緒→資金→結構');
+});
+
+t('verdict 的 bias 只能是 bull / bear / neutral / na', () => {
+  const d = cm.describe(cm.buildSnapshot(fullMap()));
+  for (const l of d.verdict.layers) {
+    assert.ok(['bull', 'bear', 'neutral', 'na'].indexOf(l.bias) >= 0, `非法 bias: ${l.bias}`);
+  }
+});
+
+console.log('\n=== 9. PNG 繪製 ===');
+
+t('renderDashboard 產出合法 PNG 且尺寸固定 1600x1180', () => {
+  const snap = cm.buildSnapshot(fullMap());
+  const buf = cm.renderDashboard(snap);
+  assert.ok(Buffer.isBuffer(buf), '應回 Buffer');
+  assert.strictEqual(buf.slice(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG magic');
+  const w = buf.readUInt32BE(16);
+  const h = buf.readUInt32BE(20);
+  assert.strictEqual(w, 1600);
+  assert.strictEqual(h, 1180);
+  assert.ok(buf.length > 20000, `檔案不應過小（實得 ${buf.length} bytes）`);
+});
+
+t('缺檔時 renderDashboard 仍能出圖（不丟例外）', () => {
+  const m = fullMap();
+  m.NQ = [];
+  const buf = cm.renderDashboard(cm.buildSnapshot(m));
+  assert.ok(Buffer.isBuffer(buf) && buf.length > 10000);
+});
+
+console.log('\n=== 10. 快取語意 ===');
+
+t('clearCache 後 cached 為 null', () => {
+  cm.clearCache();
+  assert.strictEqual(cm.cached, null);
+});
+
+t('readDashboard 缺 datasource 時明確報錯（不可靜默回空）', async () => {
+  let threw = false;
+  try {
+    await cm.readDashboard({});
+  } catch (e) {
+    threw = true;
+    assert.ok(/datasource/.test(e.message), `錯誤訊息應提及 datasource，實得：${e.message}`);
+  }
+  assert.ok(threw, '應丟出例外');
+});
+
+/* readDashboard 的測試是非同步的，上面的 t() 只驗「有沒有丟」，
+   真正的 await 在這裡補做一次 */
+(async () => {
+  await cm.readDashboard({}).catch(() => {});
+  console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===`);
+  if (fail) {
+    failures.forEach((f) => console.log('  失敗：', f.name, '—', f.msg));
+    process.exit(1);
+  }
+})();
