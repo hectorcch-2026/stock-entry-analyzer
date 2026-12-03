@@ -65,6 +65,15 @@ try {
 
   const techTab = await page.$('#tab-tech');
   if (techTab) { await page.click('#tab-tech'); await page.waitForTimeout(300); }
+  /* 展開「顯示圖層」：13 顆圖層按鈕收在 <details id="chartLayers"> 內，
+     收起時 display:none，Playwright 的 click 會等到超時。
+     這是真實使用者的必經操作（要開圖層就得先點開），不是測試技巧。 */
+  await page.evaluate(() => {
+    const d = document.getElementById('chartLayers');
+    if (d && !d.open) d.open = true;
+  });
+  await page.waitForTimeout(200);
+
   await page.waitForTimeout(1000);
 
   /* ---- 1. 圖層按鈕 ---- */

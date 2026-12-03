@@ -537,6 +537,17 @@ const LIB_STATIC_ALLOW = new Set([
    * 只有純幾何計算，所以可以公開。
    */
   '/lib/cm-tools.js',
+  /*
+   * 框選分析的計量參數（雙棲模組）。
+   *
+   * 與 trend-core / peak-core 同級：前端要在框選放開的瞬間算出
+   * 數字（不等網路），伺服器用同一份算給 AI 引用。
+   * 兩邊各寫一份的話，「面板顯示 9.77%、AI 說 9.8%」遲早發生，
+   * 而那種矛盾沒有任何機制會發現。
+   *
+   * 純算術，不含密鑰也不含評分權重，公開沒有風險。
+   */
+  '/lib/range-metrics.js',
 ]);
 const LIB_DIR = path.join(__dirname, 'lib');
 
@@ -1627,6 +1638,45 @@ const server = http.createServer(async (req, res) => {
         return sendError(res, 400, 'BAD_RANGE', '起始日期晚於結束日期', '請確認先後順序');
       }
 
+      /* 框選路徑的兩個索引（可見區間的 0-based，含頭含尾）。
+       *
+       * 為什麼用索引而不是日期：框選發生在「可見的那 120 根」上，
+       * 前端只知道它框了第 37 到第 82 根。若硬要換成日期再傳，
+       * 得先假設時區與交易日曆，反而多一層可能出錯的換算。
+       * 索引是畫面與資料之間唯一不會有歧義的座標。
+       *
+       * 兩個都給才算框選；只給一個視為參數錯誤，不猜。 */
+      const hasIdx = q.i0 != null || q.i1 != null;
+      let idx0 = null;
+      let idx1 = null;
+      if (hasIdx) {
+        /* 只給一個就是參數錯，不能靜默退回日期路徑。
+         * 退回的話使用者會拿到「整份 2 年資料」的分析結果，
+         * 而他以為自己框了 40 根——數字看起來合理，範圍完全錯。 */
+        if (q.i0 == null || q.i1 == null) {
+          return sendError(res, 400, 'BAD_INDEX', '框選必須同時提供 i0 與 i1',
+            '只給一個索引無法確定範圍；若要按日期分析請改用 from / to');
+        }
+        const a = Number(q.i0);
+        const b = Number(q.i1);
+        if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) {
+          return sendError(res, 400, 'BAD_INDEX', '框選索引必須是兩個非負整數',
+            '請提供 i0 與 i1（可見區間內的 0-based 索引，含頭含尾）');
+        }
+        if (a > b) {
+          return sendError(res, 400, 'BAD_INDEX', '框選起點晚於終點', 'i0 必須小於或等於 i1');
+        }
+        /* 上限保護：一次框一萬根沒有意義，而且會讓後續計算變慢。
+         * 800 根已涵蓋 3 年的日線，足夠任何合理分析。 */
+        if (b - a + 1 > 800) {
+          return sendError(res, 400, 'RANGE_TOO_LARGE',
+            `一次最多框選 800 根 K 線，目前選了 ${b - a + 1} 根`,
+            '請縮小選取範圍');
+        }
+        idx0 = a;
+        idx1 = b;
+      }
+
       const norm = kline.normalizeRange(q.range || '2y');
       if (!norm.ok) return sendError(res, 400, norm.code, norm.message, norm.hint);
 
@@ -1641,11 +1691,48 @@ const server = http.createServer(async (req, res) => {
             series.hint || null);
         }
 
-        const result = rangeAnalysis.analyzeRange(series.candles, {
+        /* 框選索引的基準是「前端拿到的完整序列」。
+         *
+         * 前端呼叫 /api/kline 取的是同一份 series.candles（同 range、
+         * 同 symbol、同快取），所以索引可以直接對應。但為了不讓
+         * 越界索引變成靜默錯誤（切片成空陣列 → 「沒有資料」），
+         * 這裡明確擋下並回報實際長度。
+         *
+         * 用 `vs`（可視起點）而不是直接 slice：框選的是完整序列的
+         * 子區間，不是「可見視窗的子區間」。前端負責把 viewStart
+         * 加進去，伺服器只認完整序列座標。 */
+        if (hasIdx) {
+          const total = series.candles.length;
+          if (idx1 >= total) {
+            return sendError(res, 400, 'INDEX_OUT_OF_RANGE',
+              `框選範圍超出資料長度（選到第 ${idx1 + 1} 根，實際只有 ${total} 根）`,
+              '請縮小選取範圍或改用較長的 range');
+          }
+        }
+
+        const sliced = hasIdx
+          ? series.candles.slice(idx0, idx1 + 1)
+          : series.candles;
+
+        const result = rangeAnalysis.analyzeRange(sliced, {
           symbol: resolved.symbol,
-          from: q.from || null,
-          to: q.to || null,
+          /* 框選時不再按日期二次篩選：切片已經就是使用者選的那段。
+           * 若同時給日期，會出現「框了 40 根但日期只涵蓋 12 根」
+           * 的矛盾，那種結果比不給更難解釋。 */
+          from: hasIdx ? null : (q.from || null),
+          to: hasIdx ? null : (q.to || null),
         });
+
+        /* 框選時把「使用者實際選了哪幾根」記進結果，
+           面板才能顯示「第 38–83 根」而不必前端自己算。 */
+        if (hasIdx) {
+          result.selection = {
+            i0: idx0,
+            i1: idx1,
+            count: idx1 - idx0 + 1,
+            totalAvailable: series.candles.length,
+          };
+        }
 
         /* 復權狀態要外露：未復權的價格在除息日前偏高，
            使用者拿它跟現價比會覺得「怎麼對不上」。 */

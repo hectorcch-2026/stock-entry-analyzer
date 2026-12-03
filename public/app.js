@@ -5329,6 +5329,25 @@
    * 自己的選擇。這不是漏寫，是設計。
    */
 
+  /**
+   * 更新 <details> 摺疊標題上的「N 項開啟」。
+   *
+   * 為什麼需要：13 顆圖層移進 <details> 之後，展開前看不到任何一顆
+   * 的狀態。若標題寫死「4 項開啟」，使用者切到四工具模式（實際 7 顆開）
+   * 或全關（0 顆開）時標題仍是 4，那個數字就成了錯的資訊——
+   * 比不寫更糟，因為它看起來像量測結果。
+   *
+   * 分母刻意不放：13 顆的分母對「現在開幾顆」這個問題沒有幫助，
+   * 反而讓標題變長。0 顆時改寫「全關」，避免出現「0 項開啟」這種
+   * 兩個否定疊在一起的句子。
+   */
+  function updateLayersCount() {
+    var el = $('chartLayersCount');
+    if (!el) return;
+    var on = Object.keys(state.overlays).filter(function (k) { return !!state.overlays[k]; }).length;
+    el.textContent = on ? on + ' 項開啟' : '全關';
+  }
+
   function applyMode(name) {
     var preset = MODES[name];
     if (!preset) return;
@@ -5340,6 +5359,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('.mode-btn'), function (b) {
       b.classList.toggle('active', b.dataset.mode === name);
     });
+    updateLayersCount();
     drawChart();
   }
 
@@ -5788,6 +5808,21 @@
 
     cv.addEventListener('mousedown', function (e) {
       if (e.button !== 0) return;
+      /*
+       * 主要手勢讓給「區域選取」。
+       *
+       * 舊版：左鍵拖曳 = 平移。
+       * 新版：左鍵拖曳 = 在圖上框選一段（range-analysis.js 處理），
+       *       只有按住 Alt 時才是平移。
+       *
+       * 為什麼是 Alt 而不是 Shift：Alt+拖曳在 GIS 與設計工具裡
+       * 是「平移」的通用習慣，Shift 則多半是「加選」。而且
+       * 「想框一段」的頻率遠高於「想平移」，讓框選拿走主手勢合理。
+       *
+       * 這裡不呼叫 onDragStart 就代表完全不介入，事件會照常
+       * 流向 range-analysis 的 pointerdown 處理器。
+       */
+      if (!e.altKey) return;
       if (onDragStart(e.clientX)) e.preventDefault();
     });
     window.addEventListener('mouseup', onDragEnd);
@@ -5841,27 +5876,22 @@
         e.preventDefault();
         return;
       }
-      if (e.touches.length === 1 && state.view.count != null) {
-        // 已放大時，單指左右滑動 = 平移（未放大時保留原本的 hover 行為）
-        if (!touchState.panning) {
-          touchState.panning = true;
-          touchState.x0 = e.touches[0].clientX;
-          touchState.startBars = state.view.start || 0;
-        }
-        var dx = e.touches[0].clientX - touchState.x0;
-        if (Math.abs(dx) > 6) {
-          var g = state.chartGeom;
-          if (g) {
-            state.view.start = touchState.startBars - Math.round(dx / g.slot);
-            clampView();
-            drawChart();
-            updateZoomUi();
-          }
-          e.preventDefault();
-          return;
-        }
+      /*
+       * 單指：不再是平移，改由 range-analysis 的 pointer 事件做框選。
+       *
+       * 舊版在「已放大」時單指左右滑 = 平移。現在那個手勢要讓給框選，
+       * 否則手機使用者永遠框不到——而手機才是「看圖找一段」最常見的場景。
+       *
+       * 平移的需求由兩件事滿足：
+       *   1. 雙指同時移動（下方 pinching 分支，縮放時可平移）
+       *   2. 面板上的「重選」與縮放按鈕（#zoomBar）仍可用
+       *
+       * 因此這裡只保留 hover 追蹤，不攔截手勢，也不 preventDefault
+       * （攔了就收不到 pointermove，框選會失效）。
+       */
+      if (e.touches.length === 1) {
+        if (e.touches[0]) { onMove(e.touches[0].clientX, e.touches[0].clientY); }
       }
-      if (e.touches[0]) { onMove(e.touches[0].clientX, e.touches[0].clientY); }
     }, { passive: false });
 
     cv.addEventListener('touchend', function () {
@@ -6216,6 +6246,7 @@
         b.classList.toggle('active', state.overlays[key]);
         // 手動調整圖層後即離開模式預設（模式按鈕不再高亮）
         clearModeActive();
+        updateLayersCount();
         drawChart();
       });
     });
@@ -6399,6 +6430,11 @@
     bindNotify();
     bindConnectionState();
     setStatus('就緒');
+    /* 圖層計數要在第一幀就正確。
+       靜態 HTML 寫的是「4 項開啟」，但 state.overlays 實際有 5 顆
+       （ma/levels/vp/fvg/trend = true）。兩者一旦不同，摺疊標題
+       就在說謊——而它是使用者在展開前唯一的資訊來源。 */
+    updateLayersCount();
 
     registerServiceWorker();
     maybeShowIOSTip();

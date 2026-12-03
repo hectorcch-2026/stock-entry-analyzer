@@ -561,30 +561,57 @@
         </div>
         <p class="range-status" id="rangeStatus" hidden></p>
 
-        <div class="tab-group" role="group" aria-label="顯示層切換">
-          <button class="tab active" data-overlay="ma">均線</button>
-          <button class="tab active" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
-          <button class="tab" data-overlay="peak" title="階段性高點（四種型態：過熱噴出／失敗突破／結構破壞／趨勢破線）">見頂</button>
-          <button class="tab" data-overlay="trough" title="階段性低點（四種型態：超賣恐慌／失敗破底／趨勢收復／結構修復）">見底</button>
-          <button class="tab active" data-overlay="levels">支撐壓力</button>
-          <button class="tab active" data-overlay="vp">籌碼分佈</button>
-          <button class="tab active" data-overlay="fvg">FVG 缺口</button>
-          <button class="tab" data-overlay="boll">布林</button>
-          <button class="tab" data-overlay="vol">量能</button>
-          <!-- 四工具：與「跨市場共振」頁同一套判讀法，計算走 /lib/cm-tools.js。
-               預設全部關閉 —— 見 app.js 的 overlays 說明（八階 Fib 是 8 條線，
-               全開會把 K 線淹掉）。想一次看齊用上方「四工具」模式按鈕。 -->
-          <button class="tab tab-cm" data-overlay="cmma" title="EMA8／EMA21／SMA50／SMA100／SMA200 五均線（多空排列判讀）">五均線</button>
-          <button class="tab tab-cm" data-overlay="fib" title="八階斐波那契：0／0.236／0.382／0.5／0.618／0.786／0.886／1">Fib 八階</button>
-          <button class="tab tab-cm" data-overlay="chan" title="平行通道：最近兩個峰連線為上軌，平行下移為下軌">通道</button>
-          <button class="tab tab-cm" data-overlay="gaps" title="未回補缺口（虛線框）與 Inside Bar（青色三角）">缺口／內包</button>
-        </div>
+        <!-- 顯示層切換（13 顆）。
+             ───────────────────────────────────────────────────
+             這一組原本平鋪在圖表上方，佔掉一整列。移進來有兩個理由：
+
+             1. 它是「設定」，不是「分析動作」。使用者每次看圖都會
+                框選，但很少每次切圖層；把低頻控制放在高頻動線上方
+                是版面浪費。
+
+             2. 圖表上方那一列空間要讓給框選。拖曳起點若壓在按鈕上，
+                使用者會誤觸圖層切換而不是框選。
+
+             用 <details> 而不是自己寫開合：原生元素就有鍵盤操作、
+             螢幕閱讀器語意與「不用 JS 也能開」的好處。
+             預設收起，但**不刪除任何一顆**——13 個圖層功能全部保留。 -->
+        <details class="chart-layers" id="chartLayers">
+          <summary class="chart-layers-sum">
+            <span class="chart-layers-t">顯示圖層</span>
+            <!-- 5 = state.overlays 的預設開啟數（ma/trend/levels/vp/fvg）。
+                 這個數字由 app.js 的 updateLayersCount() 在 init 與每次
+                 切換後覆寫；靜態值只是「JS 還沒跑」時的合理初值，
+                 兩者必須一致，否則摺疊標題會在載入瞬間說錯話。 -->
+            <span class="chart-layers-c" id="chartLayersCount">5 項開啟</span>
+          </summary>
+          <div class="tab-group" role="group" aria-label="顯示層切換">
+            <button class="tab active" data-overlay="ma">均線</button>
+            <button class="tab active" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
+            <button class="tab" data-overlay="peak" title="階段性高點（四種型態：過熱噴出／失敗突破／結構破壞／趨勢破線）">見頂</button>
+            <button class="tab" data-overlay="trough" title="階段性低點（四種型態：超賣恐慌／失敗破底／趨勢收復／結構修復）">見底</button>
+            <button class="tab active" data-overlay="levels">支撐壓力</button>
+            <button class="tab active" data-overlay="vp">籌碼分佈</button>
+            <button class="tab active" data-overlay="fvg">FVG 缺口</button>
+            <button class="tab" data-overlay="boll">布林</button>
+            <button class="tab" data-overlay="vol">量能</button>
+            <!-- 四工具：與「跨市場共振」頁同一套判讀法，計算走 /lib/cm-tools.js。
+                 預設全部關閉 —— 見 app.js 的 overlays 說明（八階 Fib 是 8 條線，
+                 全開會把 K 線淹掉）。想一次看齊用上方「四工具」模式按鈕。 -->
+            <button class="tab tab-cm" data-overlay="cmma" title="EMA8／EMA21／SMA50／SMA100／SMA200 五均線（多空排列判讀）">五均線</button>
+            <button class="tab tab-cm" data-overlay="fib" title="八階斐波那契：0／0.236／0.382／0.5／0.618／0.786／0.886／1">Fib 八階</button>
+            <button class="tab tab-cm" data-overlay="chan" title="平行通道：最近兩個峰連線為上軌，平行下移為下軌">通道</button>
+            <button class="tab tab-cm" data-overlay="gaps" title="未回補缺口（虛線框）與 Inside Bar（青色三角）">缺口／內包</button>
+          </div>
+        </details>
       </header>
       <div class="chart-wrap">
-        <canvas id="priceChart" role="img" tabindex="0" aria-label="K 線圖，標示現價、決策線與技術位；可用滾輪縮放、拖曳平移"></canvas>
+        <canvas id="priceChart" role="img" tabindex="0" aria-label="K 線圖，標示現價、決策線與技術位；拖曳可框選區間，滾輪縮放，按住 Alt 拖曳或單指雙指可平移"></canvas>
         <div class="chart-tooltip" id="chartTooltip" hidden></div>
       </div>
-      <p class="chart-help">滾輪／雙指縮放　·　拖曳／單指平移　·　聚焦圖表後可用 + − 方向鍵，0 重置</p>
+      <!-- 手勢說明。拖曳從「平移」改成「框選」之後，這一行若不改
+           就是教使用者做錯事：他照著「拖曳平移」去拖，結果彈出分析面板。
+           平移的替代手勢（Alt+拖曳）必須寫出來，否則等於把功能藏起來。 -->
+      <p class="chart-help">拖曳框選區間　·　Alt＋拖曳平移　·　滾輪／雙指縮放　·　聚焦圖表後可用 + − 方向鍵，0 重置</p>
       <!-- A7：行動端固定資訊列。桌面端不顯示，量表在 ≤900px 才啟用。 -->
       <div class="chart-infobar" id="chartInfoBar" hidden aria-live="polite">
         <span class="cib-tag">選取</span>
@@ -611,73 +638,74 @@
       <div class="trend-stats research-digest" id="researchDigest" hidden></div>
     </section>
 
-    <!-- 🔍 區間走勢分析
+    <!-- 🔍 區域選取分析（唯一的分析入口）
          ─────────────────────────────────────────────────────
-         使用者自行框一段時間，系統取該區間的 K 線並給出結構化分析。
+         使用者直接在下方 K 線圖上拖曳框選一段，放開後在選取區旁
+         彈出面板，顯示該區間的計量參數與 AI 說明。
 
-         為什麼放在圖表卡正下方：
-           它分析的就是上面那張圖的一段。動線是「先在圖上看出區間 →
-           在這裡框同一段 → 讀說明」，視線不離開這個區塊。
+         為什麼不再有日期輸入框與 1／3／6 個月／1 年快速鈕：
+           那些是「用數字指定一段時間」，而使用者真正想分析的
+           是「他在圖上看到的那一段形狀」。要他把眼睛看到的
+           轉成兩個日期再輸入，中間那一步永遠對不準。
+           改由框選之後，選取範圍就是視覺範圍，沒有換算誤差。
 
-         為什麼分成「數字結論」與「AI 敘述」兩層顯示：
-           數字（漲跌幅、支撐價位、量比）由 range-analysis 確定性算出，
-           可以逐項核對；AI 敘述只是把它換句話說。若混在一起顯示，
-           讀者無從分辨哪句是可核對的事實、哪句是模型的措辭。
-           所以結構化結論永遠先顯示，AI 段落是按下按鈕才補上的。
-
-         為什麼資料不足時不留白：
-           使用者要求「不足時說明原因」。這裡會明確列出缺什麼
-           （區間內沒有交易日／根數少於門檻），而不是顯示空白或
-           一句含糊的「資料不足」。 -->
-    <section class="card range-card" id="rangeCard" aria-label="區間走勢分析">
+         為什麼這裡只留一句提示，面板不在文件流裡：
+           面板必須浮在圖上、且不能遮住選取區。若它佔據文件流
+           的一塊，圖會被推走，使用者剛框好的位置就跑了。
+           所以面板是 position:fixed 的浮層（#raPanel），
+           這裡只放「怎麼操作」的說明與狀態列。 -->
+    <section class="card range-card" id="rangeCard" aria-label="區域選取分析">
       <header class="card-head">
-        <h2>區間走勢分析</h2>
-        <p class="range-card-hint">選一段時間，取得該區間的 K 線並分析趨勢、關鍵價位與量能變化</p>
+        <h2>區域選取分析</h2>
+        <p class="range-card-hint">
+          在下方 K 線圖上<a href="#priceChart" class="ra-jump" id="raJump">拖曳框選</a>一段，
+          放開後立即顯示計量參數與 AI 說明
+        </p>
       </header>
 
-      <div class="ra-form">
-        <label class="ra-field">
-          <span>開始</span>
-          <input type="date" id="raFrom" aria-label="分析起始日期">
-        </label>
-        <label class="ra-field">
-          <span>結束</span>
-          <input type="date" id="raTo" aria-label="分析結束日期">
-        </label>
-        <div class="ra-quick" role="group" aria-label="快速區間">
-          <button type="button" class="ra-quick-btn" data-days="30">1 個月</button>
-          <button type="button" class="ra-quick-btn" data-days="90">3 個月</button>
-          <button type="button" class="ra-quick-btn" data-days="180">6 個月</button>
-          <button type="button" class="ra-quick-btn" data-days="365">1 年</button>
-        </div>
-        <button type="button" class="ra-run" id="raRun">分析這段</button>
-      </div>
+      <!-- 常駐狀態列：未選取時是操作提示，選取後顯示目前選了哪一段 -->
+      <p class="ra-status" id="raStatus" role="status" aria-live="polite">
+        尚未選取　·　在圖上按住拖曳即可框選，放開後自動分析
+      </p>
 
-      <p class="ra-status" id="raStatus" hidden role="status" aria-live="polite"></p>
-
-      <!-- 結構化結論：確定性計算，永遠先顯示 -->
-      <div class="ra-result" id="raResult" hidden>
-        <div class="ra-scope" id="raScope"></div>
-        <div class="ra-metrics" id="raMetrics"></div>
-        <div class="ra-levels" id="raLevels"></div>
-        <div class="ra-volume" id="raVolume"></div>
-        <div class="ra-patterns" id="raPatterns"></div>
-
-        <!-- AI 敘述：預設收起，按鈕才觸發（一次 5–15 秒） -->
-        <div class="ra-ai">
-          <button type="button" class="ra-ai-btn" id="raAiBtn">
-            <span class="ra-ai-txt">用白話說明</span>
-            <span class="ra-ai-note" id="raAiNote"></span>
-          </button>
-          <div class="ra-ai-body" id="raAiBody" hidden></div>
-        </div>
-
-        <p class="ra-disclaimer">
-          以上為歷史資料的客觀描述，不構成投資建議。數字依實際交易日的 K 線計算，
-          未計入交易成本與滑價。
-        </p>
-      </div>
+      <!-- 最近一次選取的摘要（面板關閉後仍看得到，方便回顧） -->
+      <div class="ra-recent" id="raRecent" hidden></div>
     </section>
+
+    <!-- 浮動面板：定位在選取區旁，不遮擋選取範圍。
+         放在 body 直屬層級是刻意的——若放在 .card 內，
+         祖先層若有 transform 或 overflow:hidden，
+         position:fixed 會退回成「相對該祖先定位」，面板就會亂跑。 -->
+    <div class="ra-panel" id="raPanel" role="dialog" aria-modal="false"
+         aria-labelledby="raPanelTitle" hidden>
+      <header class="ra-panel-head">
+        <div class="ra-panel-title-wrap">
+          <h3 class="ra-panel-title" id="raPanelTitle">區域分析</h3>
+          <p class="ra-panel-scope" id="raPanelScope">—</p>
+        </div>
+        <div class="ra-panel-actions">
+          <button type="button" class="ra-panel-btn" id="raReselect" title="重新框選（R）">重選</button>
+          <button type="button" class="ra-panel-close" id="raPanelClose"
+                  aria-label="關閉面板（Esc）" title="關閉（Esc）">×</button>
+        </div>
+      </header>
+
+      <div class="ra-panel-body" id="raPanelBody">
+        <!-- 1. 選取摘要 -->
+        <div class="ra-block ra-block-summary" id="raSummary"></div>
+        <!-- 2. 計量參數 -->
+        <div class="ra-block ra-block-metrics" id="raMetrics"></div>
+        <!-- 3. AI 分析 -->
+        <div class="ra-block ra-block-ai" id="raAi"></div>
+      </div>
+
+      <footer class="ra-panel-foot">
+        <span class="ra-foot-note">歷史資料的客觀描述，不構成投資建議</span>
+      </footer>
+    </div>
+
+    <!-- 框選中的即時提示（跟著游標，顯示已選幾根） -->
+    <div class="ra-drag-hint" id="raDragHint" hidden></div>
 
     <!-- ⚖️ AI 多空委員會（見頂／見底）
          ─────────────────────────────────────────────────────
@@ -2272,9 +2300,15 @@
         · console 完全乾淨（有做 typeof 守衛）
      這個順序不能只靠「剛好排對了」，所以放在 app.js 正上方。 -->
 <script src="/index-kline.js"></script>
-<!-- 區間走勢分析。必須在 app.js 之前：app.js 查詢成功後會呼叫
+<!-- 計量參數（雙棲模組，伺服器端用 require 載入同一份）。
+     ⚠ 必須在 range-analysis.js 之前：後者在框選放開的瞬間會呼叫
+     window.RangeMetrics.compute()，若本檔尚未執行，那個呼叫會拿到
+     undefined，面板會顯示「資料不足」——但其實只是載入順序錯了，
+     錯誤訊息會把方向完全指錯。 -->
+<script src="/lib/range-metrics.js"></script>
+<!-- 區域選取分析。必須在 app.js 之前：app.js 查詢成功後會呼叫
      SA.rangeAnalysis.setSymbol()，若本檔尚未載入，那個通知會落空，
-     使用者按下「分析這段」只會看到「請先查詢一檔股票」。 -->
+     使用者換標的後面板仍停在上一檔的數字（而且畫面看起來完全正常）。 -->
 <script src="/range-analysis.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>

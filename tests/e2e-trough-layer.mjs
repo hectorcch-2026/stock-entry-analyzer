@@ -51,6 +51,24 @@ await page.waitForFunction(() => {
   return p && !p.hidden;
 }, { timeout: 20000 });
 
+/*
+ * 展開「顯示圖層」。
+ *
+ * 13 顆圖層按鈕現在收在 <details id="chartLayers"> 裡（見 index.html
+ * 的註解：那一列空間要讓給框選，低頻的圖層切換不該佔用高頻動線）。
+ * <details> 收起時它的內容是 display:none，Playwright 的 click
+ * 會一直等「元素可見」等到超時——錯誤訊息是 element is not visible，
+ * 看起來像選取器寫錯，其實只是要先展開。
+ *
+ * 這一步不是為了讓測試好寫，而是真實使用者的必經操作：
+ * 他要開見底圖層，就得先點開「顯示圖層」。
+ */
+await page.evaluate(() => {
+  const d = document.getElementById('chartLayers');
+  if (d && !d.open) d.open = true;
+});
+await page.waitForTimeout(200);
+
 /* 等 K 線畫出來：geom 有 n 才算真的畫完 */
 await page.waitForFunction(() => {
   const c = document.getElementById('priceChart');

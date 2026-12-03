@@ -1118,6 +1118,21 @@ async function getText(p) {
     await page.click('#tab-tech');
     await page.waitForTimeout(600);
 
+    /* 展開「顯示圖層」。
+     *
+     * 13 顆圖層按鈕現在收在 <details id="chartLayers"> 內（見 index.html
+     * 的說明：那一列要讓給框選，圖層切換屬低頻操作）。<details> 收起時
+     * 內容是 display:none，Playwright 的 click 會一直重試到超時，
+     * 錯誤訊息是「element is not visible」—— 很容易被誤讀成按鈕壞掉，
+     * 其實只是少了「先點開」這一步。
+     *
+     * 這是真實使用者的操作路徑，不是測試後門。 */
+    await page.evaluate(() => {
+      const d = document.getElementById('chartLayers');
+      if (d && !d.open) d.open = true;
+    });
+    await page.waitForTimeout(250);
+
     /* 等 canvas 從 hidden 變可見（分析完成才會 drawChart） */
     await page.waitForFunction(() => {
       const c = document.getElementById('priceChart');

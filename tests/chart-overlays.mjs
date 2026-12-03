@@ -88,6 +88,14 @@ try {
     await page.click('#tab-tech');
     await page.waitForTimeout(250);
   }
+  /* 展開「顯示圖層」：13 顆圖層按鈕收在 <details id="chartLayers"> 內，
+     收起時內容是 display:none，Playwright 點不到。這是使用者的必經操作，
+     不是測試技巧。見 index.html 該區塊的註解。 */
+  await page.evaluate(() => {
+    const d = document.getElementById('chartLayers');
+    if (d && !d.open) d.open = true;
+  });
+  await page.waitForTimeout(200);
   await page.waitForSelector('#advModules .adv-mod', { timeout: 30000 });
   await page.waitForTimeout(900);
 
