@@ -54,3 +54,6 @@ reports/trend-backtest/summary-*.json
 # 見頂信號回測（同上：latest.json 是前端 /api/peak-backtest 的唯一來源，
 # 必須進版控；帶日期的副本只是執行紀錄，不必進）
 reports/peak-backtest/summary-*.json
+
+# 臨時檢查腳本與截圖（不進版控）
+.tmp-check/

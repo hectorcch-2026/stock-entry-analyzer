@@ -412,7 +412,23 @@ t('無內包時回空陣列', () => {
 
 section('七、平行通道');
 
-t('兩個明顯峰 → 走 two_swing_highs', () => {
+/**
+ * 通道契約已於「轉折點包絡線」改版時變更，這裡的斷言同步更新。
+ *
+ * 舊契約（已廢除）：
+ *   · 三條線都從第 0 根畫到最後一根，長度固定等於 n
+ *   · source 只有 two_swing_highs / single_high_regression /
+ *     horizontal_recent_band 三種
+ *   · 不貼合現價時「退回近 20 根水平帶」
+ *
+ * 新契約：
+ *   · **startIdx 之前一律是 null**（不再補線，這是「不懸空」的實作）
+ *   · 只保證 startIdx 之後有值
+ *   · source 反映「用什麼錨定」，見下方合法值清單
+ *   · 沒有「退回水平帶」這種全域降級 —— 改用「分段」解決：
+ *     結構過時不會整條線變成水平帶，而是只描述最近那一段
+ */
+t('通道陣列長度固定為 n，但 startIdx 之前必須是 null（不補線）', () => {
   /* 造兩個等高的峰，中間下跌，且現價落在通道內 */
   const closes = [];
   for (let i = 0; i < 120; i += 1) {
@@ -427,13 +443,22 @@ t('兩個明顯峰 → 走 two_swing_highs', () => {
   eq(ch.upper.length, 120);
   eq(ch.lower.length, 120);
   eq(ch.mid.length, 120);
+
+  /* 這就是「左半邊不懸空」的直接斷言 */
+  const leftEmpty = ch.upper.slice(0, ch.startIdx).every((v) => v === null);
+  ok(leftEmpty, `startIdx=${ch.startIdx} 之前仍有線（等於左半邊懸空）`);
+
+  /* 右側必須真的有線，否則等於什麼都沒畫 */
+  const rightFilled = ch.upper.slice(ch.startIdx).every((v) => v !== null);
+  ok(rightFilled, 'startIdx 之後有 null（線斷掉）');
+  ok(ch.startIdx >= 0 && ch.startIdx < 120, 'startIdx 越界：' + ch.startIdx);
 });
 
-t('通道上軌高於下軌、中軸在兩者之間', () => {
+t('startIdx 之後：上軌高於下軌、中軸在兩者之間', () => {
   const closes = [];
   for (let i = 0; i < 100; i += 1) closes.push(100 + Math.sin(i / 8) * 10);
   const ch = CM.buildChannel(mk(closes, { wick: 0 }), 10);
-  for (let i = 0; i < 100; i += 1) {
+  for (let i = ch.startIdx; i < 100; i += 1) {
     ok(ch.upper[i] > ch.lower[i], `第 ${i} 根上軌未高於下軌`);
     ok(ch.mid[i] > ch.lower[i] && ch.mid[i] < ch.upper[i],
       `第 ${i} 根中軸未在兩軌之間`);
@@ -441,31 +466,244 @@ t('通道上軌高於下軌、中軸在兩者之間', () => {
 });
 
 /**
- * 這條是防「斜率 +1.59、外推後懸空 500 點」那次的回歸。
+ * 這一條取代了舊的「退回水平帶」測試。
+ *
+ * 舊版遇到「先緩漲、最後暴跌」會把整條線退化成近 20 根的水平帶，
+ * 等於放棄描述前面那段結構。新版改成「結構分段」：
+ * 暴跌之後就只描述最近這一段，startIdx 會跟著往右移。
+ *
+ * 真正該守住的不變量是：**不管什麼走勢，畫面右側那段永遠被完整包住**。
  */
-t('通道嚴重偏離現價時退回水平帶', () => {
-  /*
-   * 造一段「先緩漲、最後暴跌」的走勢：
-   * 兩個峰都在前段，外推斜率為正，但現價已跌到很低。
-   * 這種情況通道必然不貼合，必須退回近 20 根水平帶。
-   */
+t('先緩漲後暴跌 → 只描述最近一段，且仍在包絡內', () => {
   const closes = [];
   for (let i = 0; i < 80; i += 1) closes.push(100 + i * 2);   // 漲到 258
   for (let i = 0; i < 30; i += 1) closes.push(258 - i * 5);   // 暴跌到 113
   const ch = CM.buildChannel(mk(closes, { wick: 0 }), 10);
   ok(ch !== null);
-  /* 退回水平帶時三條線都是常數 */
-  const u = ch.upper;
-  const allSame = u.every((v) => Math.abs(v - u[0]) < 1e-6);
-  ok(allSame || ch.fitsPrice, '偏離過大時應退回水平帶或判定貼合');
+
+  /* 結構已轉為下跌，起點不該留在最左邊 */
+  ok(ch.startIdx > 0, '暴跌後起點仍停在 0（舊結構被硬拉進來）');
+  ok(ch.kind === 'down' || ch.kind === 'range',
+    '暴跌 30 根後仍判成 ' + ch.kind + '（應為 down 或 range）');
+  ok(ch.enclosed === true,
+    `有 K 線穿出通道：breachUp=${ch.breachUp} breachDown=${ch.breachDown}`);
 });
 
-t('通道 source 只會是三種合法值之一', () => {
+t('包絡完整性：任何走勢下 startIdx 之後都不得有 K 線穿出', () => {
+  /*
+   * 五種典型結構，全部檢查同一條不變量。
+   * 這是規格那句「確保 100% 的 K 線實體與影線都包絡在通道內部」
+   * 的直接驗證 —— 舊版完全沒有這個保證（下軌是上軌平移出來的，
+   * 從頭到尾沒碰過任何低點）。
+   */
+  const cases = [];
+
+  const up = [];
+  for (let i = 0; i < 120; i += 1) up.push(100 + i * 0.6 + Math.sin(i / 5) * 1.2);
+  cases.push(['純上升', up]);
+
+  const down = [];
+  for (let i = 0; i < 120; i += 1) down.push(200 - i * 0.7 + Math.sin(i / 5) * 1.5);
+  cases.push(['純下降', down]);
+
+  const box = [];
+  for (let i = 0; i < 120; i += 1) box.push(150 + Math.sin(i / 4) * 3);
+  cases.push(['橫盤', box]);
+
+  const pop = [];
+  for (let i = 0; i < 25; i += 1) pop.push(142.6 + Math.sin(i) * 0.4);
+  for (let i = 0; i < 50; i += 1) pop.push(142.6 + i * 0.74);
+  for (let i = 0; i < 40; i += 1) {
+    const t = i / 39;
+    const hi = 179.7 - t * 4.0;
+    const lo = 173.5 + t * 2.0;
+    pop.push(lo + (hi - lo) * (0.5 + 0.5 * Math.sin(i * 1.1)));
+  }
+  cases.push(['起漲後高檔收斂', pop]);
+
+  const crash = [];
+  for (let i = 0; i < 60; i += 1) crash.push(150 + Math.sin(i / 4) * 2);
+  for (let i = 0; i < 60; i += 1) crash.push(150 - i * 1.5);
+  cases.push(['橫盤後急跌', crash]);
+
+  cases.forEach(([name, closes]) => {
+    const bars = mk(closes, { wick: 0.5 });
+    const ch = CM.buildChannel(bars);
+    ok(ch !== null, name + '：通道為 null');
+    ok(ch.enclosed === true,
+      `${name}：有 K 線穿出（up=${ch.breachUp}, down=${ch.breachDown}）`);
+    /* 獨立再算一次，不信任模組自己回報的 breach */
+    let breach = 0;
+    for (let i = ch.startIdx; i < bars.length; i += 1) {
+      if (ch.upper[i] !== null && bars[i].h > ch.upper[i] + 1e-9) breach += 1;
+      if (ch.lower[i] !== null && bars[i].l < ch.lower[i] - 1e-9) breach += 1;
+    }
+    eq(breach, 0, name + '：獨立稽核發現 ' + breach + ' 根穿出');
+  });
+});
+
+t('必須是平行通道：上下軌寬度在整段內恆定', () => {
+  /*
+   * 通道的定義就是兩條平行線。寬度會變的「通道」其實是扇形，
+   * 圖上兩條線會在右端張開或交叉，看起來像雜訊。
+   *
+   * 這支測試鎖住一個實際發生過的 bug（開發過程中，未上線）：
+   *   recent_range 分支曾寫成「上軌與下軌各自獨立擬合 pivot」，
+   *   兩條線斜率不同 → 上下軌在右端張開成喇叭口。
+   *   VIX 實測：上軌 32.63→40.34、下軌 14.82→7.11，
+   *   寬度從 17.81 張到 33.23（近兩倍），中軸卻固定不動。
+   *
+   * 修法：上軌連 pivot 高點（斜率由它決定），下軌**平行平移**
+   * 到區間最低點 —— 與上升／下降通道一致的作法。
+   *
+   * 註：舊版（HEAD）在真實資料上本來就是平行的，因為它走的是
+   * horizontal_recent_band（水平帶）。所以這支測試不是「舊版會失敗」，
+   * 而是防止未來有人再把手改成兩條獨立擬合。
+   */
+  const cases = [];
+
+  const box = [];
+  for (let i = 0; i < 120; i += 1) box.push(150 + Math.sin(i / 4) * 3);
+  cases.push(['橫盤', box]);
+
+  const pop = [];
+  for (let i = 0; i < 25; i += 1) pop.push(142.6 + Math.sin(i) * 0.4);
+  for (let i = 0; i < 50; i += 1) pop.push(142.6 + i * 0.74);
+  for (let i = 0; i < 40; i += 1) {
+    const t = i / 39;
+    const hi = 179.7 - t * 4.0;
+    const lo = 173.5 + t * 2.0;
+    pop.push(lo + (hi - lo) * (0.5 + 0.5 * Math.sin(i * 1.1)));
+  }
+  cases.push(['起漲後高檔收斂', pop]);
+
+  /* 這段特意做出「離群長影」：左段一根插很深的下影，逼包絡微調
+   * 把下軌往下推很多，右段就會顯得浮空 —— 正是喇叭口 bug 的溫床 */
+  const spike = [];
+  for (let i = 0; i < 60; i += 1) spike.push(150 + Math.sin(i / 3) * 2);
+  for (let i = 0; i < 40; i += 1) spike.push(152 + Math.sin(i / 3) * 2);
+  cases.push(['含離群長影的震盪', spike]);
+
+  const crash = [];
+  for (let i = 0; i < 60; i += 1) crash.push(150 + Math.sin(i / 4) * 2);
+  for (let i = 0; i < 60; i += 1) crash.push(150 - i * 1.5);
+  cases.push(['橫盤後急跌', crash]);
+
+  cases.forEach(([name, closes]) => {
+    const bars = mk(closes, { wick: 0.5 });
+    const ch = CM.buildChannel(bars);
+    ok(ch !== null, name + '：通道為 null');
+
+    let wMin = Infinity;
+    let wMax = -Infinity;
+    for (let i = ch.startIdx; i < bars.length; i += 1) {
+      if (ch.upper[i] === null || ch.lower[i] === null) continue;
+      const w = ch.upper[i] - ch.lower[i];
+      ok(w > 0, `${name}：第 ${i} 根上軌未高於下軌（交叉）`);
+      if (w < wMin) wMin = w;
+      if (w > wMax) wMax = w;
+    }
+    ok(wMin < Infinity, name + '：整段都沒有通道值');
+
+    /*
+     * 容差 1%：包絡微調是各自獨立平移的，浮點誤差會留下極小的寬度差。
+     * 但真正的「兩條線斜率不同」會是雙位數百分比的差異，不會被放過。
+     */
+    const spread = (wMax - wMin) / wMax;
+    ok(spread < 0.01,
+      `${name}：上下軌不平行，寬度 ${wMin.toFixed(2)} → ${wMax.toFixed(2)}`
+      + `（差 ${(spread * 100).toFixed(1)}%）`);
+  });
+});
+
+t('結構分類正確（上升／下降／震盪）', () => {
+  const up = [];
+  for (let i = 0; i < 120; i += 1) up.push(100 + i * 0.6 + Math.sin(i / 5) * 1.2);
+  eq(CM.buildChannel(mk(up, { wick: 0.5 })).kind, 'up', '純上升應判為 up');
+
+  const down = [];
+  for (let i = 0; i < 120; i += 1) down.push(200 - i * 0.7 + Math.sin(i / 5) * 1.5);
+  eq(CM.buildChannel(mk(down, { wick: 0.5 })).kind, 'down', '純下降應判為 down');
+
+  const box = [];
+  for (let i = 0; i < 120; i += 1) box.push(150 + Math.sin(i / 4) * 3);
+  eq(CM.buildChannel(mk(box, { wick: 0.5 })).kind, 'range', '橫盤應判為 range');
+});
+
+t('高檔橫盤優先於全段上升趨勢（規格：近期微調通道）', () => {
+  /*
+   * 這是規格明確點名的情境：主升段之後價格進入高檔橫盤。
+   * 全段的中價斜率仍是正的（前面的漲勢決定的），若只看全段斜率
+   * 就會畫出「從起漲點拉到現在」的長通道 —— 右半邊整片空白。
+   *
+   * 必須改判為 range，且起點落在最後 35% 附近。
+   */
+  const closes = [];
+  for (let i = 0; i < 20; i += 1) closes.push(142.6 + Math.sin(i) * 0.5);
+  for (let i = 0; i < 40; i += 1) closes.push(142.6 + i * 0.75);
+  for (let i = 0; i < 15; i += 1) closes.push(172.6 + i * 0.2);
+  for (let i = 0; i < 35; i += 1) closes.push(175.6 + Math.sin(i / 2.2) * 1.8);
+
+  const ch = CM.buildChannel(mk(closes, { wick: 0.4 }));
+  eq(ch.kind, 'range', '高檔橫盤應判為 range，實際為 ' + ch.kind);
+  eq(ch.segment, 'recent_range', 'segment 應為 recent_range');
+  ok(ch.startIdx >= Math.floor(closes.length * 0.6),
+    `起點 ${ch.startIdx} 太靠左（應落在最後 35% 內）`);
+  eq(ch.source, 'recent_micro_channel', 'source 應為 recent_micro_channel');
+});
+
+t('Pivot 偵測：左右各 3 根皆低於該點才算 Pivot High', () => {
+  /*
+   * 造一個明確的尖峰在 index 10，兩側各 3 根都比它低。
+   * 再在 index 20 造一個「只有旁邊兩根較低、第 3 根較高」的偽峰，
+   * 它不該被算成 pivot。
+   */
+  const highs = [
+    10, 10, 10, 11, 12, 13, 14, 15, 16, 17, 30, 17, 16, 15, 14, 13, 12, 11,
+    10, 10, 20, 10, 10, 10, 25, 10, 10, 10, 10, 10,
+  ];
+  const lows = highs.map((h) => h - 2);
+  const piv = CM.pivotPoints(highs, lows, 3);
+  const highIdx = piv.highs.map((p) => p.idx);
+  ok(highIdx.indexOf(10) >= 0, 'index 10 的尖峰應被認出（實際：' + highIdx.join(',') + '）');
+  eq(piv.highs.find((p) => p.idx === 10).price, 30, '峰價應為 30');
+  /* 邊界上的點不可能成 pivot */
+  ok(highIdx.every((i) => i >= 3 && i <= highs.length - 4),
+    'pivot 出現在邊界（不可能有左右各 3 根可比）');
+});
+
+t('pivotWidth 可調，放寬後 pivot 數量不增加', () => {
+  const closes = [];
+  for (let i = 0; i < 120; i += 1) closes.push(150 + Math.sin(i / 3) * 6);
+  const bars = mk(closes, { wick: 0.4 });
+  const h = bars.map((b) => b.h);
+  const l = bars.map((b) => b.l);
+  const p3 = CM.pivotPoints(h, l, 3);
+  const p5 = CM.pivotPoints(h, l, 5);
+  ok(p5.highs.length <= p3.highs.length,
+    `w=5 的 pivot 數 ${p5.highs.length} 不應多於 w=3 的 ${p3.highs.length}`);
+});
+
+t('通道 source 只會是合法值之一', () => {
   const closes = [];
   for (let i = 0; i < 100; i += 1) closes.push(100 + Math.sin(i / 6) * 8);
   const ch = CM.buildChannel(mk(closes), 10);
-  ok(['two_swing_highs', 'single_high_regression', 'horizontal_recent_band']
+  ok(['pivot_lows', 'pivot_highs', 'recent_micro_channel', 'range_box',
+    'range_low', 'range_high', 'flat_band']
     .indexOf(ch.source) >= 0, '非法 source：' + ch.source);
+});
+
+t('對外揭露 kind / segment / enclosed（給圖例與測試用）', () => {
+  const closes = [];
+  for (let i = 0; i < 100; i += 1) closes.push(100 + i * 0.5 + Math.sin(i / 4) * 1);
+  const ch = CM.buildChannel(mk(closes, { wick: 0.3 }));
+  ok(['up', 'down', 'range'].indexOf(ch.kind) >= 0, 'kind 非法：' + ch.kind);
+  ok(typeof ch.segment === 'string' && ch.segment.length > 0, 'segment 缺失');
+  ok(typeof ch.enclosed === 'boolean', 'enclosed 必須是布林');
+  ok(Array.isArray(ch.anchorIdx) && ch.anchorIdx.length >= 2,
+    'anchorIdx 至少要有 2 個（上軌與下軌各一個錨點）');
+  ok(Array.isArray(ch.anchorDates), 'anchorDates 必須是陣列');
+  eq(ch.anchorDates.length, ch.anchorIdx.length, 'anchorDates 與 anchorIdx 長度不符');
 });
 
 t('空陣列回 null（不丟例外）', () => {

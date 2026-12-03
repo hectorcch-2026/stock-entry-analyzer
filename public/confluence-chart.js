@@ -172,9 +172,25 @@
     SA.api(url).then(function (body) {
       state.loading = false;
       state.data = body || null;
-      /* 換資料後把視窗重置到「最近 120 根」，避免停在一個已不存在的索引 */
-      state.view.start = 0;
+      /*
+       * 換資料後把視窗貼到「最新的 120 根」。
+       *
+       * 原本寫的是 start = 0 —— 那會顯示**最舊**的 120 根。
+       * 160 根資料下，畫面停在 4/16 ~ 10/6，而最新資料是 12/3：
+       * 使用者一打開圖，看到的是兩個月前為止的走勢，最近的行情
+       * 完全不在畫面上。而通道是從「最近一個結構」起畫的
+       * （startIdx 常落在 100 之後），於是整條通道只剩右邊一欄
+       * —— 像素測試量到 70 px 就是這樣來的。畫面不會報錯，
+       * 只會讓人以為「這檔沒有通道」。
+       *
+       * 置中計算：start = total - count，並夾在 >= 0。
+       * 這裡刻意不在 render 裡算，因為 render 要支援使用者手動
+       * 捲動（state.view.start 是使用者狀態），只有重新載入才該歸位。
+       */
+      var totalBars = body && body.assets && body.assets[state.key]
+        ? (body.assets[state.key].ohlc || []).length : 0;
       state.view.count = 120;
+      state.view.start = Math.max(0, totalBars - 120);
       state.hover = -1;
       render();
     }).catch(function (err) {
@@ -318,6 +334,14 @@
     var plotH = H - padT - padB - volH - (showVol ? 6 : 0);
     var plotW = W - padL - padR;
 
+    /*
+     * 四工具資料先取出來。
+     * 原本在繪製區塊才宣告，但 Y 軸計算（下面幾行）就要用它 ——
+     * 那時它是 undefined，通道超出範圍時不會被納入 Y 軸，
+     * 上軌就會被 clip 裁掉。提前宣告。
+     */
+    var tools = a.tools || {};
+
     /* Y 軸範圍：只由實際繪製的 K 線決定，技術位不得壓縮 */
     var hi = -Infinity, lo = Infinity;
     for (var i = 0; i < n; i++) {
@@ -328,6 +352,25 @@
     var span = hi - lo;
     hi += span * 0.05;
     lo -= span * 0.05;
+
+    /*
+     * 通道要能完整入鏡。
+     * 上軌是「平行上移到區間最高點」，一定貼著最高點；
+     * 加上上下各 5% 留白後經常剛好落在邊界外，被 clip 裁掉。
+     * 只擴張不壓縮（通道在範圍內就不動），避免把 K 線壓扁。
+     */
+    if (state.overlays.chan && tools && tools.channel) {
+      var chU = tools.channel.upper;
+      var chL = tools.channel.lower;
+      var cHi = -Infinity;
+      var cLo = Infinity;
+      for (var ci2 = start; ci2 < Math.min(chU.length, start + n); ci2++) {
+        if (chU[ci2] != null && isFinite(chU[ci2])) cHi = Math.max(cHi, chU[ci2]);
+        if (chL[ci2] != null && isFinite(chL[ci2])) cLo = Math.min(cLo, chL[ci2]);
+      }
+      if (isFinite(cHi) && cHi > hi) hi = cHi + span * 0.02;
+      if (isFinite(cLo) && cLo < lo) lo = cLo - span * 0.02;
+    }
 
     var slot = plotW / n;
     var bw = Math.max(1.2, Math.min(11, slot * 0.6));
@@ -378,8 +421,6 @@
     for (var xi = 0; xi < n; xi += stepX) {
       ctx.fillText(fmtDate(series[xi][0]), xOf(xi), H - padB / 2);
     }
-
-    var tools = a.tools || {};
 
     /* ---- 通道（最底層填色） ---- */
     if (state.overlays.chan && tools.channel && tools.channel.upper) {
@@ -488,12 +529,30 @@
     ctx.stroke();
   }
 
+  /**
+   * ③ 平行通道（轉折點包絡線版）。
+   *
+   * 與個股頁的 drawChannel 同一套規則：
+   *   · 上／下軌各自錨定在 pivot 上，中軸白色虛線
+   *   · startIdx 之前是 null → linePlot 斷線，左半邊不會有懸空的線
+   *
+   * 這裡的 `start` 是「目前視窗在完整序列中的起點」，
+   * 而通道自己的起點是 ch.startIdx。兩者要對齊：
+   * 線資料是整段 n 根的陣列，先 slice 出視窗，null 會自然保留。
+   */
   function drawChannel(ctx, ch, xOf, yOf, start, n, padL, plotW, padT, plotH) {
     var up = ch.upper.slice(start, start + n);
     var lo = ch.lower.slice(start, start + n);
     var mid = ch.mid.slice(start, start + n);
-    if (ch.fitsPrice && ch.source !== 'horizontal_recent_band') {
-      ctx.fillStyle = 'rgba(29,78,216,.06)';
+
+    var first = -1;
+    for (var i0 = 0; i0 < up.length; i0++) {
+      if (up[i0] != null) { first = i0; break; }
+    }
+    if (first < 0) return;
+
+    if (ch.kind !== 'range') {
+      ctx.fillStyle = 'rgba(29,78,216,.055)';
       ctx.beginPath();
       var st = false;
       for (var i = 0; i < n; i++) {
@@ -517,6 +576,28 @@
     ctx.setLineDash([6, 4]);
     linePlot(ctx, mid, xOf, yOf, C.channelMid, 1.1);
     ctx.setLineDash([]);
+    ctx.restore();
+
+    /* 起點圓點 + 型態標籤 */
+    ctx.save();
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    var y0 = yOf(up[first]);
+    if (isFinite(y0)) {
+      ctx.fillStyle = C.channel;
+      ctx.beginPath();
+      ctx.arc(xOf(first), y0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      var tag = ch.kind === 'up' ? '上升通道'
+        : ch.kind === 'down' ? '下降通道'
+          : '近期通道';
+      var tw = ctx.measureText(tag).width;
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.fillRect(xOf(first) + 5, y0 - 7, tw + 4, 13);
+      ctx.fillStyle = C.channel;
+      ctx.fillText(tag, xOf(first) + 7, y0);
+    }
     ctx.restore();
   }
 
@@ -809,13 +890,18 @@
         if (!k || k === state.key) return;
         state.key = k;
         /**
-         * 切標的後把視窗重置回 120 根。
-         * 不重置的話，若上一個標的放了 5y（1200 根），切到一個
+         * 切標的後把視窗貼到該標的「最新的 120 根」。
+         * 不重置的話，若上一個標的放了全部（1200 根），切到一個
          * 只有 160 根的標的，start 會停在一個超出範圍的值，
          * 切片結果是空的——畫面全白且不報錯。
+         *
+         * 貼齊尾端而不是 start=0：start=0 是**最舊**的 120 根，
+         * 畫面會停在幾個月前，使用者以為圖壞了（見 load() 的註解）。
          */
-        state.view.start = 0;
+        var a2 = state.data && state.data.assets && state.data.assets[k];
+        var t2 = a2 ? (a2.ohlc || []).length : 0;
         state.view.count = 120;
+        state.view.start = Math.max(0, t2 - 120);
         state.hover = -1;
         Array.prototype.forEach.call(tabs.querySelectorAll('.cmx-tab'), function (x) {
           var on = x === b;
@@ -848,7 +934,16 @@
         if (!b) return;
         var v = b.dataset.count;
         state.view.count = v === '' ? null : Number(v);
-        state.view.start = 0;
+        /*
+         * 選「60 根 / 120 根 / 全部」都應該看到**最近**的那一段，
+         * 不是從最左邊數起。全部（count=null）時 start 會被
+         * render 的夾挤成 0，效果等同顯示全部，兩者一致。
+         */
+        var a3 = state.data && state.data.assets && state.data.assets[state.key];
+        var t3 = a3 ? (a3.ohlc || []).length : 0;
+        state.view.start = state.view.count == null
+          ? 0
+          : Math.max(0, t3 - state.view.count);
         state.hover = -1;
         render();
       });

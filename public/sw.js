@@ -255,7 +255,19 @@
 //          不升版的話已裝 v1.0.42 的使用者拿不到這個修正。
 //          （stale-while-revalidate 會在背景更新，但要等「下一次」開頁
 //           才生效；升版是立即生效。）
-const VERSION = 'v1.0.43';
+// v1.0.44：通道演算法改版（轉折點包絡線＋結構分段）
+//          · lib/cm-tools.js 的 buildChannel 整段重寫：
+//              pivot 偵測（左右各 3 根）→ 分段 → 錨定上下軌。
+//            startIdx 之前三軌皆為 null（不懸空），
+//            新增 kind / segment / enclosed / breachUp / breachDown 欄位。
+//          · public/app.js 與 public/confluence-chart.js 的 drawChannel
+//            重寫：只從 startIdx 起畫、加上虛線中軸與起點標籤。
+//          · public/confluence-chart.js 修正預設視窗停在「最舊 120 根」
+//            （160 根資料下畫面停在 4/16~10/6，最新是 12/3）。
+//          必須升版：不升版已裝 v1.0.43 的使用者會繼續拿到舊的
+//          cm-tools.js 與舊繪圖程式 —— 舊版畫的是「下軌 = 上軌平移」
+//          的假支撐線，正是本次要修掉的東西。
+const VERSION = 'v1.0.44';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

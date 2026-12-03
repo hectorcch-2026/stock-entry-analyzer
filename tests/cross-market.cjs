@@ -190,32 +190,68 @@ t('正常走勢的通道貼合現價（fitsPrice=true）', () => {
   assert.ok(Number.isFinite(ch.width) && ch.width > 0, '寬度應為正');
 });
 
-t('極端外推時退回水平帶（source=horizontal_recent_band）', () => {
-  /* 造一段「兩個高峰都在很早、之後長期下跌」——
-     斜率往右外推會飛到天上，必須被 fitsPrice 攔下 */
+t('結構已轉空時不再沿用舊上升通道（分段勝過全域降級）', () => {
+  /*
+   * 造一段「長期橫在高位、之後連續下跌」——
+   * 舊版會讓上軌往右外推飛到天上，然後退回 20 根水平帶，
+   * 等於放棄描述前面那段。新版改成只描述最近這一段。
+   *
+   * 該守住的不變量：
+   *   · kind 不能還是 up
+   *   · startIdx 不能停在 0（否則舊結構被硬拉進來）
+   *   · 不得有 K 線穿出（enclosed）
+   */
   const closes = [];
   for (let i = 0; i < 60; i += 1) closes.push(300);
   for (let i = 0; i < 80; i += 1) closes.push(200 - i * 1.2);
   const candles = mkCandles(closes);
   const a = cm.findSwingAnchors(candles);
   const ch = cm.buildChannel(candles, a.highIdx);
-  if (!ch.fitsPrice) {
-    assert.strictEqual(ch.source, 'horizontal_recent_band', '不貼合時應退回水平帶');
-    assert.strictEqual(ch.slope, 0, '水平帶斜率為 0');
-  } else {
-    /* 若仍判定貼合，至少寬度不能是負的 */
-    assert.ok(ch.width > 0);
-  }
+
+  assert.notStrictEqual(ch.kind, 'up', '暴跌後仍判成上升通道');
+  assert.ok(ch.startIdx > 0, '暴跌後起點仍在 0');
+  assert.strictEqual(ch.enclosed, true,
+    `有 K 線穿出：up=${ch.breachUp} down=${ch.breachDown}`);
 });
 
-t('通道三軌等距：upper - lower 恆等於 width', () => {
+t('上下軌各自錨定 pivot，因此不再等距（這是刻意的）', () => {
+  /*
+   * 舊契約是「upper - lower 恆等於 width」——因為下軌是上軌平移出來的。
+   * 那個設計正是「下軌不貼合任何低點」的來源，已廢除。
+   *
+   * 新契約：上下軌各自擬合 pivot 再包絡微調，寬度沿時間變化。
+   * 該守住的是：
+   *   · 每一根 upper > lower
+   *   · 中軸永遠在兩者正中
+   *   · 寬度為正且有意義（不是 0，也不是整個視窗振幅）
+   */
   const closes = [];
   for (let i = 0; i < 100; i += 1) closes.push(500 + Math.sin(i / 5) * 30);
   const candles = mkCandles(closes);
   const a = cm.findSwingAnchors(candles);
   const ch = cm.buildChannel(candles, a.highIdx);
-  for (let i = 10; i < candles.length; i += 1) {
-    near(ch.upper[i] - ch.lower[i], ch.width, 1e-6, `第 ${i} 根`);
+
+  for (let i = ch.startIdx; i < candles.length; i += 1) {
+    assert.ok(ch.upper[i] > ch.lower[i], `第 ${i} 根上軌未高於下軌`);
+    near(ch.mid[i], (ch.upper[i] + ch.lower[i]) / 2, 1e-9, `第 ${i} 根中軸`);
+    assert.ok(ch.lower[i] <= candles[i].l + 1e-9,
+      `第 ${i} 根下軌高於實際最低價（沒有貼合）`);
+    assert.ok(ch.upper[i] >= candles[i].h - 1e-9,
+      `第 ${i} 根上軌低於實際最高價（K 線穿出）`);
+  }
+  assert.ok(ch.width > 0, '寬度應為正');
+});
+
+t('startIdx 之前三軌皆為 null（不懸空的實作證據）', () => {
+  const closes = [];
+  for (let i = 0; i < 120; i += 1) closes.push(100 + i * 0.5);
+  const candles = mkCandles(closes);
+  const a = cm.findSwingAnchors(candles);
+  const ch = cm.buildChannel(candles, a.highIdx);
+  for (let i = 0; i < ch.startIdx; i += 1) {
+    assert.strictEqual(ch.upper[i], null, `第 ${i} 根 upper 不是 null`);
+    assert.strictEqual(ch.lower[i], null, `第 ${i} 根 lower 不是 null`);
+    assert.strictEqual(ch.mid[i], null, `第 ${i} 根 mid 不是 null`);
   }
 });
 

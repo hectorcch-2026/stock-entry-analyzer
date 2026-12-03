@@ -2232,6 +2232,38 @@
     var cmTools = cmOn ? computeCMTools(series, full, viewStart, viewCount) : null;
 
     /**
+     * 通道會超出 K 線的 lo/hi，必須把 Y 軸擴張到能容納它。
+     *
+     * 為什麼非做不可：上軌是「平行上移到區間最高點」，它一定貼在
+     * 最高點上；再加上畫布上下各 5% 的留白，上軌常常剛好落在
+     * 邊界外 1–2 px。那時 `linePlot` 被 clip 裁掉，
+     * 使用者看到的是「下軌有線、上軌不見」——比沒畫更像壞掉。
+     *
+     * 只擴張、不壓縮：若通道完全落在既有範圍內就不要動 lo/hi，
+     * 否則會讓 K 線無謂地被壓扁（那正是規格書 A6 要防的事）。
+     */
+    if (cmTools && cmTools.channel && state.overlays.chan) {
+      var chAll = cmTools.channel;
+      var chLo = Infinity;
+      var chHi = -Infinity;
+      for (var ci = 0; ci < chAll.upper.length; ci++) {
+        if (chAll.upper[ci] != null && isFinite(chAll.upper[ci])) {
+          chHi = Math.max(chHi, chAll.upper[ci]);
+        }
+        if (chAll.lower[ci] != null && isFinite(chAll.lower[ci])) {
+          chLo = Math.min(chLo, chAll.lower[ci]);
+        }
+      }
+      if (isFinite(chHi) && isFinite(chLo)) {
+        var spanC = hi - lo;
+        if (!isFinite(spanC) || spanC <= 0) spanC = Math.abs(hi) * 0.02 || 1;
+        /* 留 2% 邊距，避免線正好貼在畫布邊緣被判成「被裁掉」 */
+        if (chHi > hi) hi = chHi + spanC * 0.02;
+        if (chLo < lo) lo = chLo - spanC * 0.02;
+      }
+    }
+
+    /**
      * 幾何契約（測試鎖定）。
      *
      * `series` 仍是「本幀繪製的序列」，所以 hover 與測試讀到的都是看得見的
@@ -3613,24 +3645,61 @@
   }
 
   /**
-   * ③ 平行通道。
-   * 上軌＝最近兩個峰連線，下軌＝平行下移，中軸＝兩軌中點（白色虛線）。
-   * 通道不貼合現價時 CMTools 會自動退回水平帶——這裡不必再判斷，
-   * 照給定的三條線畫即可。
+   * ③ 平行通道（轉折點包絡線版）。
+   *
+   * 上軌與下軌都各自錨定在 pivot 上（上升通道連兩個顯著低點為下軌，
+   * 上軌平行上移到區間最高點）；中軸為兩軌中點，畫白色虛線。
+   *
+   * **startIdx 之前是 null**，`linePlot` 遇到 null 會斷線重起，
+   * 所以左半邊自然不會有線 —— 這就是規格要求的「不能有左半邊懸空」。
+   * 絕對不要在這裡把 null 補成 0 或補成第一根的值，
+   * 那會畫出一條橫貫全寬的假線，看起來像懸空的通道。
    */
   function drawChannel(ctx, ch, xOf, yOf, n, padL, plotW, padT, plotH) {
     if (!ch || !ch.upper || !ch.upper.length) return;
-    /* 半透明填充：只有斜向通道才填，水平帶填起來會像另一條支撐壓力帶 */
-    if (ch.fitsPrice && ch.source !== 'horizontal_recent_band') {
-      bandArea(ctx, ch.upper, ch.lower, xOf, yOf, n, 'rgba(29,78,216,.06)');
+
+    /* 實際有線的起點（null 不算） */
+    var first = -1;
+    for (var i = 0; i < n; i++) {
+      if (ch.upper[i] != null) { first = i; break; }
     }
+    if (first < 0) return;
+
+    /* 半透明填充：震盪箱體填起來會像另一條支撐壓力帶，故只填斜向通道 */
+    if (ch.kind !== 'range') {
+      bandArea(ctx, ch.upper, ch.lower, xOf, yOf, n, 'rgba(29,78,216,.055)');
+    }
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(padL, padT, plotW, plotH);
     ctx.clip();
     linePlot(ctx, ch.upper, xOf, yOf, COLORS.channel, 1.5, []);
     linePlot(ctx, ch.lower, xOf, yOf, COLORS.channel, 1.5, []);
+    /* 規格第 3 點：加上白色／灰色虛線中軸 */
     linePlot(ctx, ch.mid, xOf, yOf, COLORS.channelMid, 1.1, [6, 4]);
+    ctx.restore();
+
+    /* 起點標一個小圓點，讓「通道從這裡開始」看得出來 */
+    ctx.save();
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    var y0 = yOf(ch.upper[first]);
+    if (isFinite(y0)) {
+      ctx.fillStyle = COLORS.channel;
+      ctx.beginPath();
+      ctx.arc(xOf(first), y0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      var tag = ch.kind === 'up' ? '上升通道'
+        : ch.kind === 'down' ? '下降通道'
+          : '近期通道';
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      var tw = ctx.measureText(tag).width;
+      ctx.fillRect(xOf(first) + 5, y0 - 7, tw + 4, 13);
+      ctx.fillStyle = COLORS.channel;
+      ctx.fillText(tag, xOf(first) + 7, y0);
+    }
     ctx.restore();
   }
 
