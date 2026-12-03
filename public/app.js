@@ -657,6 +657,14 @@
     }
     render(data);
     syncDetailResearchBtn();
+    /* 通知區間分析模組「現在是哪一檔」。
+       放在 applyAnalyzeData 而不是各呼叫端，是因為這裡同時涵蓋
+       「網路成功」與「快取命中」兩條路徑；若只接在網路分支，
+       冷啟動讀快取時區間分析會拿到 null，按下去只會說
+       「請先查詢一檔股票」—— 而畫面上明明已經有股票了。 */
+    if (window.SA && SA.rangeAnalysis) {
+      SA.rangeAnalysis.setSymbol(data.meta.symbol);
+    }
     // 這一檔被推介過就補上「推薦依據」（含標記過的 K 線圖）
     loadRecBasis(data.meta && data.meta.symbol);
   }

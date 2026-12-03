@@ -376,7 +376,26 @@
 //          那一支仍會把副標印成 HTML 原始碼。
 //          擇要幾何在四個尺寸都複核過（desktop 373 / laptop 373 /
 //          tablet 533 / mobile 390-413），圖仍全在首屏。
-const VERSION = 'v1.0.48';
+// v1.0.49：新增「區間走勢分析」（lib/range-analysis.js / lib/range-ai.js /
+//          public/range-analysis.js / index.html / styles.css / server.js）
+//          ── 這是什麼 ────────────────────────────────────────
+//          使用者框一段日期，系統取該區間的 K 線，給出：
+//          趨勢方向、關鍵支撐壓力、量能變化、型態與異常波動。
+//          ── 為什麼分兩層而不是直接問 AI ──────────────────────
+//          把 K 線丟給 LLM 說「分析這段」，它生出的高低點無法核對，
+//          而且沒有任何機制會發現它算錯。所以：
+//            range-analysis 先把數字算成可驗證的結論（確定性）
+//            range-ai 只把結論換句話說（可失敗、可回退規則版）
+//          模型亂講的數字會被 llm.auditNumbers 攔下並退回規則版。
+//          ── 資料不足時的行為 ────────────────────────────────
+//          不留白、不含糊：明確列出「區間內沒有交易日」「只有 2 根
+//          少於 3 根」等原因，並說明為何不給結論。
+//          ── 為什麼必須升版 ──────────────────────────────────
+//          shell 多了 public/range-analysis.js（SHELL_ASSETS 已收錄），
+//          且 index.html 新增 #rangeCard 區塊。舊 shell 供應的
+//          index.html 沒有這張卡，使用者看不到新功能，
+//          卻也沒有任何錯誤訊息可回報。
+const VERSION = 'v1.0.49';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -421,6 +440,13 @@ const SHELL_ASSETS = [
      SA.homeKline.show() / hide()，若本檔還沒執行，那兩個方法不存在，
      圖表就永遠不會出現。index.html 的 script 順序已按此排列。 */
   '/index-kline.js',
+  /* 區間走勢分析（v1.0.49）。
+     它在 index.html 有完整的表格與結果容器，JS 只負責填內容；
+     離線時取不到這支，按「分析這段」會完全沒有反應（表單還在，
+     按鈕也不會 disable），使用者只會覺得「按了沒用」。
+     ⚠ 載入順序：必須在 app.js 之前 —— app.js 的 applyAnalyzeData
+     會呼叫 SA.rangeAnalysis.setSymbol()，本檔未載入時那個通知會落空。 */
+  '/range-analysis.js',
   /* 四工具核心（五均線／Fib／通道／缺口內包）。
      它由 /lib/ 白名單供應，與 trend-core 同級 —— 離線時個股 K 線頁
      的四個圖層要靠它，取不到就只剩空白圖層（不報錯）。 */

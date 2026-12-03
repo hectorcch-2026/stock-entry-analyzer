@@ -36,6 +36,8 @@ const datasource = require('./lib/datasource');
 const telegram = require('./lib/telegram');
 const llm = require('./lib/llm');
 const kline = require('./lib/kline');
+const rangeAnalysis = require('./lib/range-analysis');
+const rangeAi = require('./lib/range-ai');
 const screener = require('./lib/screener');
 const scheduler = require('./lib/scheduler');
 const pool = require('./lib/pool');
@@ -1583,8 +1585,118 @@ const server = http.createServer(async (req, res) => {
     }
 
     /*
-     * 趨勢信號回測統計
+     * 區間走勢分析
      * ────────────────────────────────────────────────────────────
+     * 使用者框一段時間，回傳「該區間的結構化分析 + 可選的 AI 敘述」。
+     *
+     * ── 為什麼 AI 不是主角 ──────────────────────────────────
+     * 把 K 線丟給 LLM 說「分析這段」，它會生出看起來合理、
+     * 但**無法核對**的高低點。本端點的做法是：
+     *   lib/range-analysis 先算出所有數字（確定性）
+     *   lib/range-ai 只把結論換句話說（可失敗、可回退）
+     * 這樣每個數字都能追到計算過程，模型亂講會被 auditNumbers 攔下。
+     *
+     * ── 參數 ────────────────────────────────────────────────
+     *   symbol  AAPL、0700.HK
+     *   from    起始日 YYYY-MM-DD
+     *   to      結束日 YYYY-MM-DD
+     *   range   選填，取數視窗（3m/6m/1y/2y/5y）。預設 2y，
+     *           因為使用者可能指定很久以前的區間，視窗太短會抓不到。
+     *   ai      1 = 嘗試 LLM 敘述；其他值（預設）只回規則型
+     *
+     * ── 為什麼 ai 預設關閉 ───────────────────────────────────
+     * LLM 一次要 5–15 秒。使用者在圖上框選區間時期待「立即」看到
+     * 數字結論，AI 敘述是第二步。預設關閉讓第一次請求穩定在 1 秒內，
+     * 使用者想聽白話說明再按一次。
+     */
+    if (pathname === '/api/range-analysis' && req.method === 'GET') {
+      const rawSymbol = (q.symbol || '').trim();
+      if (!rawSymbol) {
+        return sendError(res, 400, 'EMPTY', '請提供股票代碼', '例如 AAPL、0700.HK');
+      }
+
+      /* 日期格式先驗證：格式錯就別去打上游，省一次往返也省一次配額。 */
+      const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+      if (q.from && !dateRe.test(q.from)) {
+        return sendError(res, 400, 'BAD_DATE', `起始日期格式錯誤「${q.from}」`, '請用 YYYY-MM-DD');
+      }
+      if (q.to && !dateRe.test(q.to)) {
+        return sendError(res, 400, 'BAD_DATE', `結束日期格式錯誤「${q.to}」`, '請用 YYYY-MM-DD');
+      }
+      if (q.from && q.to && q.from > q.to) {
+        return sendError(res, 400, 'BAD_RANGE', '起始日期晚於結束日期', '請確認先後順序');
+      }
+
+      const norm = kline.normalizeRange(q.range || '2y');
+      if (!norm.ok) return sendError(res, 400, norm.code, norm.message, norm.hint);
+
+      try {
+        const resolved = await resolveSymbol(rawSymbol);
+        const series = await kline.getSeries(
+          datasource, resolved.symbol, q.range || '2y', null
+        );
+        if (!series.ok) {
+          return sendError(res, 404, series.code || 'NO_DATA',
+            series.message || `${resolved.symbol} 取不到日線資料`,
+            series.hint || null);
+        }
+
+        const result = rangeAnalysis.analyzeRange(series.candles, {
+          symbol: resolved.symbol,
+          from: q.from || null,
+          to: q.to || null,
+        });
+
+        /* 復權狀態要外露：未復權的價格在除息日前偏高，
+           使用者拿它跟現價比會覺得「怎麼對不上」。 */
+        result.adj = series.adj || 'none';
+        result.source = series.source || null;
+        result.rangeLabel = series.rangeLabel || null;
+
+        const wantAi = String(q.ai || '') === '1';
+        let narrative = null;
+        if (wantAi) {
+          narrative = await rangeAi.narrate(result);
+        } else {
+          narrative = rangeAi.buildRuleNarrative(result);
+          narrative.note = '未啟用 AI（ai=1 可取得白話敘述）';
+        }
+
+        /* 注意 spread 的順序：
+         *
+         *   result.ok 代表「這一段能不能給出結論」（可能是 false）
+         *   外層 ok   代表「這次請求有沒有成功」（一定是 true）
+         *
+         * 這兩個是不同的東西。原本寫成 `{ ok: true, ...result }`，
+         * result.ok=false 會把外層的 true 蓋掉，於是前端看到
+         * ok:false 就當成「伺服器故障」，顯示「無法取得資料」——
+         * 而實際上資料取到了，只是區間內沒有交易日。
+         * 使用者因此收到一句完全不對的原因，也就無從修正他的選擇。
+         *
+         * 現在把 httpOk 與 ok 分開：ok 一律 true（請求成功），
+         * 分析結果的可用性放在 analyzeOk。
+         */
+        return sendJSON(res, 200, {
+          ...result,
+          ok: true,
+          httpOk: true,
+          analyzeOk: result.ok === true,
+          narrative,
+        });
+      } catch (e) {
+        return sendJSON(res, 200, {
+          ok: false,
+          error: {
+            code: 'RANGE_FAIL',
+            message: `區間分析失敗：${e.message}`,
+            hint: '請稍後重試或改用其他區間',
+          },
+        });
+      }
+    }
+
+    /*
+
      * 前端畫箭頭時要能回答「這個箭頭歷史上準不準」。
      * 沒有這個數字的箭頭只是裝飾，而使用者會當成建議。
      *

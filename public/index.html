@@ -611,6 +611,74 @@
       <div class="trend-stats research-digest" id="researchDigest" hidden></div>
     </section>
 
+    <!-- 🔍 區間走勢分析
+         ─────────────────────────────────────────────────────
+         使用者自行框一段時間，系統取該區間的 K 線並給出結構化分析。
+
+         為什麼放在圖表卡正下方：
+           它分析的就是上面那張圖的一段。動線是「先在圖上看出區間 →
+           在這裡框同一段 → 讀說明」，視線不離開這個區塊。
+
+         為什麼分成「數字結論」與「AI 敘述」兩層顯示：
+           數字（漲跌幅、支撐價位、量比）由 range-analysis 確定性算出，
+           可以逐項核對；AI 敘述只是把它換句話說。若混在一起顯示，
+           讀者無從分辨哪句是可核對的事實、哪句是模型的措辭。
+           所以結構化結論永遠先顯示，AI 段落是按下按鈕才補上的。
+
+         為什麼資料不足時不留白：
+           使用者要求「不足時說明原因」。這裡會明確列出缺什麼
+           （區間內沒有交易日／根數少於門檻），而不是顯示空白或
+           一句含糊的「資料不足」。 -->
+    <section class="card range-card" id="rangeCard" aria-label="區間走勢分析">
+      <header class="card-head">
+        <h2>區間走勢分析</h2>
+        <p class="range-card-hint">選一段時間，取得該區間的 K 線並分析趨勢、關鍵價位與量能變化</p>
+      </header>
+
+      <div class="ra-form">
+        <label class="ra-field">
+          <span>開始</span>
+          <input type="date" id="raFrom" aria-label="分析起始日期">
+        </label>
+        <label class="ra-field">
+          <span>結束</span>
+          <input type="date" id="raTo" aria-label="分析結束日期">
+        </label>
+        <div class="ra-quick" role="group" aria-label="快速區間">
+          <button type="button" class="ra-quick-btn" data-days="30">1 個月</button>
+          <button type="button" class="ra-quick-btn" data-days="90">3 個月</button>
+          <button type="button" class="ra-quick-btn" data-days="180">6 個月</button>
+          <button type="button" class="ra-quick-btn" data-days="365">1 年</button>
+        </div>
+        <button type="button" class="ra-run" id="raRun">分析這段</button>
+      </div>
+
+      <p class="ra-status" id="raStatus" hidden role="status" aria-live="polite"></p>
+
+      <!-- 結構化結論：確定性計算，永遠先顯示 -->
+      <div class="ra-result" id="raResult" hidden>
+        <div class="ra-scope" id="raScope"></div>
+        <div class="ra-metrics" id="raMetrics"></div>
+        <div class="ra-levels" id="raLevels"></div>
+        <div class="ra-volume" id="raVolume"></div>
+        <div class="ra-patterns" id="raPatterns"></div>
+
+        <!-- AI 敘述：預設收起，按鈕才觸發（一次 5–15 秒） -->
+        <div class="ra-ai">
+          <button type="button" class="ra-ai-btn" id="raAiBtn">
+            <span class="ra-ai-txt">用白話說明</span>
+            <span class="ra-ai-note" id="raAiNote"></span>
+          </button>
+          <div class="ra-ai-body" id="raAiBody" hidden></div>
+        </div>
+
+        <p class="ra-disclaimer">
+          以上為歷史資料的客觀描述，不構成投資建議。數字依實際交易日的 K 線計算，
+          未計入交易成本與滑價。
+        </p>
+      </div>
+    </section>
+
     <!-- ⚖️ AI 多空委員會（見頂／見底）
          ─────────────────────────────────────────────────────
          為什麼放在「價格走勢與技術位」正下方：
@@ -2204,6 +2272,10 @@
         · console 完全乾淨（有做 typeof 守衛）
      這個順序不能只靠「剛好排對了」，所以放在 app.js 正上方。 -->
 <script src="/index-kline.js"></script>
+<!-- 區間走勢分析。必須在 app.js 之前：app.js 查詢成功後會呼叫
+     SA.rangeAnalysis.setSymbol()，若本檔尚未載入，那個通知會落空，
+     使用者按下「分析這段」只會看到「請先查詢一檔股票」。 -->
+<script src="/range-analysis.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
 
