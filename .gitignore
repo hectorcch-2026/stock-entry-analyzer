@@ -57,3 +57,6 @@ reports/peak-backtest/summary-*.json
 
 # 臨時檢查腳本與截圖（不進版控）
 .tmp-check/
+
+# 臨時截圖輸出（版面稽核用，不進版控）
+.tmp-shot/

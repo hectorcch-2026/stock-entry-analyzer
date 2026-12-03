@@ -143,7 +143,22 @@ function section(t) { console.log('\n' + t); }
         cards: q('.dg-card'),
         stages: q('.dg-stage'),
         regimes: q('.dg-regime'),
-        pills: Array.from(box.querySelectorAll('.dg-pill')).map((x) => x.textContent),
+        /*
+         * pills 只收**可見**的燈號 pill。
+         *
+         * 摘要化之後 DOM 裡有兩個 .dg-pill：一個在摘要行（首屏的結論），
+         * 一個在 #dgDetail 的 .dg-regime 區塊（展開後的完整燈號卡）。
+         * 兩者在語意上是同一個燈號的兩種呈現，**可見的永遠只有一個**
+         * ——詳情區預設 hidden，展開時摘要行仍在，所以嚴格來說展開後
+         * 會同時看到兩個。這裡驗的是「預設狀態（收起）下只有一個」，
+         * 那是使用者開頁第一眼看到的狀態。
+         *
+         * 用 offsetHeight 判定可見性而不是只比較數量：若哪天 CSS 讓
+         * 詳情區漏了 display:none，這裡會立刻抓出來。
+         */
+        pills: Array.from(box.querySelectorAll('.dg-pill'))
+          .filter((x) => x.offsetHeight > 0)
+          .map((x) => x.textContent),
         alerts: q('.dg-alert'),
         hlBlocks: q('.dg-hl-block'),
         chips: q('.dg-chip'),
@@ -153,6 +168,21 @@ function section(t) { console.log('\n' + t); }
         /* 空百分比：只有 % 沒有數字 */
         emptyPct: (txt.match(/(^|\s)%/g) || []).length,
         text: txt.slice(0, 300),
+        /*
+         * 摘要化：預設收起，且摘要行必須存在。
+         *
+         * 這兩項是 v1.0.46 的版面契約。若折疊失效（#dgDetail 沒 hidden），
+         * 擇要會回到 1120px，把下方的指數 K 線圖推出首屏 ——
+         * 而畫面上完全看不出是 bug（圖是好的，只是不在視線內）。
+         */
+        detailHidden: (() => {
+          const el = box.querySelector('#dgDetail');
+          return el ? el.hidden : null;
+        })(),
+        moreBtn: (() => {
+          const b = box.querySelector('#dgMore');
+          return b ? { expanded: b.getAttribute('aria-expanded'), text: b.textContent.trim() } : null;
+        })(),
       };
     });
 
@@ -165,6 +195,19 @@ function section(t) { console.log('\n' + t); }
     ok(dom.dirty.length === 0, '畫面無 undefined／NaN／[object Object]', JSON.stringify(dom.dirty));
     ok(dom.emptyPct === 0, '畫面無「只有 % 沒有數字」', dom.emptyPct + ' 處');
     ok(dom.hlBlocks > 0, '三組重點至少渲染一組', dom.hlBlocks + ' 組');
+
+    /*
+     * 摘要化：明細預設收起，摘要行提供展開鈕。
+     *
+     * 為什麼這條要放在這個測試裡而不是另開一支：摘要是版面契約，
+     * 而這支測試已經在驗「#daily-digest 的內容是否齊全」。
+     * 折疊失效時內容仍然齊全（只是全攤開），所以既有斷言全部會過
+     * ——必須單獨釘住 hidden 與 aria-expanded。
+     */
+    ok(dom.detailHidden === true, '明細區預設收起（首屏留給圖表）',
+      String(dom.detailHidden));
+    ok(dom.moreBtn && dom.moreBtn.expanded === 'false', '展開鈕 aria-expanded 為 false',
+      dom.moreBtn ? dom.moreBtn.expanded : 'null');
 
     /* 紅燈 → 橫幅必須出現；非紅燈 → 必須不存在 */
     const lvl = (api.digest && api.digest.regime && api.digest.regime.level) || 'UNKNOWN';

@@ -250,6 +250,31 @@
      * 五格才會是 #daily-digest 的 firstElementChild。
      */
 
+    /* ---------- 大盤燈號 / 漏斗 / 精選 / 重點：全部收進可折疊細節區 ----------
+     *
+     * ── 為什麼要折疊（版面實測）────────────────────────────────
+     * 這四塊合計約 900px（燈號 137 + 漏斗 131 + 精選 296 + 重點 194，
+     * 加上間距），疊在四大共振五格（220px）之後，整個 #daily-digest
+     * 高達 1120px。
+     *
+     * 而首頁在它下面還要放「指數互動 K 線圖」。桌面 1440×1000 的視口
+     * 下，圖被推到 y≈1216 —— 打開首頁完全看不到，必須往下滾。
+     * 使用者要求的是「開站第一眼看到大盤長什麼樣」，被推到第二屏
+     * 等於沒有達成。
+     *
+     * ── 為什麼摘要行是「一句話」而不是把四塊縮小 ────────────────
+     * 縮小解決不了問題：四塊各有各的資訊密度，縮一半還是 450px，
+     * 而且字變小更難讀。真正該留在首屏的是**結論**（燈號 + 幾個
+     * 關鍵數字 + 操作建議），其餘明細是「想追問時才看」的第二層。
+     *
+     * ── ⚠ DOM 約束：.cf-wrap 必須仍是 #daily-digest 的第一個子節點 ──
+     * tests/verify-live-confluence.mjs 有一條斷言釘住這件事
+     * （paintConfluence 的「置頂」語意也依賴它）。
+     * 所以折疊的是**摘要行之後**的內容，.cf-wrap 不動。
+     */
+    html.push(renderDigestSummary(d));
+
+    html.push('<div class="dg-detail" id="dgDetail" hidden>');
     /* ---------- 大盤燈號 ---------- */
     html.push(renderRegime(d.regime, d));
 
@@ -261,11 +286,114 @@
 
     /* ---------- 三組重點 ---------- */
     html.push(renderHighlights(d.highlights));
+    html.push('</div>');
 
     box.innerHTML = html.join('');
     box.hidden = false;
 
     bindRefresh(box);
+    bindDetailToggle(box);
+  }
+
+  /**
+   * 摘要行：把「今日擇要」的四塊壓成一句話 + 三個數字。
+   *
+   * 只放**使用者當下要決定的事**：
+   *   · 燈號（能不能開新倉）
+   *   · 三個關鍵數字（站上 MA20 / MA50、25 日派發日）
+   *   · 操作建議一句
+   * 其餘（漏斗每一階、精選每一檔、重點每一組）都在折疊區裡。
+   *
+   * 資料缺漏時**不假裝有值**：燈號缺 → 顯示「—」；數字缺 → 顯示「—」
+   * 而不是 0。這是本專案最高頻的回歸來源（0 與 null 混淆）。
+   */
+  function renderDigestSummary(d) {
+    var rg = d.regime || null;
+    var out = [];
+
+    out.push('<div class="dg-sum">');
+
+    /* 燈號 pill + 三個數字 */
+    out.push('<div class="dg-sum-l">');
+    if (rg) {
+      out.push('<span class="dg-pill ' + regimeClass(rg.level) + '">'
+        + esc(rg.levelLabel || rg.level || '—') + '</span>');
+      out.push('<span class="dg-sum-metrics">');
+      out.push(sumMetric('MA20', rg.pctAboveMA20, '%'));
+      out.push(sumMetric('MA50', rg.pctAboveMA50, '%'));
+      out.push(sumMetric('派發日', rg.spyDistDays25, ''));
+      out.push('</span>');
+    } else {
+      out.push('<span class="dg-pill dg-unknown">—</span>');
+      out.push('<span class="dg-sum-metrics"><span class="dg-metric is-na">'
+        + '<i>大盤燈號</i><b>—</b></span></span>');
+    }
+    out.push('</div>');
+
+    out.push('<div class="dg-sum-r">');
+    /* 操作建議：紅燈時仍由前端覆寫為「僅限觀察」（與 renderRegime 一致） */
+    var advice = rg
+      ? (rg.level === 'CORRECTION'
+        ? '僅限觀察：不開新倉，既有持倉考慮減碼'
+        : (rg.advice || null))
+      : null;
+    if (advice) {
+      out.push('<p class="dg-advice">' + esc(advice) + '</p>');
+    }
+    /*
+     * 折疊鈕。
+     *
+     * aria-expanded 與 aria-controls 都要有 —— 它是這一段唯一的
+     * 無障礙線索。少了 aria-expanded，螢幕閱讀器只會唸「展開」，
+     * 使用者不知道現在是開還是關。
+     */
+    out.push('<button type="button" class="dg-more" id="dgMore"'
+      + ' aria-expanded="false" aria-controls="dgDetail">'
+      + '<span class="dg-more-txt">展開完整擇要</span>'
+      + '<span class="dg-more-ico" aria-hidden="true">▾</span></button>');
+    out.push('</div>');
+
+    out.push('</div>');
+    return out.join('');
+  }
+
+  /** 摘要行用的迷你指標（與 metricItem 同語意，樣式較輕） */
+  function sumMetric(label, v, unit) {
+    var val = (v == null || !isFinite(v)) ? '—' : (Math.round(Number(v) * 10) / 10) + unit;
+    var dim = (v == null || !isFinite(v)) ? ' is-na' : '';
+    return '<span class="dg-metric' + dim + '"><i>' + esc(label) + '</i><b>'
+      + esc(String(val)) + '</b></span>';
+  }
+
+  /**
+   * 折疊鈕的開關。
+   *
+   * 用 hidden 屬性而不是 class 切換 display —— 這樣即使 CSS 沒載入
+   * 也仍然是「收起」語意，且 getComputedStyle(el).display 與 el.hidden
+   * 保持一致（tests/hidden-visibility.mjs 正是在驗這件事）。
+   *
+   * ── 為什麼不記住展開狀態跨重繪 ────────────────────────────
+   * render() 會整批重寫 innerHTML（按 ↻ 重新載入時），折疊狀態
+   * 必然被重置。要把狀態存到模組變數再還原技術上做得到，但那樣
+   * 「按下重新整理 → 內容換新」時，畫面會停在展開的長版面，
+   * 使用者還得手動收起來才能再看到下方的指數圖。
+   *
+   * 預設收起是這個版面的本意（首屏留給結論與圖表），
+   * 所以重繪後回到收起狀態是正確行為，不是遺漏。
+   */
+  function bindDetailToggle(box) {
+    var btn = box.querySelector('#dgMore');
+    var detail = box.querySelector('#dgDetail');
+    if (!btn || !detail) return;
+    btn.addEventListener('click', function () {
+      var open = detail.hidden;
+      detail.hidden = !open;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      var t = btn.querySelector('.dg-more-txt');
+      var i = btn.querySelector('.dg-more-ico');
+      if (t) t.textContent = open ? '收起' : '展開完整擇要';
+      if (i) i.textContent = open ? '▴' : '▾';
+    });
   }
 
   /* ==================== 四大股指共振（五格卡片） ==================== */

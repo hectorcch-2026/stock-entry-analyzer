@@ -7825,6 +7825,86 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   margin: 8px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--text-3);
 }
 
+/* ================================================================
+   擇要摘要行 + 可折疊細節區
+   ================================================================
+
+   ── 為什麼需要這一層 ──────────────────────────────────────
+   四大共振（220px）+ 燈號（137）+ 漏斗（131）+ 精選（296）
+   + 重點（194）合計約 1120px。首頁下面還要放指數 K 線圖，
+   桌面 1440×1000 的視口下圖被推到 y≈1216，開站完全看不到。
+
+   摘要行只留「結論」：燈號 + 三個關鍵數字 + 操作建議（約 56px）。
+   其餘明細收進 #dgDetail，點「展開完整擇要」才出現。
+
+   ── 為什麼 .cf-wrap 不一起收 ──────────────────────────────
+   它必須是 #daily-digest 的第一個子節點（paintConfluence 的置頂
+   語意與 tests/verify-live-confluence.mjs 的斷言都依賴這點）。
+   折疊的是摘要行**之後**的內容，.cf-wrap 位置不動。
+
+   ── 配色 ──────────────────────────────────────────────────
+   pill 的著色原本靠父級 .dg-regime.dg-up 等選擇器。摘要行的 pill
+   不在 .dg-regime 內，所以下面補一組 .dg-sum .dg-pill.xxx 的規則，
+   而不是把顏色寫死在行內——這樣深淺色主題都跟著 CSS 變數走。
+*/
+.dg-sum {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 14px; flex-wrap: wrap;
+  margin: 12px 0 0;
+  padding: 11px 13px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+
+.dg-sum-l {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  min-width: 0;
+}
+
+.dg-sum-metrics {
+  display: flex; gap: 14px; flex-wrap: wrap; align-items: baseline;
+}
+
+/* 摘要行的 pill：補上顏色（父級不是 .dg-regime） */
+.dg-sum .dg-pill.dg-up { color: var(--down); border-color: #9bd9ba; }
+.dg-sum .dg-pill.dg-pressure { color: var(--warn); border-color: #e8cfa0; }
+.dg-sum .dg-pill.dg-correction { color: var(--up); border-color: #efb3b3; }
+.dg-sum .dg-pill.dg-unknown { color: var(--text-3); }
+
+.dg-sum-r {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* 摘要行裡的建議不要額外上邊距（原本 .dg-advice 是給區塊內用的） */
+.dg-sum .dg-advice { margin: 0; }
+
+.dg-more {
+  display: inline-flex; align-items: center; gap: 5px;
+  flex: none;
+  font-family: inherit; font-size: 12px; font-weight: 600;
+  color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 999px;
+  padding: 6px 13px; cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.dg-more:hover { color: var(--text); border-color: var(--text-3); }
+.dg-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dg-more-ico { font-size: 10px; line-height: 1; }
+
+/*
+ * 細節區。
+ *
+ * hidden 屬性是唯一的開關（不靠 class 切 display），這樣
+ * el.hidden 與 getComputedStyle().display 永遠一致 ——
+ * tests/hidden-visibility.mjs 正是在驗這件事。
+ * [hidden] 的 display:none 可能被某些 display 宣告蓋掉，
+ * 所以這裡再明確寫一次以防萬一。
+ */
+.dg-detail[hidden] { display: none; }
+
 /* ---------------- 區塊標題（漏斗／精選共用） ---------------- */
 .dg-sec-title {
   display: flex; align-items: center; gap: 9px; flex-wrap: wrap;

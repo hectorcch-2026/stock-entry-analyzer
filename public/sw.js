@@ -310,7 +310,31 @@
 //          同時舊 index.html 沒有 #homeKline，新圖表無處可掛。
 //          ⚠ lib/cross-market.js 仍然**不可**進 SHELL_ASSETS：
 //          它 require('./datasource')，那會 fetch 上游行情。
-const VERSION = 'v1.0.45';
+// v1.0.46：今日擇要摘要化（digest.js / styles.css）
+//          ── 為什麼要動這一塊 ──────────────────────────────────
+//          v1.0.45 把指數 K 線圖放進首頁，位置緊接在 #daily-digest
+//          之後。但擇要本身高達 1120px（共振五格 220 + 燈號 137 +
+//          漏斗 131 + 精選 296 + 重點 194），圖被推到 y≈1216 ——
+//          桌面 1440×1000 的視口下，打開首頁**完全看不到那張圖**。
+//          「開站第一眼看到大盤」這個目的等於沒有達成，而畫面上
+//          不會有任何錯誤：圖是好的，只是不在視線內。
+//          ── 這一版做了什麼 ──────────────────────────────────
+//          · digest.js 新增 renderDigestSummary / sumMetric /
+//            bindDetailToggle：把燈號 + 三個關鍵數字 + 操作建議
+//            壓成一行（約 56px），其餘明細收進 #dgDetail。
+//          · #dgDetail 用 hidden 屬性開關（不靠 class 切 display），
+//            讓 el.hidden 與 computed display 永遠一致 ——
+//            tests/hidden-visibility.mjs 驗的正是這件事。
+//          · 折疊鈕帶 aria-expanded / aria-controls，螢幕閱讀器
+//            才知道現在是開還是關。
+//          ⚠ .cf-wrap 仍必須是 #daily-digest 的**第一個**子節點。
+//          tests/verify-live-confluence.mjs 有斷言釘住它，且
+//          paintConfluence() 的「置頂」語意也依賴這點。所以折疊的
+//          是摘要行之後的內容，共振五格的位置不動。
+//          ⚠ 折疊狀態刻意**不**跨重繪保存：按 ↻ 重新載入後回到
+//          收起狀態。若保留展開，畫面會停在長版面，使用者還得手動
+//          收起來才能再看到下方的指數圖。
+const VERSION = 'v1.0.46';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
