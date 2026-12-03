@@ -183,6 +183,8 @@ const trackerJob = trackerJobMod.createJob({
 
 const PORT = process.env.PORT || 5177;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+/* 樣版目錄：/preview/ 直出，讓樣版與 /api/* 同源，免去跨域問題 */
+const PREVIEW_DIR = path.join(__dirname, 'preview');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -2093,7 +2095,14 @@ const server = http.createServer(async (req, res) => {
        * 仍然讀得到，不會因為改版而讓過去 7 天的紀錄變成孤兒。
        */
       const vcpMarket = String(q.market || 'us').toLowerCase() === 'hk' ? 'hk' : 'us';
-      const baseKey = status.key || scheduler.dateKey(scheduler.lastSettledCutoff());
+      /*
+       * 這裡原本寫 `status.key`，但 status 這個識別字在整個區塊內從未宣告
+       * （statusOnly 分支裡的狀態變數叫 st，且是塊級作用域）。
+       * 後果是任何不帶 ?status=1 的請求都會拋 ReferenceError，
+       * 被外層 catch 轉成 500 UPSTREAM_ERROR，形成「端點永遠失敗」。
+       * 改為直接向 store 取當前快照 key，語義與原意一致。
+       */
+      const baseKey = (vcpStore.getStatus() || {}).key || scheduler.dateKey(scheduler.lastSettledCutoff());
       const key = vcpMarket === 'hk' ? `${baseKey}-hk` : baseKey;
       let snapshot = vcpStore.readSnapshot(key);
 
@@ -3966,6 +3975,39 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith('/api/')) {
       return sendError(res, 404, 'UNKNOWN_ENDPOINT', `未知的 API 端點：${pathname}`);
+    }
+
+    /*
+     * ── /preview/ 樣版直出 ──────────────────────────────────
+     *
+     * 樣版要打 /api/*，若以 file:// 開啟會被同源策略擋掉
+     * （file:// 的 origin 是 null，連 CORS 都救不回來）。
+     * 走伺服器同源供應，fetch('/api/…') 才不需要任何跨域設定，
+     * 也不會出現「本機看起來正常、部署後卻壞掉」這種差異。
+     *
+     * 這裡同樣做路徑穿越防護：normalize 後必須仍在 PREVIEW_DIR 之內。
+     */
+    if (pathname === '/preview' || pathname.startsWith('/preview/')) {
+      /* '/preview' 與 '/preview/' 都要落到預設樣版；
+         只寫 === '/preview' 會讓帶斜線的常見輸入變成 404。 */
+      var relP = (pathname === '/preview' || pathname === '/preview/')
+        ? 'integration-dashboard.html'
+        : pathname.slice('/preview/'.length);
+      const safeP = path.normalize(relP).replace(/^([.][.][/\\])+/, '');
+      const fileP = path.join(PREVIEW_DIR, safeP);
+      if (!fileP.startsWith(PREVIEW_DIR)) {
+        return sendError(res, 403, 'FORBIDDEN', '拒絕存取');
+      }
+      return fs.readFile(fileP, (err, buf) => {
+        if (err) return sendError(res, 404, 'NOT_FOUND', '樣版不存在', pathname);
+        const extP = path.extname(fileP).toLowerCase();
+        res.writeHead(200, {
+          'Content-Type': MIME[extP] || 'application/octet-stream',
+          // 樣版會頻繁改版，不快取以免看到舊版
+          'Cache-Control': 'no-cache',
+        });
+        res.end(buf);
+      });
     }
 
     return serveStatic(req, res, pathname);

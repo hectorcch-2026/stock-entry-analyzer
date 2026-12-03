@@ -1,0 +1,5241 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6fa">
+<title>情報整合台 — 五個組合的交叉分析樣版</title>
+<style>
+/* ============================================================
+   設計代幣：沿用 stock-entry-analyzer 既有語彙
+   ------------------------------------------------------------
+   刻意不另創一套。既有站台的 --bg / --brand / 紅漲綠跌
+   已在 8 個視圖中使用，樣版若改色，之後併入會出現兩套色。
+   ============================================================ */
+:root{
+  --bg:#f4f6fa;
+  --surface:#fff;
+  --surface-2:#f8fafc;
+  --border:#e3e8ef;
+  --border-strong:#cfd8e3;
+
+  --text:#101828;
+  --text-2:#475467;
+  --text-3:#5f6b7d;   /* 已達 WCAG AA（白底 5.40:1），非淺灰 */
+
+  --brand:#1d4ed8;
+  --brand-soft:#eff4ff;
+
+  /* 紅漲綠跌（華人市場慣例）。此樣版僅用於「方向」語義，
+     不用於「好壞」語義 —— 見下方 .tone-* 類別。 */
+  --up:#d92b2b;
+  --up-soft:#fdecec;
+  --down:#0f9d58;
+  --down-soft:#e9f8f1;
+
+  --warn:#b45309;
+  --warn-soft:#fff7e8;
+  --danger:#b42318;
+  --danger-soft:#fef3f2;
+
+  /* 五個組合的識別色。與紅綠分開，避免「組合色」被誤讀成漲跌 */
+  --c1:#0f766e;  /* 環境閘門 */
+  --c2:#1d4ed8;  /* 個股立體 */
+  --c3:#b45309;  /* 選股可驗證 */
+  --c4:#6d28d9;  /* 版塊穿透 */
+  --c5:#be185d;  /* 風險預算 */
+
+  --radius:14px;
+  --radius-sm:9px;
+  --shadow:0 1px 2px rgba(16,24,40,.05), 0 8px 24px -12px rgba(16,24,40,.14);
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+
+  /* 七級字級階梯，相鄰比值 1.15–1.3 */
+  --fs-xs:11px;
+  --fs-sm:12px;
+  --fs-base:13px;
+  --fs-md:15px;
+  --fs-lg:17px;
+  --fs-xl:20px;
+  --fs-2xl:26px;
+}
+
+*,*::before,*::after{box-sizing:border-box}
+
+:where([hidden]){display:none!important}
+
+html{-webkit-text-size-adjust:100%}
+
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",
+              "PingFang TC","Microsoft JhengHei",sans-serif;
+  font-size:var(--fs-base);
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* 數字等寬對齊：表格與圖表標籤用，避免小數點跳動 */
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+
+h1,h2,h3,h4{margin:0;font-weight:600;letter-spacing:-.01em}
+p{margin:0}
+ul{margin:0;padding:0;list-style:none}
+button{font:inherit;color:inherit;cursor:pointer}
+
+/* ============================================================
+   版面：最大 1240，桌面雙欄、行動單欄
+   ============================================================ */
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px 72px}
+
+/* ---------- 頁首 ---------- */
+.site-head{
+  position:sticky;top:0;z-index:40;
+  background:rgba(244,246,250,.88);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+}
+.sh-inner{
+  max-width:1240px;margin:0 auto;padding:12px 20px;
+  display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand-mark{
+  width:32px;height:32px;border-radius:9px;flex:none;
+  background:linear-gradient(135deg,var(--brand),#4f46e5);
+  display:grid;place-items:center;color:#fff;
+  font-size:14px;font-weight:700;
+}
+.brand-txt{min-width:0}
+.brand-txt h1{font-size:var(--fs-md);line-height:1.25}
+.brand-txt p{font-size:var(--fs-xs);color:var(--text-3);margin-top:1px}
+
+.sh-right{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+.sym-pick{
+  display:flex;align-items:center;gap:8px;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:999px;padding:5px 6px 5px 14px;
+}
+.sym-pick strong{font-size:var(--fs-base);letter-spacing:.02em}
+.sym-pick span{font-size:var(--fs-xs);color:var(--text-3)}
+.sym-btn{
+  border:0;background:var(--brand-soft);color:var(--brand);
+  border-radius:999px;padding:4px 10px;font-size:var(--fs-xs);font-weight:600;
+}
+
+.stamp{
+  font-size:var(--fs-xs);color:var(--text-3);
+  display:flex;align-items:center;gap:6px;
+}
+.dot-live{
+  width:6px;height:6px;border-radius:50%;background:var(--down);flex:none;
+  box-shadow:0 0 0 3px var(--down-soft);
+}
+
+/* ---------- 導覽錨點 ---------- */
+  /* ---------- 錨點導覽：窄螢幕可橫向捲動，但不得撐破版面 ---------- */
+/* ---------- 錨點導覽：窄螢幕可橫向捲動，但不得撐破版面 ---------- */
+  .anchor-nav{
+    display:flex;gap:6px;overflow-x:auto;padding:12px 0 4px;
+    scrollbar-width:none;
+    /* min-width:0 是關鍵：flex 容器預設 min-width:auto，
+       其最小內容寬度會等於所有項目的總寬，overflow-x 就不會生效，
+       導覽列會把整個頁面撐出橫向捲軸。
+       實測 390px 寬時 6 個膠囊共 544px，容器需縮到 362px 才能內部捲動。 */
+    min-width:0;
+    max-width:100%;
+  }
+  .anchor-nav::-webkit-scrollbar{display:none}
+  .anchor-nav a{
+    flex:none;font-size:var(--fs-xs);text-decoration:none;
+    color:var(--text-2);background:var(--surface);
+    border:1px solid var(--border);border-radius:999px;
+    padding:5px 12px;white-space:nowrap;
+    display:flex;align-items:center;gap:6px;
+  }
+.anchor-nav a:hover{border-color:var(--border-strong);color:var(--text)}
+.anchor-nav i{
+  width:5px;height:5px;border-radius:50%;flex:none;font-style:normal;
+}
+
+/* ============================================================
+   區塊骨架
+   ============================================================ */
+.block{margin-top:28px;scroll-margin-top:76px}
+
+.block-head{
+  display:flex;align-items:flex-start;gap:12px;margin-bottom:14px;
+}
+.block-idx{
+  width:26px;height:26px;border-radius:8px;flex:none;
+  display:grid;place-items:center;
+  color:#fff;font-size:var(--fs-sm);font-weight:700;
+  margin-top:2px;
+}
+.block-title{min-width:0;flex:1}
+.block-title h2{font-size:var(--fs-lg);line-height:1.35}
+.block-title p{
+  font-size:var(--fs-sm);color:var(--text-3);margin-top:3px;
+}
+.block-meta{
+  flex:none;font-size:var(--fs-xs);color:var(--text-3);
+  text-align:right;line-height:1.5;
+}
+
+/* 卡片 */
+.card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+.card-pad{padding:18px 20px}
+
+/* 通用雙欄 */
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+
+/* ============================================================
+   ① 環境閘門
+   ============================================================ */
+.gate{
+  display:grid;grid-template-columns:200px 1fr;gap:0;
+  overflow:hidden;
+}
+.gate-dial{
+  padding:20px;
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:10px;
+  background:var(--surface-2);
+}
+.dial-ring{
+  position:relative;width:132px;height:132px;
+}
+.dial-ring svg{transform:rotate(-90deg);display:block}
+.dial-center{
+  position:absolute;inset:0;display:grid;place-content:center;text-align:center;
+}
+.dial-center b{
+  display:block;font-size:var(--fs-xl);line-height:1.1;
+  font-variant-numeric:tabular-nums;
+}
+.dial-center span{font-size:var(--fs-xs);color:var(--text-3)}
+.gate-verdict{
+  font-size:var(--fs-base);font-weight:600;text-align:center;
+  padding:4px 12px;border-radius:999px;
+}
+.tone-warn{background:var(--warn-soft);color:var(--warn)}
+.tone-down{background:var(--down-soft);color:#0b7a45}
+.tone-up{background:var(--up-soft);color:var(--up)}
+.tone-mute{background:var(--surface-2);color:var(--text-3)}
+.tone-good{background:var(--down-soft);color:#0b7a45}
+.tone-bad{background:var(--up-soft);color:var(--up)}
+.tone-neu{background:var(--surface-2);color:var(--text-2)}
+
+/* ---------- 資料狀態：載入／錯誤／缺值 ----------
+   規格：缺資料時要「說出缺什麼」，不是留白。
+   留白會被誤讀成「值為零」，這是金融介面最危險的誤讀。 */
+.src-tag{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:10px;color:var(--text-3);
+  font-family:var(--mono);
+  padding:1px 6px;border-radius:4px;
+  background:var(--surface-2);border:1px solid var(--border);
+  white-space:nowrap;
+}
+.src-tag::before{content:"";width:5px;height:5px;border-radius:50%;background:#b4b2a9}
+.src-tag.is-live::before{background:var(--down)}
+.src-tag.is-error::before{background:var(--danger)}
+.src-tag.is-partial::before{background:var(--warn)}
+
+.skel{
+  display:inline-block;height:1em;border-radius:4px;
+  background:linear-gradient(90deg,#eef1f6 25%,#e3e8ef 37%,#eef1f6 63%);
+  background-size:400% 100%;
+  animation:skel 1.4s ease infinite;
+  color:transparent!important;
+}
+@keyframes skel{0%{background-position:100% 50%}100%{background-position:0 50%}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
+
+.err-box{
+  padding:10px 12px;border-radius:var(--radius-sm);
+  background:var(--danger-soft);border:1px solid #fbd5d0;
+  font-size:var(--fs-sm);color:#7a1d14;
+}
+.err-box b{display:block;margin-bottom:2px}
+.err-box code{font-family:var(--mono);font-size:10px;opacity:.8}
+
+.gap-row{
+  display:flex;align-items:center;gap:8px;
+  padding:7px 10px;border-radius:var(--radius-sm);
+  background:var(--warn-soft);border:1px dashed #f3d9a4;
+  font-size:var(--fs-sm);color:#7a4a06;
+}
+
+/* ---------- 回測網格 ---------- */
+.bt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.bt-cell{
+  padding:12px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border:1px solid var(--border);
+}
+.bt-cell h5{
+  margin:0 0 6px;font-size:var(--fs-xs);font-weight:600;
+  color:var(--text-3);letter-spacing:.02em;
+}
+.bt-cell b{
+  display:block;font-size:var(--fs-lg);line-height:1.2;
+  font-variant-numeric:tabular-nums;
+}
+.bt-cell small{
+  display:block;margin-top:3px;font-size:10px;color:var(--text-3);
+  line-height:1.45;
+}
+
+
+.gate-body{padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+
+.factor-row{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 12px;border-radius:var(--radius-sm);
+  background:var(--surface-2);
+}
+.factor-name{font-size:var(--fs-base);font-weight:500;flex:none;width:74px}
+.factor-bar{
+  flex:1;height:6px;border-radius:3px;background:var(--border);
+  overflow:hidden;position:relative;
+}
+.factor-bar i{
+  position:absolute;inset:0 auto 0 0;border-radius:3px;display:block;
+}
+.factor-state{
+  flex:none;font-size:var(--fs-xs);font-weight:600;
+  padding:2px 8px;border-radius:999px;
+}
+.fs-head{background:var(--warn-soft);color:var(--warn)}
+.fs-neu{background:var(--surface);color:var(--text-2);border:1px solid var(--border)}
+.fs-tail{background:var(--down-soft);color:#0b7a45}
+
+.gate-concl{
+  display:flex;align-items:center;gap:10px;
+  padding:12px 14px;border-radius:var(--radius-sm);
+  background:var(--warn-soft);border:1px solid #f3d9a4;
+}
+.gate-concl b{font-size:var(--fs-base)}
+.gate-concl p{font-size:var(--fs-sm);color:#7a4a06}
+
+/* ============================================================
+   ② 個股立體
+   ============================================================ */
+.r360{display:grid;grid-template-columns:300px 1fr;gap:0}
+.r360-chart{
+  padding:16px;border-right:1px solid var(--border);
+  display:flex;flex-direction:column;align-items:center;
+  background:var(--surface-2);
+}
+.r360-chart svg{width:100%;max-width:260px;height:auto;display:block}
+.r360-legend{
+  display:flex;gap:12px;margin-top:8px;flex-wrap:wrap;justify-content:center;
+  font-size:var(--fs-xs);color:var(--text-3);
+}
+.r360-legend i{
+  width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:4px;
+  vertical-align:-1px;
+}
+.r360-body{padding:16px 20px;display:flex;flex-direction:column;gap:10px}
+.face-row{
+  display:grid;grid-template-columns:64px 1fr 54px;
+  gap:10px;align-items:center;
+  padding:8px 0;border-bottom:1px dashed var(--border);
+}
+.face-row:last-child{border-bottom:0}
+.face-k{font-size:var(--fs-base);font-weight:500}
+.face-track{height:7px;border-radius:4px;background:var(--surface-2);overflow:hidden}
+.face-track i{display:block;height:100%;border-radius:4px}
+.face-v{
+  font-size:var(--fs-base);font-weight:600;text-align:right;
+  font-variant-numeric:tabular-nums;
+}
+.face-asof{
+  grid-column:2 / 4;font-size:var(--fs-xs);color:var(--text-3);
+  margin-top:-4px;
+}
+.diverge{
+  margin-top:4px;padding:11px 13px;border-radius:var(--radius-sm);
+  background:var(--danger-soft);border:1px solid #f9d3ce;
+  font-size:var(--fs-sm);color:#912018;line-height:1.65;
+}
+.diverge b{display:block;margin-bottom:2px}
+
+/* ---------- 2-1 ~ 2-4 三面明細卡 ----------
+   雷達只回答「幾分」，這幾張卡回答「為什麼是這個分數」。
+   共用一套兩欄骨架，避免四張卡各有一套間距。 */
+.face-detail{padding-bottom:2px}
+.fd-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:0 22px;
+  padding:12px 20px 0;
+}
+.fd-sec{min-width:0}
+.fd-sec h4{
+  font-size:var(--fs-sm);font-weight:600;color:var(--text);
+  padding-bottom:6px;margin-bottom:2px;
+  display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;
+}
+.fd-hint{
+  font-size:var(--fs-xs);font-weight:400;color:var(--text-3);
+}
+
+/* 關鍵技術位：價格 / 距現價 / 觸及次數
+   觸及次數是這個價位「有沒有效」的證據，必須跟價格同層顯示，
+   放進 tooltip 等於藏起來。 */
+.lvl-list{display:flex;flex-direction:column}
+.lvl-row{
+  display:grid;grid-template-columns:60px 1fr 52px;
+  gap:8px;align-items:center;
+  padding:6px 0;border-bottom:1px dashed var(--border);
+  font-size:var(--fs-sm);
+}
+.lvl-row:last-child{border-bottom:0}
+.lvl-kind{
+  font-size:var(--fs-xs);padding:1px 6px;border-radius:4px;
+  text-align:center;white-space:nowrap;
+}
+.lvl-kind.is-sup{background:var(--down-soft);color:#0b7a45}
+.lvl-kind.is-res{background:var(--up-soft);color:var(--up)}
+.lvl-px{font-weight:600;font-variant-numeric:tabular-nums}
+.lvl-d{font-size:var(--fs-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
+.lvl-touch{
+  text-align:right;font-size:var(--fs-xs);color:var(--text-2);
+  font-variant-numeric:tabular-nums;
+}
+
+/* 均線表：名稱 / 價格 / 乖離 / 斜率 */
+.ma-list{display:flex;flex-direction:column}
+.ma-row{
+  display:grid;grid-template-columns:44px 1fr 54px 54px;
+  gap:6px;align-items:center;
+  padding:6px 0;border-bottom:1px dashed var(--border);
+  font-size:var(--fs-sm);
+}
+.ma-row:last-child{border-bottom:0}
+.ma-k{color:var(--text-2);font-size:var(--fs-xs)}
+.ma-px{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.ma-dev,.ma-slope{
+  font-size:var(--fs-xs);text-align:right;
+  font-variant-numeric:tabular-nums;
+}
+/* 現價在均線之上＝多方排列，用紅；之下用綠（A 股慣例） */
+.ma-row.is-above .ma-dev{color:var(--up)}
+.ma-row.is-below .ma-dev{color:var(--down)}
+
+/* 斐波那契：一條縱尺，七檔價位標在尺上。
+   比例用 flex 對齊到真實價格位置，不是等距排列。 */
+.fib-wrap{padding-top:2px}
+.fib-scale{
+  position:relative;height:150px;margin:4px 0 6px;
+  border-left:1px solid var(--border);padding-left:0;
+}
+.fib-tick{
+  position:absolute;left:0;right:0;
+  display:grid;grid-template-columns:1fr auto;
+  gap:6px;align-items:center;
+  transform:translateY(-50%);
+  font-size:var(--fs-xs);
+}
+.fib-tick i{
+  height:1px;background:var(--border);
+}
+.fib-tick.is-major i{background:#c7d2e5;height:1.5px}
+.fib-tick span{font-variant-numeric:tabular-nums;color:var(--text-3);white-space:nowrap}
+.fib-tick.is-major span{color:var(--text-2);font-weight:600}
+.fib-mark{
+  position:absolute;left:0;right:0;height:0;
+  border-top:1.5px dashed var(--brand);
+  transform:translateY(-50%);
+}
+.fib-mark em{
+  position:absolute;right:0;top:-9px;
+  font-style:normal;font-size:var(--fs-xs);
+  background:var(--brand-soft);color:var(--brand);
+  padding:0 5px;border-radius:4px;white-space:nowrap;
+}
+.fib-ranges{
+  display:flex;gap:14px;flex-wrap:wrap;
+  font-size:var(--fs-xs);color:var(--text-3);
+  padding-top:4px;
+}
+.fib-ranges b{color:var(--text-2);font-variant-numeric:tabular-nums}
+
+/* 判斷依據：六段文字。用左側色條區隔段落，
+   比分段標題更省高度且不需要額外圖示。 */
+.rat-list{display:flex;flex-direction:column;gap:8px;max-height:230px;overflow:auto}
+.rat-item{
+  padding-left:9px;border-left:2px solid var(--border);
+  font-size:var(--fs-sm);line-height:1.6;
+}
+.rat-item b{display:block;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:1px}
+.rat-item p{color:var(--text-3);font-size:var(--fs-xs);line-height:1.6}
+
+/* 進階分析：模組切換用膠囊，內容區固定最小高避免切換時跳動 */
+.adv-tabs{
+  display:flex;gap:6px;padding:12px 20px 0;
+  overflow-x:auto;scrollbar-width:none;
+}
+.adv-tabs::-webkit-scrollbar{display:none}
+.adv-tab{
+  flex:none;padding:5px 11px;border-radius:999px;
+  border:1px solid var(--border);background:var(--surface);
+  font-size:var(--fs-xs);color:var(--text-2);cursor:pointer;
+  font-family:inherit;white-space:nowrap;
+}
+.adv-tab:hover{border-color:var(--border-strong);color:var(--text)}
+.adv-tab.is-active{
+  background:var(--brand);border-color:var(--brand);color:#fff;
+}
+.adv-body{padding:12px 20px 0;min-height:180px}
+.adv-sub{
+  font-size:var(--fs-xs);color:var(--text-3);margin-bottom:8px;line-height:1.6;
+}
+.adv-conds{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.adv-col h5{
+  font-size:var(--fs-xs);font-weight:600;margin-bottom:5px;
+  display:flex;align-items:center;gap:5px;
+}
+.adv-col h5 i{
+  width:6px;height:6px;border-radius:2px;display:inline-block;
+}
+.adv-item{
+  padding:7px 9px;border-radius:var(--radius-sm);
+  background:var(--surface-2);margin-bottom:6px;
+  font-size:var(--fs-xs);line-height:1.55;
+}
+.adv-item b{display:block;color:var(--text);margin-bottom:1px;font-size:var(--fs-xs)}
+.adv-item p{color:var(--text-3)}
+.adv-item em{
+  display:block;font-style:normal;margin-top:3px;
+  font-size:var(--fs-xs);
+}
+.adv-item.is-met em{color:var(--up)}
+.adv-item.is-not em{color:var(--text-3)}
+/* 未觸發的條件降飽和度，讓「已觸發」的視覺上跳出來 */
+.adv-item.is-not{opacity:.78}
+
+/* 基本面指標：9 項排成自適應網格 */
+.fund-metrics{
+  padding:12px 20px 0;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));
+  gap:9px;
+}
+.fm-cell{
+  padding:9px 11px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border:1px solid var(--border);
+}
+.fm-cell span{
+  display:block;font-size:var(--fs-xs);color:var(--text-3);
+  margin-bottom:2px;line-height:1.4;
+}
+.fm-cell b{
+  font-size:var(--fs-md);font-variant-numeric:tabular-nums;
+  line-height:1.25;
+}
+.fm-cell em{
+  display:block;font-style:normal;font-size:var(--fs-xs);
+  color:var(--text-3);margin-top:2px;
+}
+.fm-note{
+  grid-column:1/-1;font-size:var(--fs-xs);color:#7a4a06;
+  background:var(--warn-soft);padding:7px 10px;border-radius:var(--radius-sm);
+  line-height:1.55;
+}
+
+/* 資產負債：三條堆疊長條，資產 = 負債 + 權益 */
+.bal-bar{
+  display:flex;height:26px;border-radius:5px;overflow:hidden;
+  margin-bottom:8px;
+}
+.bal-bar i{
+  display:flex;align-items:center;justify-content:center;
+  font-size:var(--fs-xs);color:#fff;font-style:normal;
+  font-variant-numeric:tabular-nums;
+}
+.bal-rows{display:flex;flex-direction:column;gap:4px}
+.bal-row{
+  display:flex;justify-content:space-between;gap:8px;
+  font-size:var(--fs-xs);color:var(--text-2);
+  font-variant-numeric:tabular-nums;
+}
+.bal-row b{color:var(--text)}
+
+/* 申報清單 */
+.fil-list{display:flex;flex-direction:column;gap:0}
+.fil-row{
+  display:grid;grid-template-columns:44px 1fr auto;
+  gap:8px;align-items:center;
+  padding:5px 0;border-bottom:1px dashed var(--border);
+  font-size:var(--fs-xs);
+}
+.fil-row:last-child{border-bottom:0}
+.fil-form{
+  padding:1px 5px;border-radius:3px;background:var(--surface-2);
+  color:var(--text-2);text-align:center;font-weight:600;
+}
+.fil-date{color:var(--text-3);font-variant-numeric:tabular-nums}
+.fil-list a{
+  color:var(--brand);text-decoration:none;font-size:var(--fs-xs);
+}
+.fil-list a:hover{text-decoration:underline}
+.fil-gap{
+  margin-top:6px;font-size:var(--fs-xs);color:#7a4a06;
+  background:var(--warn-soft);padding:6px 9px;border-radius:var(--radius-sm);
+  line-height:1.55;
+}
+
+/* 新聞 AI 摘要區 */
+.news-ai{padding:12px 20px 0}
+.news-summary{
+  font-size:var(--fs-sm);line-height:1.7;color:var(--text-2);
+  padding:11px 13px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border-left:3px solid var(--brand);
+}
+.news-summary b{color:var(--text)}
+.ai-chips{
+  display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;
+  font-size:var(--fs-xs);
+}
+.ai-chip{
+  padding:2px 9px;border-radius:999px;
+  background:var(--surface-2);border:1px solid var(--border);
+  color:var(--text-2);
+}
+.ai-chip.is-bull{background:var(--up-soft);border-color:#f9d3ce;color:var(--up)}
+.ai-chip.is-bear{background:var(--down-soft);border-color:#c6e9d5;color:#0b7a45}
+
+/* 關鍵事件 */
+.ev-list{display:flex;flex-direction:column;gap:6px}
+.ev-row{
+  display:grid;grid-template-columns:5px 1fr auto;
+  gap:8px;align-items:start;
+  font-size:var(--fs-xs);line-height:1.55;
+}
+.ev-dot{
+  width:5px;height:5px;border-radius:50%;margin-top:5px;
+}
+.ev-row b{font-weight:500;color:var(--text-2)}
+.ev-tag{
+  font-size:var(--fs-xs);color:var(--text-3);white-space:nowrap;
+}
+
+/* 多空辯論：兩欄對照 */
+.sides-wrap{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.side-col h5{
+  font-size:var(--fs-xs);font-weight:600;margin-bottom:5px;
+  padding-bottom:3px;border-bottom:1px solid var(--border);
+}
+.side-col.is-bull h5{color:var(--up)}
+.side-col.is-bear h5{color:#0b7a45}
+.side-item{
+  font-size:var(--fs-xs);line-height:1.55;
+  padding:5px 0;border-bottom:1px dashed var(--border);
+}
+.side-item:last-child{border-bottom:0}
+.side-item p{color:var(--text-2)}
+.side-item em{
+  display:block;font-style:normal;color:var(--text-3);
+  margin-top:2px;
+}
+
+/* 新聞清單 */
+.news-list{display:flex;flex-direction:column;max-height:300px;overflow:auto}
+.news-row{
+  padding:7px 0;border-bottom:1px dashed var(--border);
+  font-size:var(--fs-xs);line-height:1.55;
+}
+.news-row:last-child{border-bottom:0}
+.news-row a{
+  color:var(--text);text-decoration:none;font-weight:500;
+}
+.news-row a:hover{color:var(--brand);text-decoration:underline}
+.news-meta{
+  display:flex;gap:8px;flex-wrap:wrap;
+  color:var(--text-3);margin-top:2px;font-size:var(--fs-xs);
+}
+
+/* ============================================================
+   ⑧ 推介追蹤 / ⑨ 觀察清單
+   ============================================================ */
+/* 追蹤表：欄位多，用 grid 固定欄寬讓每個標的的數字對齊。
+   390px 時整表改為卡片式堆疊（見 media query）。 */
+.tr-table{padding:6px 20px 4px;display:flex;flex-direction:column}
+.tr-head,.tr-row{
+  display:grid;
+  grid-template-columns:74px 1fr 74px 74px 74px 78px 62px;
+  gap:8px;align-items:center;
+  padding:8px 0;
+}
+.tr-head{
+  font-size:var(--fs-xs);color:var(--text-3);
+  border-bottom:1px solid var(--border);
+  padding-bottom:6px;
+}
+.tr-row{
+  border-bottom:1px dashed var(--border);
+  font-size:var(--fs-sm);
+  font-variant-numeric:tabular-nums;
+}
+.tr-row:last-child{border-bottom:0}
+.tr-row:hover{background:var(--surface-2)}
+.tr-sym{
+  font-weight:600;font-size:var(--fs-sm);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.tr-sym small{
+  display:block;font-weight:400;font-size:var(--fs-xs);
+  color:var(--text-3);
+}
+.tr-num{text-align:right}
+.tr-status{
+  font-size:var(--fs-xs);padding:1px 7px;border-radius:999px;
+  text-align:center;white-space:nowrap;
+}
+.tr-status.is-pending{background:var(--warn-soft);color:var(--warn)}
+.tr-status.is-holding{background:var(--brand-soft);color:var(--brand)}
+.tr-status.is-target_hit{background:var(--up-soft);color:var(--up)}
+.tr-status.is-stop_hit{background:var(--down-soft);color:#0b7a45}
+.tr-score{
+  text-align:center;font-weight:600;font-size:var(--fs-sm);
+}
+/* 進度條：停損 → 目標，現價落點 */
+.tr-track{
+  position:relative;height:6px;border-radius:3px;
+  background:linear-gradient(90deg,var(--down-soft),var(--surface-2),var(--up-soft));
+  margin:2px 0;
+}
+.tr-track i{
+  position:absolute;top:-3px;width:2px;height:12px;
+  background:var(--text);border-radius:1px;
+}
+.tr-track i.is-entry{background:var(--text-3);height:8px;top:-1px}
+
+/* 觀察清單 */
+.wl-list{padding:6px 20px 4px;display:flex;flex-direction:column}
+.wl-row{
+  display:grid;grid-template-columns:1fr auto auto;
+  gap:10px;align-items:center;
+  padding:10px 0;border-bottom:1px dashed var(--border);
+}
+.wl-row:last-child{border-bottom:0}
+.wl-main b{
+  display:block;font-size:var(--fs-base);
+}
+.wl-main span{
+  font-size:var(--fs-xs);color:var(--text-3);
+  line-height:1.5;
+}
+.wl-mkt{
+  font-size:var(--fs-xs);padding:1px 7px;border-radius:4px;
+  background:var(--surface-2);border:1px solid var(--border);
+  color:var(--text-2);
+}
+.wl-del{
+  border:1px solid var(--border);background:var(--surface);
+  color:var(--text-3);border-radius:6px;
+  font-size:var(--fs-xs);padding:3px 9px;cursor:pointer;
+  font-family:inherit;
+}
+.wl-del:hover{border-color:#f0a8a2;color:#912018}
+
+/* 技術快照：指標卡網格 */.snap-grid{
+  padding:12px 20px 0;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));
+  gap:9px;
+}
+.snap-cell{
+  padding:9px 11px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border:1px solid var(--border);
+}
+.snap-cell span{
+  display:block;font-size:var(--fs-xs);color:var(--text-3);
+  margin-bottom:2px;line-height:1.4;
+}
+.snap-cell b{
+  font-size:var(--fs-md);font-variant-numeric:tabular-nums;line-height:1.25;
+}
+.snap-cell em{
+  display:block;font-style:normal;font-size:var(--fs-xs);
+  color:var(--text-3);margin-top:2px;line-height:1.4;
+}
+
+/* Stage 2 八項檢查：兩欄勾選表 */
+.stage-list{
+  display:grid;grid-template-columns:1fr 1fr;gap:0 22px;
+}
+.stage-row{
+  display:grid;grid-template-columns:16px 1fr auto;
+  gap:7px;align-items:center;
+  padding:5px 0;border-bottom:1px dashed var(--border);
+  font-size:var(--fs-xs);
+}
+.stage-row:nth-last-child(-n+2){border-bottom:0}
+.stage-ck{
+  width:14px;height:14px;border-radius:4px;
+  display:grid;place-items:center;
+  font-size:9px;color:#fff;line-height:1;font-weight:700;
+}
+.stage-ck.ok{background:#0f9d58}
+.stage-ck.no{background:#cbd5e1}
+.stage-txt{color:var(--text-2);line-height:1.45}
+.stage-v{color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* ============================================================
+   ③ 評分拆解與機率
+   ============================================================ */
+/* 卡片標題列：標題在左、徽章在右。用 flex + min-width:0
+   避免長標題把徽章擠出容器。 */
+.card-head-row{
+  display:flex;align-items:center;gap:10px;
+  padding:14px 20px 0;
+}
+.card-head-row h3{font-size:var(--fs-md);min-width:0;flex:1}
+.hint{
+  font-size:var(--fs-xs);color:var(--text-3);font-weight:400;
+  margin-left:6px;white-space:nowrap;
+}
+
+/* 總分徽章。等寬字才不會隨數字跳動而位移。 */
+.score-badge{
+  flex:none;
+  padding:3px 12px;border-radius:999px;
+  background:var(--brand-soft);color:var(--brand);
+  font-size:var(--fs-sm);font-weight:700;
+  font-variant-numeric:tabular-nums;
+}
+
+/* 維度列表：每列 = 標籤 / 進度條 / 分數
+   進度條的寬度用 grid-template-columns 固定，數值欄靠右對齊，
+   這樣七列的分數會在同一條垂直線上。 */
+.dim-list{
+  padding:6px 20px 4px;
+  display:flex;flex-direction:column;
+}
+.dim-row{
+  display:grid;
+  grid-template-columns:112px 1fr 62px;
+  gap:10px;align-items:center;
+  padding:7px 0;border-bottom:1px dashed var(--border);
+}
+.dim-row:last-child{border-bottom:0}
+/* 標籤允許折行。
+   七個維度的名稱長度差很大（「中期趨勢」4 字 vs「動能（RSI/MACD）」10 字），
+   用 nowrap + ellipsis 會把後者截成「動能（RSI/MAC…」，反而看不出是哪個維度。
+   折成兩行雖讓列高不一，但資訊完整，且每列有虛線分隔不會混淆。 */
+.dim-k{
+  font-size:var(--fs-sm);color:var(--text-2);
+  line-height:1.4;word-break:break-word;
+}
+.dim-track{
+  height:7px;border-radius:4px;background:var(--surface-2);overflow:hidden;
+}
+.dim-track i{display:block;height:100%;border-radius:4px;transition:width .3s}
+.dim-v{
+  font-size:var(--fs-sm);font-weight:600;text-align:right;
+  font-variant-numeric:tabular-nums;
+}
+.dim-v small{font-weight:400;color:var(--text-3)}
+
+/* 卡片註腳。刻意用小字 + 分隔線，和主體資料拉開層級。 */
+.card-foot{
+  padding:10px 20px 14px;margin-top:4px;
+  font-size:var(--fs-xs);color:var(--text-3);
+  line-height:1.65;border-top:1px solid var(--border);
+}
+
+/* 右上角的小標籤（樣本數、等級）。 */
+.meta-chip{
+  flex:none;
+  padding:2px 9px;border-radius:6px;
+  background:var(--surface-2);border:1px solid var(--border);
+  font-size:var(--fs-xs);color:var(--text-3);
+  font-variant-numeric:tabular-nums;
+}
+
+/* 機率卡：2×3 網格。auto-fit + minmax 讓 390px 也自動掉成單欄。 */
+.prob-grid{
+  padding:10px 20px 4px;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));
+  gap:10px;
+}
+.prob-cell{
+  padding:11px 12px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border:1px solid var(--border);
+}
+.prob-cell span{
+  display:block;font-size:var(--fs-xs);color:var(--text-3);
+  margin-bottom:3px;line-height:1.4;
+}
+.prob-cell b{
+  font-size:var(--fs-xl);line-height:1.15;
+  font-variant-numeric:tabular-nums;
+}
+.prob-cell em{
+  font-style:normal;font-size:var(--fs-xs);
+  color:var(--text-3);margin-left:3px;
+}
+
+/* 預測區間：三個週期各一列，中線是預測均值，兩端是區間。 */
+.pred-rows{padding:10px 20px 4px;display:flex;flex-direction:column;gap:12px}
+.pred-row{display:grid;grid-template-columns:44px 1fr 96px;gap:12px;align-items:center}
+.pred-k{
+  font-size:var(--fs-sm);color:var(--text-2);font-variant-numeric:tabular-nums;
+}
+.pred-bar{
+  position:relative;height:22px;border-radius:5px;
+  background:var(--surface-2);overflow:hidden;
+}
+/* 區間帶：left/width 由 JS 依真實點位算，不是等分。 */
+.pred-band{
+  position:absolute;top:0;bottom:0;border-radius:5px;
+  background:linear-gradient(90deg,rgba(29,78,216,.10),rgba(29,78,216,.22));
+}
+/* 預測均值：一條 2px 的實線，比圓點更不容易被壓縮糊掉。 */
+.pred-mid{
+  position:absolute;top:-2px;bottom:-2px;width:2px;
+  background:var(--brand);border-radius:1px;
+}
+.pred-v{
+  font-size:var(--fs-sm);font-weight:600;text-align:right;
+  font-variant-numeric:tabular-nums;
+}
+
+/* 可信度卡：四格環繞一個總分。 */
+.cred-grid{
+  padding:10px 20px 4px;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));
+  gap:10px;
+}
+.cred-cell{
+  padding:10px 12px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border:1px solid var(--border);
+}
+.cred-cell span{
+  display:block;font-size:var(--fs-xs);color:var(--text-3);margin-bottom:3px;
+}
+.cred-cell b{
+  font-size:var(--fs-md);font-variant-numeric:tabular-nums;
+}
+
+/* ============================================================
+   ④ 選股可驗證
+   ============================================================ */
+.cal-wrap{padding:16px 20px}
+.cal-svg{width:100%;height:auto;display:block}
+.cal-note{
+  margin-top:10px;padding:10px 12px;border-radius:var(--radius-sm);
+  background:var(--warn-soft);font-size:var(--fs-sm);color:#7a4a06;
+}
+.kpi-3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.kpi{
+  padding:12px;border-radius:var(--radius-sm);background:var(--surface-2);
+}
+.kpi b{
+  display:block;font-size:var(--fs-xl);line-height:1.2;
+  font-variant-numeric:tabular-nums;
+}
+.kpi span{font-size:var(--fs-xs);color:var(--text-3)}
+
+/* ============================================================
+   ④ 版塊穿透
+   ============================================================ */
+.rrg-wrap{display:grid;grid-template-columns:1fr 320px;gap:0}
+.rrg-chart{
+  padding:16px;border-right:1px solid var(--border);position:relative;
+}
+.rrg-chart svg{width:100%;height:auto;display:block}
+.rrg-side{padding:16px 18px;background:var(--surface-2);border-radius:0 0 var(--radius) 0}
+.rrg-side h4{font-size:var(--fs-base);margin-bottom:8px}
+.rrg-tip{
+  font-size:var(--fs-xs);color:var(--text-3);margin-bottom:12px;line-height:1.6;
+}
+.rrg-list{display:flex;flex-direction:column;gap:4px}
+.rrg-item{
+  display:flex;align-items:center;gap:8px;
+  padding:7px 9px;border-radius:8px;background:var(--surface);
+  border:1px solid transparent;font-size:var(--fs-sm);
+  transition:border-color .15s;
+}
+.rrg-item:hover{border-color:var(--border-strong)}
+.rrg-item.is-active{border-color:var(--c4);background:#faf5ff}
+.rrg-item i{width:7px;height:7px;border-radius:50%;flex:none}
+.rrg-item b{font-weight:600;min-width:38px}
+.rrg-item span{color:var(--text-3);margin-left:auto;font-size:var(--fs-xs)}
+.quad-tag{
+  font-size:10px;padding:1px 6px;border-radius:999px;
+  background:var(--surface-2);color:var(--text-3);
+}
+
+/* ============================================================
+   ⑤ 風險預算
+   ============================================================ */
+.risk{display:grid;grid-template-columns:1fr 300px;gap:0}
+.risk-chart{padding:18px 20px;border-right:1px solid var(--border)}
+.risk-chart svg{width:100%;height:auto;display:block}
+.risk-side{padding:16px 18px;background:var(--surface-2);display:flex;flex-direction:column;gap:14px}
+.risk-ctrl label{
+  display:flex;justify-content:space-between;align-items:baseline;
+  font-size:var(--fs-xs);color:var(--text-2);margin-bottom:6px;
+}
+.risk-ctrl label b{font-size:var(--fs-md);color:var(--text);font-variant-numeric:tabular-nums}
+input[type=range]{
+  width:100%;height:4px;-webkit-appearance:none;appearance:none;
+  background:var(--border);border-radius:2px;outline:none;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;
+  width:16px;height:16px;border-radius:50%;
+  background:var(--brand);border:2px solid #fff;
+  box-shadow:0 1px 4px rgba(16,24,40,.25);cursor:pointer;
+}
+input[type=range]::-moz-range-thumb{
+  width:16px;height:16px;border-radius:50%;
+  background:var(--brand);border:2px solid #fff;cursor:pointer;
+}
+.risk-out{
+  padding:12px;border-radius:var(--radius-sm);background:var(--surface);
+  border:1px solid var(--border);
+}
+.risk-out .ro-k{font-size:var(--fs-xs);color:var(--text-3)}
+.risk-out .ro-v{
+  font-size:var(--fs-xl);font-weight:600;line-height:1.25;
+  font-variant-numeric:tabular-nums;
+}
+.risk-warn{
+  font-size:var(--fs-xs);color:#912018;background:var(--danger-soft);
+  padding:8px 10px;border-radius:8px;line-height:1.6;
+}
+
+/* ============================================================
+   圖上情報層（框選示範）
+   ============================================================ */
+.chart-demo{padding:0;overflow:hidden}
+.cd-head{
+  padding:14px 20px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+}
+.cd-head h3{font-size:var(--fs-base)}
+.cd-tools{display:flex;gap:5px;margin-left:auto;flex-wrap:wrap}
+.cd-tool{
+  font-size:var(--fs-xs);padding:4px 10px;border-radius:999px;
+  background:var(--surface-2);border:1px solid var(--border);color:var(--text-2);
+}
+.cd-tool.is-on{background:var(--brand-soft);border-color:#c7d7fe;color:var(--brand);font-weight:600}
+.cd-canvas{position:relative;padding:0}
+.cd-canvas svg{width:100%;height:auto;display:block;touch-action:none}
+.cd-help{
+  padding:9px 20px;border-top:1px solid var(--border);
+  font-size:var(--fs-xs);color:var(--text-3);background:var(--surface-2);
+}
+.sel-panel{
+  position:absolute;z-index:5;
+  width:250px;background:var(--surface);
+  border:1px solid var(--border-strong);border-radius:12px;
+  box-shadow:0 12px 32px -8px rgba(16,24,40,.24);
+  padding:12px 14px;font-size:var(--fs-sm);
+}
+.sel-panel h5{
+  font-size:var(--fs-sm);margin:0 0 8px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.sel-panel h5 button{
+  border:0;background:none;font-size:16px;line-height:1;color:var(--text-3);
+  padding:0 2px;
+}
+.sel-kv{
+  display:flex;justify-content:space-between;gap:8px;
+  padding:3px 0;font-size:var(--fs-xs);
+}
+.sel-kv span:first-child{color:var(--text-3)}
+.sel-kv span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+.sel-sec{
+  margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);
+}
+.sel-sec b{font-size:var(--fs-xs);color:var(--text-2);display:block;margin-bottom:3px}
+
+/* ============================================================
+   尾註
+   ============================================================ */
+.foot-note{
+  margin-top:36px;padding:16px 18px;
+  border-radius:var(--radius);background:var(--surface);
+  border:1px dashed var(--border-strong);
+  font-size:var(--fs-sm);color:var(--text-3);line-height:1.75;
+}
+.foot-note b{color:var(--text-2)}
+
+/* ============================================================
+   響應式
+   ------------------------------------------------------------
+   斷點 1000px：圖表與側欄改上下堆疊
+   斷點 640px：全面單欄、縮小內距、面板改底部抽屜
+   ============================================================ */
+@media (max-width:1000px){
+  .gate{grid-template-columns:1fr}
+  .gate-dial{
+    border-right:0;border-bottom:1px solid var(--border);
+    flex-direction:row;justify-content:flex-start;gap:18px;padding:16px 20px;
+  }
+  .dial-ring{width:88px;height:88px;flex:none}
+  .gate-body{padding:14px 20px}
+  .r360{grid-template-columns:1fr}
+  .r360-chart{
+    border-right:0;border-bottom:1px solid var(--border);
+    padding:14px;
+  }
+  .r360-chart svg{max-width:220px}
+  .rrg-wrap{grid-template-columns:1fr}
+  .rrg-chart{border-right:0;border-bottom:1px solid var(--border)}
+  .rrg-side{border-radius:0 0 var(--radius) var(--radius)}
+  .risk{grid-template-columns:1fr}
+  .risk-chart{border-right:0;border-bottom:1px solid var(--border)}
+  /* 兩欄明細在 1000px 以下併成單欄，避免每欄只剩 380px 擠壓表格 */
+  .fd-grid{grid-template-columns:1fr;gap:18px}
+  .adv-conds{grid-template-columns:1fr}
+}
+
+@media (max-width:640px){
+  .wrap{padding:0 14px 56px}
+  .sh-inner{padding:10px 14px;gap:10px}
+  .brand-txt h1{font-size:var(--fs-base)}
+  .sh-right{width:100%;margin-left:0}
+  .sym-pick{flex:1}
+  .stamp{margin-left:auto}
+  .block{margin-top:22px}
+  .block-head{gap:10px}
+  .block-title h2{font-size:var(--fs-md)}
+  .block-meta{display:none}
+  .card-pad{padding:14px}
+  .grid-2,.grid-3{grid-template-columns:1fr}
+  .kpi-3{grid-template-columns:1fr 1fr}
+  .gate-dial{
+    flex-direction:column;align-items:flex-start;
+    gap:10px;padding:14px;
+  }
+  .dial-ring{width:76px;height:76px}
+  .dial-center b{font-size:var(--fs-lg)}
+  .factor-name{width:64px;font-size:var(--fs-sm)}
+  .r360-body{padding:14px}
+  .face-row{grid-template-columns:58px 1fr 48px;gap:8px}
+  .cal-wrap,.rrg-chart,.risk-chart{padding:14px}
+  .sel-panel{
+    position:fixed;left:0;right:0;bottom:0;top:auto;
+    width:auto;border-radius:16px 16px 0 0;
+    box-shadow:0 -8px 32px -8px rgba(16,24,40,.28);
+    max-height:58vh;overflow:auto;
+    padding:16px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  .cd-head{padding:12px 14px}
+  .cd-help{padding:8px 14px;font-size:10px}
+  .foot-note{padding:14px}
+
+  /* ------------------------------------------------------------
+     小螢幕圖表可讀性
+     ------------------------------------------------------------
+     手機上容器只有約 330px，而這些圖的 viewBox 寬 760–900，
+     等比縮放的結果是 0.37–0.44 倍 —— 13px 的軸標會變成 5px，
+     實質不可讀。純等比縮放無法同時滿足「塞進窄螢幕」與「字要能讀」。
+
+     解法：只給「以文字為主的圖」放大 viewBox 的顯示高度下限，
+     讓瀏覽器改以「高度優先」縮放，文字隨之變大；
+     使用者可在區塊內橫向捲動查看完整圖形。
+     不套用於 K 線圖 —— 它是可拖曳互動的，捲動會與框選手勢衝突。
+     ------------------------------------------------------------ */
+  .cal-svg,
+  .rrg-chart svg,
+  .risk-chart svg{
+    min-width:560px;
+  }
+  .cal-wrap,
+  .rrg-chart,
+  .risk-chart{
+    overflow-x:auto;
+    -webkit-overflow-scrolling:touch;
+  }
+  /* 捲動提示：讓使用者知道右邊還有內容 */
+  .cal-wrap::after,
+  .rrg-chart::after,
+  .risk-chart::after{
+    content:"← 可橫向滑動 →";
+    display:block;
+    font-size:10px;
+    color:var(--text-3);
+    text-align:center;
+    padding-top:6px;
+  }
+
+  /* ---------- 追蹤表在窄螢幕改成卡片堆疊 ----------
+     七欄 grid 在 390px 一欄只剩不到 40px，數字會被截斷。
+     改法：整列變成一張小卡，表頭隱藏，每格自帶標籤。
+     這樣不需要橫向滑動，也保住每個欄位的可讀性。 */
+  .tr-head{display:none}
+  .tr-table{padding:8px 14px 4px}
+  .tr-row{
+    grid-template-columns:1fr auto;
+    grid-template-areas:
+      "sym   status"
+      "px    px"
+      "lv    pnl"
+      "score hd";
+    gap:5px 10px;
+    padding:11px 0;
+  }
+  .tr-row > .tr-sym{grid-area:sym}
+  .tr-row > .tr-score{grid-area:score;text-align:left}
+  .tr-row > .tr-status{grid-area:status;justify-self:end}
+  /* 第 2 格（推介→現價）與第 4 格（停損/目標）需要能單獨定位，
+     但它們沒有 class，這裡用 nth-child 對齊 grid 區域。 */
+  .tr-row > *:nth-child(2){grid-area:px}
+  .tr-row > *:nth-child(4){grid-area:lv;text-align:left !important}
+  .tr-row > *:nth-child(5){grid-area:pnl;text-align:right}
+  .tr-row > *:nth-child(7){grid-area:hd;text-align:right}
+  /* 卡片之間加底色分隔，避免堆疊後黏成一團 */
+  .tr-row:nth-child(odd){
+    background:var(--surface-2);
+    margin:0 -14px;padding:11px 14px;border-radius:var(--radius-sm);
+  }
+  .stage-list{grid-template-columns:1fr}
+  .adv-conds{grid-template-columns:1fr}
+  .sides-wrap{grid-template-columns:1fr}
+  .wl-row{grid-template-columns:1fr auto}
+  .wl-row > .wl-main{grid-column:1/-1}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+
+<header class="site-head">
+  <div class="sh-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">整</div>
+      <div class="brand-txt">
+        <h1>情報整合台</h1>
+        <p>五個組合 · 交叉分析與投資結論</p>
+      </div>
+    </div>
+
+    <div class="sh-right">
+      <div class="sym-pick">
+        <div style="min-width:0">
+          <strong id="hdrSym">—</strong>
+          <span id="hdrName">載入中</span>
+        </div>
+        <button class="sym-btn" type="button" id="symBtn">切換</button>
+      </div>
+      <div class="stamp">
+        <i class="dot-live" aria-hidden="true"></i>
+        <span id="hdrAsOf">資料載入中</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <nav class="anchor-nav" aria-label="區塊導覽">
+    <a href="#b1"><i style="background:var(--c1)"></i>環境閘門</a>
+    <a href="#b2"><i style="background:var(--c2)"></i>個股立體</a>
+    <a href="#b3"><i style="background:#0369a1"></i>評分拆解</a>
+    <a href="#b4"><i style="background:var(--c3)"></i>選股可驗證</a>
+    <a href="#b5"><i style="background:var(--c4)"></i>版塊穿透</a>
+    <a href="#b6"><i style="background:var(--c5)"></i>風險預算</a>
+    <a href="#b7"><i style="background:#334155"></i>圖上情報層</a>
+    <a href="#b8"><i style="background:#7c3aed"></i>推介追蹤</a>
+    <a href="#b9"><i style="background:#0f766e"></i>觀察清單</a>
+  </nav>
+
+  <!-- ============================================================
+       ① 環境閘門
+       ============================================================ -->
+  <section class="block" id="b1">
+    <div class="block-head">
+      <div class="block-idx" style="background:var(--c1)">1</div>
+      <div class="block-title">
+        <h2>環境閘門</h2>
+        <p>宏觀 × 版塊 × 市場寬度 → 今天該不該出手</p>
+      </div>
+      <div class="block-meta">
+        對齊鍵 asOf<br>頻率 6h–7d
+      </div>
+    </div>
+
+    <div class="card gate" id="gateCard" data-state="loading">
+      <div class="gate-dial">
+        <div class="dial-ring">
+          <svg viewBox="0 0 132 132" role="img" aria-label="市場溫度" id="dialSvg">
+            <circle cx="66" cy="66" r="56" fill="none" stroke="#e3e8ef" stroke-width="11"/>
+            <circle cx="66" cy="66" r="56" fill="none" stroke="#b4b2a9" stroke-width="11"
+                    stroke-linecap="round" stroke-dasharray="0 351.9"
+                    data-arc id="dialArc"></circle>
+          </svg>
+          <div class="dial-center">
+            <b id="dialNum">—</b>
+            <span id="dialLabel">載入中</span>
+          </div>
+        </div>
+        <div class="gate-verdict tone-neu" id="gateVerdict">載入中…</div>
+        <p style="font-size:var(--fs-xs);color:var(--text-3);text-align:center" id="gateCoverage">
+          可判定 — 項
+        </p>
+      </div>
+
+      <div class="gate-body">
+        <div id="factorRows"><!-- 由 /api/market-thermometer 填入 --></div>
+
+        <div class="gate-concl" id="gateConcl">
+          <div>
+            <b>載入中</b>
+            <p>正在取得市場溫度計。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ② 個股立體
+       ============================================================ -->
+  <section class="block" id="b2">
+    <div class="block-head">
+      <div class="block-idx" style="background:var(--c2)">2</div>
+      <div class="block-title">
+        <h2>個股立體</h2>
+        <p>技術 × 財報 × 新聞 → 三面是否同向</p>
+      </div>
+      <div class="block-meta">
+        對齊鍵 symbol<br>頻率 即時／日／季
+      </div>
+    </div>
+
+    <div class="card r360">
+      <div class="r360-chart">
+        <!-- 三軸雷達：中心 (160,150) R=100
+             技術 -90°、基本面 30°、消息 150°
+             座標由 JS 依真實分數計算，不寫死。 -->
+        <svg viewBox="0 0 320 300" role="img"
+             id="radarSvg" aria-label="三面雷達圖">
+          <g stroke="#e3e8ef" fill="none">
+            <polygon points="160,50 246.6,200 73.4,200"/>
+            <polygon points="160,65 237.4,192.5 82.6,192.5"/>
+            <polygon points="160,80 228.3,185 91.7,185"/>
+            <polygon points="160,95 219.1,177.5 100.9,177.5"/>
+          </g>
+          <g stroke="#e3e8ef" stroke-width="1">
+            <line x1="160" y1="150" x2="160" y2="50"/>
+            <line x1="160" y1="150" x2="246.6" y2="200"/>
+            <line x1="160" y1="150" x2="73.4" y2="200"/>
+          </g>
+
+          <!-- 資料多邊形：由 JS 更新 points -->
+          <polygon id="radarPoly" points="160,150 160,150 160,150"
+                   fill="#1d4ed8" fill-opacity=".16"
+                   stroke="#1d4ed8" stroke-width="2" stroke-linejoin="round"/>
+          <g fill="#1d4ed8" id="radarDots"></g>
+
+          <!-- 軸標籤 -->
+          <g font-size="12" font-weight="600" fill="#101828">
+            <text x="160" y="34" text-anchor="middle">技術</text>
+            <text x="258" y="216" text-anchor="middle">基本面</text>
+            <text x="62" y="216" text-anchor="middle">消息</text>
+          </g>
+          <g font-size="11" fill="#5f6b7d" text-anchor="middle" id="radarVals">
+            <text x="160" y="46">—</text>
+            <text x="262" y="230">—</text>
+            <text x="58" y="230">—</text>
+          </g>
+        </svg>
+        <div class="r360-legend">
+          <span><i style="background:#1d4ed8"></i>實際</span>
+          <span><i style="background:#e3e8ef"></i>25 / 50 / 75 / 100</span>
+        </div>
+      </div>
+
+      <div class="r360-body" id="r360Body">
+        <div class="face-row">
+          <span class="face-k">技術面</span>
+          <div class="face-track"><i style="width:0%;background:var(--c2)"></i></div>
+          <span class="face-v">—</span>
+          <span class="face-asof">載入中</span>
+        </div>
+        <div class="face-row">
+          <span class="face-k">基本面</span>
+          <div class="face-track"><i style="width:0%;background:#7f9cf5"></i></div>
+          <span class="face-v">—</span>
+          <span class="face-asof">載入中</span>
+        </div>
+        <div class="face-row">
+          <span class="face-k">消息面</span>
+          <div class="face-track"><i style="width:0%;background:#b9c8f7"></i></div>
+          <span class="face-v">—</span>
+          <span class="face-asof">載入中</span>
+        </div>
+
+        <div class="diverge" id="divergeBox">
+          正在取得個股三面資料…
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         2-1 技術面明細
+         三面雷達只給「分數」，這裡補上分數是怎麼來的。
+         ============================================================ -->
+    <div class="card face-detail" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>技術面明細 <span class="hint">關鍵位 × 均線 × 斐波那契</span></h3>
+        <span class="meta-chip" id="techMeta">—</span>
+      </div>
+
+      <div class="fd-grid">
+        <!-- 關鍵技術位：支撐 3 檔 / 壓力 1 檔，含觸及次數 -->
+        <div class="fd-sec">
+          <h4>關鍵技術位 <span class="fd-hint">levels · 觸及次數為 500 根內統計</span></h4>
+          <div class="lvl-list" id="lvlList"></div>
+        </div>
+
+        <!-- 五條均線的價格、乖離、斜率 -->
+        <div class="fd-sec">
+          <h4>各週期均線 <span class="fd-hint">snapshot.mas · 斜率為每日 %</span></h4>
+          <div class="ma-list" id="maList"></div>
+        </div>
+      </div>
+
+      <div class="fd-grid" style="margin-top:16px">
+        <!-- 斐波那契回撤 -->
+        <div class="fd-sec">
+          <h4>近期高低點與斐波那契 <span class="fd-hint">levels.fib · range20/60/252</span></h4>
+          <div class="fib-wrap" id="fibWrap"></div>
+        </div>
+
+        <!-- 買入位判斷依據：rationale 6 段 -->
+        <div class="fd-sec">
+          <h4>買入位判斷依據 <span class="fd-hint">rationale · 6 段</span></h4>
+          <div class="rat-list" id="ratList"></div>
+        </div>
+      </div>
+
+      <p class="card-foot" id="techFoot">—</p>
+    </div>
+
+    <!-- ============================================================
+         2-1b 技術快照與趨勢模板
+         snapshot 的 15 項指標，雷達與評分都只用其中幾項，
+         這裡把判斷進場時機真正會看的數字攤開。
+         ============================================================ -->
+    <div class="card face-detail" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>技術快照與趨勢模板 <span class="hint">snapshot · Stage 2 八項</span></h3>
+        <span class="meta-chip" id="snapMeta">—</span>
+      </div>
+      <div class="snap-grid" id="snapGrid"></div>
+      <div class="fd-sec" style="padding:14px 20px 0">
+        <h4>Stage 2 趨勢模板 <span class="fd-hint">Minervini · 八項全過才是合格上升趨勢</span></h4>
+        <div class="stage-list" id="stageList"></div>
+      </div>
+      <p class="card-foot" id="snapFoot">—</p>
+    </div>
+
+    <!-- ============================================================
+         2-2 進階技術分析（VRVP / AVWAP / FVG / GEX）
+         ============================================================ -->
+    <div class="card face-detail" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>進階技術分析 <span class="hint">advancedTools · 4 模組</span></h3>
+        <span class="meta-chip" id="advMeta">—</span>
+      </div>
+      <div class="adv-tabs" id="advTabs" role="tablist"></div>
+      <div class="adv-body" id="advBody"></div>
+      <p class="card-foot" id="advFoot">—</p>
+    </div>
+
+    <!-- ============================================================
+         2-3 基本面明細（SEC XBRL）
+         ============================================================ -->
+    <div class="card face-detail" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>基本面明細 <span class="hint">SEC XBRL · 9 項指標</span></h3>
+        <span class="meta-chip" id="fundMeta">—</span>
+      </div>
+      <div class="fund-metrics" id="fundMetrics"></div>
+      <div class="fd-grid" style="margin-top:14px">
+        <div class="fd-sec">
+          <h4>資產負債 <span class="fd-hint">balance</span></h4>
+          <div class="bal-wrap" id="balWrap"></div>
+        </div>
+        <div class="fd-sec">
+          <h4>最新申報與缺口 <span class="fd-hint">filings · gaps</span></h4>
+          <div class="fil-list" id="filList"></div>
+        </div>
+      </div>
+      <p class="card-foot" id="fundFoot">—</p>
+    </div>
+
+    <!-- ============================================================
+         2-4 消息面明細（新聞 + AI 判讀）
+         ============================================================ -->
+    <div class="card face-detail" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>消息面明細 <span class="hint">news + AI 多空</span></h3>
+        <span class="meta-chip" id="newsMeta">—</span>
+      </div>
+
+      <div class="news-ai" id="newsAi"></div>
+
+      <div class="fd-grid" style="margin-top:14px">
+        <div class="fd-sec">
+          <h4>關鍵事件 <span class="fd-hint">ai.keyEvents</span></h4>
+          <div class="ev-list" id="evList"></div>
+        </div>
+        <div class="fd-sec">
+          <h4>多空辯論 <span class="fd-hint">sides.bull / sides.bear</span></h4>
+          <div class="sides-wrap" id="sidesWrap"></div>
+        </div>
+      </div>
+
+      <div class="fd-sec" style="margin-top:16px">
+        <h4>新聞清單 <span class="fd-hint">news.items · 依時間排序</span></h4>
+        <div class="news-list" id="newsList"></div>
+      </div>
+
+      <p class="card-foot" id="newsFoot">—</p>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ③ 評分拆解與機率（對應主站 decision 子標籤 4 卡）
+       ============================================================ -->
+  <section class="block" id="b3">
+    <div class="block-head">
+      <div class="block-idx" style="background:#0369a1">3</div>
+      <div class="block-title">
+        <h2>評分拆解與機率</h2>
+        <p>技術 7 維 → 綜合分 → 進場機率與區間預測</p>
+      </div>
+      <div class="block-meta">
+        對齊鍵 symbol<br>
+        <span id="b3Meta2">樣本 —</span>
+      </div>
+    </div>
+
+    <!-- 3-1 七維評分拆解 -->
+    <div class="card">
+      <div class="card-head-row">
+        <h3>技術評分拆解 <span class="hint">scoreBreakdown · 7 個維度</span></h3>
+        <span class="score-badge" id="scoreTotal">—</span>
+      </div>
+      <div class="dim-list" id="dimList"></div>
+      <p class="card-foot" id="dimFoot">—</p>
+    </div>
+
+    <!-- 3-2 進場機率 -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>進場後上漲機率 <span class="hint">probabilities · 歷史樣本</span></h3>
+        <span class="meta-chip" id="probMeta">—</span>
+      </div>
+      <div class="prob-grid" id="probGrid"></div>
+      <p class="card-foot" id="probFoot">—</p>
+    </div>
+
+    <!-- 3-3 區間預測 -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>K 線區間預測 <span class="hint">pred · 5 / 10 / 20 日</span></h3>
+        <span class="meta-chip" id="predMeta">—</span>
+      </div>
+      <div class="pred-rows" id="predRows"></div>
+      <p class="card-foot" id="predFoot">—</p>
+    </div>
+
+    <!-- 3-4 可信度 -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>統計可信度 <span class="hint">predCredibility</span></h3>
+        <span class="meta-chip" id="credMeta">—</span>
+      </div>
+      <div class="cred-grid" id="credGrid"></div>
+      <p class="card-foot" id="credFoot">—</p>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ④ 選股可驗證
+       ============================================================ -->
+  <section class="block" id="b4">
+    <div class="block-head">
+      <div class="block-idx" style="background:var(--c3)">4</div>
+      <div class="block-title">
+        <h2>選股可驗證</h2>
+        <p>四道硬門檻 × 觸發後勝率 → 這份榜單該信幾分</p>
+      </div>
+      <div class="block-meta">
+        對齊鍵 symbol + pickDate<br>
+        <span id="b3Meta">樣本 —</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="cal-wrap">
+        <!-- 四道門檻的淘汰分布
+             ─────────────────────────────────────────────────
+             原本此處畫「評分校準曲線」，但真實資料不支持：
+             校準曲線需要 ≥30 筆已結案樣本，tracker 目前只有 6 筆
+             未結案，畫出來的曲線只能是假的。
+             改畫「四道硬門檻各擋下多少檔」，這是 /api/vcp-pool
+             的 stats.rejectedByFilter 直出，每個數字可追溯。
+             注意：這些計數彼此重疊（一檔可同時失敗多道），
+             所以是「分布」而非「逐層遞減的漏斗」，不可累加成 496。
+             viewBox 寬 900，與容器寬度接近，避免字級被放大。 -->
+        <svg class="cal-svg" viewBox="0 0 900 400" role="img"
+             id="funnelSvg" aria-label="選股四道門檻淘汰分布">
+          <g id="funnelBody"></g>
+        </svg>
+
+        <div class="kpi-3" id="b3Kpi">
+          <div class="kpi">
+            <b>—</b>
+            <span>掃描母體</span>
+          </div>
+          <div class="kpi">
+            <b>—</b>
+            <span>通過四道門檻</span>
+          </div>
+          <div class="kpi">
+            <b>—</b>
+            <span>資料取得失敗</span>
+          </div>
+        </div>
+
+        <div class="cal-note" id="b3Note">
+          正在取得選股閘門資料…
+        </div>
+      </div>
+    </div>
+
+    <!-- 觸發後勝率：來自 /api/analyze 的 backtest，非估算 -->
+    <div class="card" style="margin-top:14px">
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+        <h3 style="font-size:var(--fs-md)">觸發後勝率（可驗證）</h3>
+        <span style="font-size:var(--fs-xs);color:var(--text-3)" id="btMeta">—</span>
+      </div>
+      <div class="bt-grid" id="btGrid"></div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ⑤ 版塊穿透
+       ============================================================ -->
+  <section class="block" id="b5">
+    <div class="block-head">
+      <div class="block-idx" style="background:var(--c4)">5</div>
+      <div class="block-title">
+        <h2>版塊穿透</h2>
+        <p>RRG 四象限 × 成分股 → 資金該放哪個版塊</p>
+      </div>
+      <div class="block-meta">
+        對齊鍵 sectorKey<br>11 檔 SPDR
+      </div>
+    </div>
+
+    <div class="card rrg-wrap">
+      <div class="rrg-chart">
+        <!-- RRG：viewBox 760×620，容器約 820px，縮放約 1.08 倍
+             中心 (380,310)，象限半徑 270
+             點位由 /api/rrg 的 ratio/momentum 映射，非寫死 -->
+        <svg viewBox="0 0 760 620" role="img" id="rrgSvg"
+             aria-label="版塊輪動四象限圖">
+          <!-- 象限底色 -->
+          <rect x="380" y="40" width="270" height="270" fill="#eff4ff"/>
+          <rect x="380" y="310" width="270" height="270" fill="#f8fafc"/>
+          <rect x="110" y="310" width="270" height="270" fill="#fef3f2"/>
+          <rect x="110" y="40" width="270" height="270" fill="#ecfdf5"/>
+
+          <!-- 軸 -->
+          <g stroke="#cfd8e3" stroke-width="1">
+            <line x1="110" y1="310" x2="650" y2="310"/>
+            <line x1="380" y1="40" x2="380" y2="580"/>
+          </g>
+
+          <!-- 象限標籤 -->
+          <g font-size="15" font-weight="600">
+            <text x="636" y="62" text-anchor="end" fill="#185fa5">領先</text>
+            <text x="636" y="568" text-anchor="end" fill="#5f6b7d">弱化</text>
+            <text x="124" y="568" fill="#a32d2d">落後</text>
+            <text x="124" y="62" fill="#0f6e56">改善</text>
+          </g>
+
+          <!-- 版塊點位與尾跡：由 JS 產生 -->
+          <g id="rrgPoints"></g>
+
+          <!-- 軸說明 -->
+          <text x="380" y="606" font-size="13" fill="#5f6b7d" text-anchor="middle">
+            RS-Ratio（相對強度）→
+          </text>
+          <text x="88" y="310" font-size="13" fill="#5f6b7d" text-anchor="middle"
+                transform="rotate(-90 88 310)">RS-Momentum →</text>
+        </svg>
+      </div>
+
+      <div class="rrg-side">
+        <h4>版塊清單 <span style="font-weight:400;font-size:var(--fs-xs);color:var(--text-3)" id="rrgAsOf"></span></h4>
+        <p class="rrg-tip">點版塊看成分股。資料來自 <code style="font-family:var(--mono);font-size:10px">/api/rrg</code>。</p>
+        <div class="rrg-list" id="rrgList"><!-- 由 JS 填入 --></div>
+
+        <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border)">
+          <div style="font-size:var(--fs-xs);color:var(--text-3);margin-bottom:6px" id="holdTitle">
+            成分股（前 5）
+          </div>
+          <div id="holdRows"></div>
+          <p style="font-size:10px;color:var(--text-3);margin-top:8px;line-height:1.5" id="holdNote">
+            僅含各 ETF 前 50 大成份股，非全市場。
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ⑥ 風險預算
+       ============================================================ -->
+  <section class="block" id="b6">
+    <div class="block-head">
+      <div class="block-idx" style="background:var(--c5)">6</div>
+      <div class="block-title">
+        <h2>風險預算</h2>
+        <p>帳戶 × 風險 % × 環境係數 → 該押多大</p>
+      </div>
+      <div class="block-meta">
+        對齊鍵 symbol + asOf<br>需 ATR 與停損價
+      </div>
+    </div>
+
+    <div class="card risk">
+      <div class="risk-chart">
+        <!-- 瀑布圖
+             ─────────────────────────────────────────────────
+             語義：瀑布圖每段必須同單位累加。
+             前三段走「金額尺」（風險預算 → 環境係數 → 可承受虧損），
+             最後一段才換算成「股數」並以不同底色標示單位切換。
+             全部數值取自 actionPlan.sizing，非寫死。
+             viewBox 760×420，容器約 830px，縮放約 1.09 倍。 -->
+        <svg viewBox="0 0 760 420" role="img" id="riskSvg"
+             aria-label="風險預算瀑布圖">
+          <line x1="56" y1="350" x2="700" y2="350" stroke="#e3e8ef" stroke-width="1"/>
+          <g id="riskBody"></g>
+        </svg>
+      </div>
+
+      <div class="risk-side">
+        <div class="risk-ctrl">
+          <label for="acct">帳戶規模 <b id="acctV">—</b></label>
+          <input id="acct" type="range" min="10000" max="5000000" step="10000" value="100000">
+        </div>
+        <div class="risk-ctrl">
+          <label for="riskPct">單筆風險 <b id="riskPctV">—</b></label>
+          <input id="riskPct" type="range" min="0.5" max="3" step="0.1" value="1">
+        </div>
+
+        <div class="risk-out">
+          <div class="ro-k">最終部位</div>
+          <div class="ro-v" id="sharesOut">—</div>
+          <div style="font-size:var(--fs-xs);color:var(--text-3);margin-top:2px">
+            金額 <span id="amtOut">—</span> · 佔比 <span id="pctOut">—</span>
+          </div>
+        </div>
+
+        <div class="risk-warn" id="riskWarn">
+          <b>兩個乘數刻意不相乘。</b>
+          環境係數屬風險預算，共振係數屬環境情緒。
+          相乘會得到無法解釋的數字，故僅並列顯示。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ⑦ 圖上情報層
+       ============================================================ -->
+  <section class="block" id="b7">
+    <div class="block-head">
+      <div class="block-idx" style="background:#334155">7</div>
+      <div class="block-title">
+        <h2>圖上情報層</h2>
+        <p>框選區間 → 計量參數與判讀（既有功能，示範樣式）</p>
+      </div>
+      <div class="block-meta">
+        手勢：拖曳框選<br>Alt＋拖曳平移
+      </div>
+    </div>
+
+    <div class="card chart-demo">
+      <div class="cd-head">
+        <h3>價格走勢</h3>
+        <div class="cd-tools">
+          <button class="cd-tool is-on" type="button">均線</button>
+          <button class="cd-tool is-on" type="button">支撐壓力</button>
+          <button class="cd-tool" type="button">籌碼</button>
+          <button class="cd-tool" type="button">FVG</button>
+        </div>
+      </div>
+
+      <div class="cd-canvas" id="cdCanvas">
+        <svg id="klineSvg" viewBox="0 0 900 340" preserveAspectRatio="none"
+             role="img" aria-label="K 線圖示範，可拖曳框選一段區間">
+          <!-- 由 JS 生成 -->
+        </svg>
+
+        <!-- 浮動面板 -->
+        <div class="sel-panel" id="selPanel" hidden>
+          <h5>
+            區間分析
+            <button type="button" id="panelClose" aria-label="關閉">×</button>
+          </h5>
+          <div class="sel-kv"><span>區間</span><span id="pvRange">—</span></div>
+          <div class="sel-kv"><span>K 線根數</span><span id="pvBars">—</span></div>
+          <div class="sel-kv"><span>區間漲跌</span><span id="pvChg">—</span></div>
+          <div class="sel-kv"><span>最高 / 最低</span><span id="pvHL">—</span></div>
+          <div class="sel-kv"><span>日均波動</span><span id="pvVol">—</span></div>
+          <div class="sel-sec">
+            <b>重點摘要</b>
+            <span style="font-size:var(--fs-xs);color:var(--text-2)" id="pvSum">—</span>
+          </div>
+          <div class="sel-sec">
+            <b>異常或趨勢</b>
+            <span style="font-size:var(--fs-xs);color:var(--text-2)" id="pvTrend">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cd-help">
+        拖曳框選區間　·　Alt＋拖曳平移　·　滾輪縮放　·　選取後面板自動避開選取區
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ⑧ 推介追蹤（對應主站 #/tracker）
+       ============================================================ -->
+  <section class="block" id="b8">
+    <div class="block-head">
+      <div class="block-idx" style="background:#7c3aed">8</div>
+      <div class="block-title">
+        <h2>推介追蹤</h2>
+        <p>過去推的標的 → 現在是賺是賠、有沒有到價</p>
+      </div>
+      <div class="block-meta">
+        對齊鍵 id（symbol@pickDate）<br>
+        <span id="trMeta">載入中</span>
+      </div>
+    </div>
+
+    <!-- 8-1 損益總覽 -->
+    <div class="card">
+      <div class="card-head-row">
+        <h3>損益總覽 <span class="hint">summary · 未結案與已結案分開算</span></h3>
+        <span class="meta-chip" id="trPnlMeta">—</span>
+      </div>
+      <div class="prob-grid" id="trSummary"></div>
+      <p class="card-foot" id="trPnlFoot">—</p>
+    </div>
+
+    <!-- 8-2 追蹤清單 -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-head-row">
+        <h3>追蹤清單 <span class="hint">records · 依推介日排序</span></h3>
+        <span class="meta-chip" id="trCount">—</span>
+      </div>
+      <div class="tr-table" id="trTable"></div>
+      <p class="card-foot" id="trFoot">—</p>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ⑨ 觀察清單（對應主站 #/watch）
+       ============================================================ -->
+  <section class="block" id="b9">
+    <div class="block-head">
+      <div class="block-idx" style="background:#0f766e">9</div>
+      <div class="block-title">
+        <h2>觀察清單</h2>
+        <p>感興趣但還沒出手的標的 → 清單與來源</p>
+      </div>
+      <div class="block-meta">
+        對齊鍵 symbol<br>
+        <span id="wlMeta">載入中</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head-row">
+        <h3>清單 <span class="hint">/api/watchlist</span></h3>
+        <span class="meta-chip" id="wlCount">—</span>
+      </div>
+      <div class="wl-list" id="wlList"></div>
+      <p class="card-foot" id="wlFoot">—</p>
+    </div>
+  </section>
+
+  <div class="foot-note" id="footNote">
+    <b>本頁已接入真實資料。</b>
+    所有數值來自既有 <code style="font-family:var(--mono);font-size:11px">/api/*</code> 端點即時計算，
+    每個區塊標示其資料來源與 <code style="font-family:var(--mono);font-size:11px">asOf</code>。
+    取不到的欄位會明確標示「缺什麼」，不以 0 或空白代替。
+    圖表仍以原生 SVG 手繪（零外部依賴）。
+  </div>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+     共用工具
+     ============================================================ */
+  var NS = 'http://www.w3.org/2000/svg';
+  var SYM = 'AAPL';
+
+  function $(id) { return document.getElementById(id); }
+
+  function nf(n, d) {
+    if (n == null || !isFinite(n)) return '—';
+    var s = Number(n).toFixed(d == null ? 0 : d);
+    var p = s.split('.');
+    p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return p.join('.');
+  }
+
+  function pct(n, d) {
+    if (n == null || !isFinite(n)) return '—';
+    return (n >= 0 ? '+' : '') + Number(n).toFixed(d == null ? 2 : d) + '%';
+  }
+
+  /* 不帶正負號的百分比。
+     機率、覆蓋率、權重這類「本來就只能是正的」數值若用 pct()，
+     會變成「+62.2%」被讀成漲幅——語義完全不同，必須分開。 */
+  function pctPlain(n, d) {
+    if (n == null || !isFinite(n)) return '—';
+    return Number(n).toFixed(d == null ? 1 : d) + '%';
+  }
+
+  /* 大額金額：478,834,000,000 → 4,788.34 億
+     財報數字動輒十一位數，直接印出千分位會長到無法在卡片裡讀。
+     中文以「億」為常用單位，保留兩位小數即可分出量級。 */
+  function fmtYi(n) {
+    if (n == null || !isFinite(n)) return '—';
+    var v = Number(n);
+    if (Math.abs(v) >= 1e8) return nf(v / 1e8, 2) + ' 億';
+    if (Math.abs(v) >= 1e4) return nf(v / 1e4, 2) + ' 萬';
+    return nf(v, 0);
+  }
+
+  /* 倍數或比率：0.628141 → 0.63x
+     成交量比、PCR 這類值不需要三位以上小數。 */
+  function fmtX(n, d) {
+    if (n == null || !isFinite(n)) return '—';
+    return Number(n).toFixed(d == null ? 2 : d) + 'x';
+  }
+
+  function svgEl(tag, attrs, text) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) {
+      if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+    }
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function clear(node) { while (node && node.firstChild) node.removeChild(node.firstChild); }
+
+  /* 資料狀態標籤：明確說出這塊資料從哪來、新不新 */
+  function srcTag(text, state) {
+    var s = document.createElement('span');
+    s.className = 'src-tag' + (state ? ' is-' + state : '');
+    s.textContent = text;
+    return s;
+  }
+
+  function errBox(title, detail) {
+    var d = document.createElement('div');
+    d.className = 'err-box';
+    var b = document.createElement('b');
+    b.textContent = title;
+    d.appendChild(b);
+    if (detail) {
+      var c = document.createElement('code');
+      c.textContent = detail;
+      d.appendChild(c);
+    }
+    return d;
+  }
+
+  /* 通用 fetch：把三種失敗（網路、HTTP、JSON）收斂成同一種結果物件 */
+  function getJson(url) {
+    return fetch(url, { headers: { Accept: 'application/json' } })
+      .then(function (r) {
+        if (!r.ok) {
+          return r.text().then(function (t) {
+            throw new Error('HTTP ' + r.status + ' ' + (t || '').slice(0, 120));
+          });
+        }
+        return r.json();
+      });
+  }
+
+  var state = {
+    therm: null, thermErr: null,
+    ana: null, anaErr: null,
+    fund: null, fundErr: null,
+    news: null, newsErr: null,
+    rrg: null, rrgErr: null,
+    vcp: null, vcpErr: null,
+    trk: null, trkErr: null,
+    watch: null, wlErr: null
+  };
+
+  /* ============================================================
+     ① 環境閘門 — 資料源 /api/market-thermometer
+     ------------------------------------------------------------
+     這個端點的關鍵設計（見 lib/market-thermometer.js）：
+     可用因子 <2 時回 temperature:'unknown' 且「刻意不砍風險預算」。
+     所以這裡不能把 unknown 畫成中性，必須畫成「無法判定」。
+     ============================================================ */
+  var TONE_BY_TEMP = {
+    hot:      { cls: 'tone-good', color: '#0f9d58' },
+    warm:     { cls: 'tone-good', color: '#0f9d58' },
+    neutral:  { cls: 'tone-neu',  color: '#5f6b7d' },
+    cool:     { cls: 'tone-warn', color: '#b45309' },
+    cold:     { cls: 'tone-bad',  color: '#b42318' },
+    unknown:  { cls: 'tone-mute', color: '#b4b2a9' }
+  };
+
+  function renderThermometer(d) {
+    var card = $('gateCard');
+    var arc = $('dialArc');
+    var C = 2 * Math.PI * 56;
+
+    var tone = TONE_BY_TEMP[d.temperature] || TONE_BY_TEMP.unknown;
+    var head = d.headwindCount || 0;
+    var avail = d.availableCount || (d.factors || []).length;
+
+    /* 圓弧填的是「逆風比例」，不是「溫度」。
+       逆風越多、弧越長 —— 這比填「熱度」更符合決策語義：
+       使用者要看的是「有多少條件在扣分」。 */
+    var frac = avail > 0 ? Math.min(1, head / avail) : 0;
+    arc.setAttribute('stroke', tone.color);
+    arc.setAttribute('stroke-dasharray',
+      (C * frac).toFixed(1) + ' ' + C.toFixed(1));
+
+    $('dialNum').textContent = head;
+    $('dialLabel').textContent = avail > 0 ? '／' + avail + ' 逆風' : '無法判定';
+
+    var v = $('gateVerdict');
+    v.className = 'gate-verdict ' + tone.cls;
+    v.textContent = (d.label || '—') +
+      (d.temperature === 'unknown' ? '（資料不足）' : '');
+
+    $('gateCoverage').textContent = '可判定 ' + avail + ' 項 · ' +
+      (d.summary ? '' : '') +
+      '順風 ' + (d.tailwindCount || 0) + ' / 中性 ' + (d.neutralCount || 0);
+
+    /* 因子列：每條橫條代表「離逆風門檻多近」，不是原始數值。
+       原始數值單位各異（%、pp、倍），畫在同一把尺上會誤導。 */
+    var box = $('factorRows');
+    clear(box);
+
+    (d.factors || []).forEach(function (f) {
+      var row = document.createElement('div');
+      row.className = 'factor-row';
+
+      var name = document.createElement('div');
+      name.className = 'factor-name';
+      name.textContent = f.label || f.key;
+      name.title = f.detail || '';
+
+      var bar = document.createElement('div');
+      bar.className = 'factor-bar';
+      var fill = document.createElement('i');
+
+      /* severity：把「距離門檻的程度」正規化成 0–1。
+         端點沒給 percentile 的因子（例如信用價差取樣太窄）
+         就退回用 state 給一個固定視覺重量，並在標籤上註明。 */
+      var sev = 0.5, col = 'var(--border-strong)';
+      if (f.state === 'headwind') { sev = 0.85; col = '#b45309'; }
+      else if (f.state === 'tailwind') { sev = 0.3; col = '#0f9d58'; }
+      else { sev = 0.5; col = '#b4b2a9'; }
+
+      fill.style.width = (sev * 100).toFixed(0) + '%';
+      fill.style.background = col;
+      bar.appendChild(fill);
+
+      var st = document.createElement('span');
+      st.className = 'factor-state ' + (
+        f.state === 'headwind' ? 'fs-head' :
+        f.state === 'tailwind' ? 'fs-tail' : 'fs-neu');
+      st.textContent = f.state === 'headwind' ? '逆風' :
+                       f.state === 'tailwind' ? '順風' : '中性';
+
+      row.appendChild(name);
+      row.appendChild(bar);
+      row.appendChild(st);
+      row.title = f.detail || '';
+      box.appendChild(row);
+
+      /* 註記：端點主動說明「為何不採用百分位」時，把它顯示出來。
+         這是難得的可信度訊號，不該埋在 JSON 裡。 */
+      if (f.percentileSkipped) {
+        var note = document.createElement('div');
+        note.className = 'gap-row';
+        note.style.marginTop = '-6px';
+        note.textContent = '⚠ ' + f.label + '：' + f.percentileSkipped;
+        box.appendChild(note);
+      }
+    });
+
+    var concl = $('gateConcl');
+    clear(concl);
+    var wrap = document.createElement('div');
+
+    var b = document.createElement('b');
+    b.textContent = '風險預算 ×' + nf(d.riskMultiplier, 2) +
+      '（' + nf(d.riskPct, 1) + '%）';
+
+    var p = document.createElement('p');
+    p.textContent = d.summary || '端點未提供摘要。';
+
+    wrap.appendChild(b);
+    wrap.appendChild(p);
+    concl.appendChild(wrap);
+
+    /* 規則說明：把「為什麼乘數是這個值」的規則寫出來，
+       否則使用者無法判斷 1.0 是「環境好」還是「資料不足」。 */
+    if (d.rule) {
+      var r = document.createElement('p');
+      r.style.cssText = 'font-size:var(--fs-xs);color:#7a4a06;margin-top:4px;opacity:.85';
+      r.textContent = '規則：' + d.rule;
+      wrap.appendChild(r);
+    }
+    if (d.conflicts && d.conflicts.length) {
+      var cf = document.createElement('p');
+      cf.style.cssText = 'font-size:var(--fs-xs);color:var(--danger);margin-top:4px';
+      cf.textContent = '⚠ 因子衝突：' + d.conflicts.length + ' 組';
+      wrap.appendChild(cf);
+    }
+
+    card.setAttribute('data-state', 'ready');
+  }
+
+  function renderThermometerError(e) {
+    $('gateVerdict').className = 'gate-verdict tone-mute';
+    $('gateVerdict').textContent = '無法取得';
+    $('dialLabel').textContent = '資料缺';
+    var box = $('gateConcl');
+    clear(box);
+    box.appendChild(errBox('市場溫度計取得失敗，本區塊不顯示任何推論。',
+      String(e && e.message || e)));
+    box.style.background = 'var(--danger-soft)';
+    box.style.borderColor = '#fbd5d0';
+  }
+
+  /* ============================================================
+     ② 個股立體 — 三面各自來自不同端點
+     ------------------------------------------------------------
+     技術面  /api/analyze            → score（0–100 技術評分）
+     基本面  /api/macro/:symbol      → interpretation.findings 正負向
+     消息面  /api/stock-news-ai      → sides.bull / sides.bear 則數
+
+     三者的「分數」定義完全不同，不可互相加總。
+     這裡刻意只做「並列」與「方向一致性判斷」，
+     不做「綜合分數」—— 那會製造一個沒有母體定義的數字。
+     ============================================================ */
+  var RAD = Math.PI / 180;
+
+  /* 分數格式：技術面是 49.1 這種一位小數，基本面／消息面是整數。
+     混排時統一規則，避免同一張圖上出現 49.1 / 67 / 67 的視覺不一致。 */
+  function fmtScore(v) {
+    if (v == null || !isFinite(v)) return '缺';
+    return Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10);
+  }
+
+  function radarPoint(v, deg) {
+    /* 中心 (160,150)、半徑 100。v 為 0–1。 */
+    var r = 100 * Math.max(0, Math.min(1, v));
+    return {
+      x: 160 + r * Math.cos(deg * RAD),
+      y: 150 + r * Math.sin(deg * RAD)
+    };
+  }
+
+  function renderR360() {
+    var ana = state.ana;
+    var fund = state.fund;
+    var news = state.news;
+
+    /* ---- 技術面：直接用 score ---- */
+    var techScore = ana ? ana.score : null;
+
+    /* ---- 基本面：把 findings 的 positive/neutral/negative 換成 0–100 ----
+       做法：pos 記 1 分、neutral 記 0.5、negative 記 0。
+       這是「傾向比例」而非「財報品質分數」，
+       所以不與其他兩面混算，只在標籤寫明計分方式。 */
+    var fundScore = null, fundDetail = '', fundCounts = null;
+    if (fund && fund.interpretation && fund.interpretation.findings) {
+      var fl = fund.interpretation.findings;
+      var c = { positive: 0, neutral: 0, negative: 0 };
+      fl.forEach(function (x) { if (c[x.stance] != null) c[x.stance]++; });
+      fundCounts = c;
+      var n = fl.length;
+      if (n > 0) {
+        fundScore = Math.round(((c.positive * 1 + c.neutral * 0.5) / n) * 100);
+        fundDetail = '＋' + c.positive + '／中性 ' + c.neutral + '／－' + c.negative +
+          '（共 ' + n + ' 項）';
+      }
+    }
+
+    /* ---- 消息面：多空則數換成 0–100 ----
+       純多空則數比，不含情緒強度（端點有 sentiment.score 但那是 -1~1 的
+       LLM 判斷，與則數比不同尺度，混用會產生矛盾數字）。
+       故只用 sides 的則數，並在標籤註明。 */
+    var newsScore = null, newsDetail = '', newsCounts = null;
+    if (news && news.sides) {
+      var bull = (news.sides.bull || []).length;
+      var bear = (news.sides.bear || []).length;
+      newsCounts = { bull: bull, bear: bear };
+      if (bull + bear > 0) {
+        newsScore = Math.round((bull / (bull + bear)) * 100);
+        newsDetail = '多 ' + bull + ' ／空 ' + bear;
+      }
+    }
+
+    /* ---- 畫雷達 ---- */
+    var vals = [techScore, fundScore, newsScore];
+    var degs = [-90, 30, 150];
+    var pts = [], has = false;
+
+    vals.forEach(function (v, i) {
+      if (v == null) {
+        /* 缺值不畫成 0 —— 0 分會被讀成「極差」。
+           退化為中心點並在數值標籤標「缺」。 */
+        pts.push(radarPoint(0, degs[i]));
+      } else {
+        has = true;
+        pts.push(radarPoint(v / 100, degs[i]));
+      }
+    });
+
+    var poly = $('radarPoly');
+    poly.setAttribute('points', pts.map(function (p) {
+      return p.x.toFixed(1) + ',' + p.y.toFixed(1);
+    }).join(' '));
+    poly.setAttribute('fill-opacity', has ? '.16' : '0');
+    poly.setAttribute('stroke-opacity', has ? '1' : '.25');
+
+    var dots = $('radarDots');
+    clear(dots);
+    pts.forEach(function (p, i) {
+      if (vals[i] == null) return;
+      dots.appendChild(svgEl('circle', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: 4 }));
+    });
+
+    var vbox = $('radarVals');
+    clear(vbox);
+    var valPos = [
+      { x: 160, y: 46 },     /* 技術：軸上方 */
+      { x: 262, y: 230 },    /* 基本面：右下 */
+      { x: 58, y: 230 }      /* 消息：左下 */
+    ];
+    vals.forEach(function (v, i) {
+      vbox.appendChild(svgEl('text',
+        { x: valPos[i].x, y: valPos[i].y, 'text-anchor': 'middle',
+          fill: v == null ? '#b4b2a9' : '#5f6b7d' },
+        v == null ? '缺' : fmtScore(v)));
+    });
+
+    /* ---- 逐面進度條 ---- */
+    var body = $('r360Body');
+    var rows = body.querySelectorAll('.face-row');
+    var meta = [
+      {
+        v: techScore,
+        asof: ana ? ('日線 ' + (ana.series && ana.series.daily
+          ? ana.series.daily.length + ' 根' : '') +
+          (ana.verdict ? ' · ' + ana.verdict.label : '')) : '缺',
+        color: 'var(--c2)'
+      },
+      {
+        v: fundScore,
+        asof: fund && fund.fundamentals
+          ? ('SEC ' + (fund.fundamentals.asOf || '') + ' · ' + fundDetail)
+          : '缺',
+        color: '#7f9cf5'
+      },
+      {
+        v: newsScore,
+        asof: news ? ('近 7 日 · ' + newsDetail) : '缺',
+        color: '#b9c8f7'
+      }
+    ];
+
+    meta.forEach(function (m, i) {
+      var row = rows[i];
+      if (!row) return;
+      var track = row.querySelector('.face-track i');
+      var vEl = row.querySelector('.face-v');
+      var asofEl = row.querySelector('.face-asof');
+      if (m.v == null) {
+        track.style.width = '0%';
+        track.style.background = 'repeating-linear-gradient(45deg,#e3e8ef,#e3e8ef 4px,#f4f6fa 4px,#f4f6fa 8px)';
+        vEl.textContent = '缺';
+        vEl.style.color = 'var(--text-3)';
+      } else {
+        track.style.width = m.v + '%';
+        track.style.background = m.color;
+        vEl.textContent = fmtScore(m.v);
+        vEl.style.color = '';
+      }
+      asofEl.textContent = m.asof;
+    });
+
+    /* ---- 背離判斷 ----
+       規則明寫：三面都有效才判背離；有缺值就說「缺哪一面」。
+       不把缺值當成 0 參與比較，否則會產生假的「背離」結論。 */
+    var div = $('divergeBox');
+    clear(div);
+    var avail = vals.filter(function (v) { return v != null; });
+
+    if (avail.length < 3) {
+      var missing = [];
+      if (techScore == null) missing.push('技術');
+      if (fundScore == null) missing.push('基本面');
+      if (newsScore == null) missing.push('消息');
+      div.className = 'diverge';
+      div.style.background = 'var(--warn-soft)';
+      div.style.borderColor = '#f3d9a4';
+      var mb = document.createElement('b');
+      mb.textContent = '缺少 ' + missing.join('、') + '，不做方向一致性判斷';
+      var mp = document.createElement('span');
+      mp.textContent = '三面缺一即無法比較。缺的那一面不是「中性」，是「未知」。';
+      div.appendChild(mb);
+      div.appendChild(mp);
+      return;
+    }
+
+    var mx = Math.max.apply(null, avail);
+    var mn = Math.min.apply(null, avail);
+    /* 浮點減法會產生 30.700000000000003 這種尾差，
+       對使用者是雜訊。四捨五入到一位小數再比較與顯示。 */
+    var spread = Math.round((mx - mn) * 10) / 10;
+    var names = ['技術', '基本面', '消息'];
+
+    div.className = 'diverge';
+    div.style.background = '';
+    div.style.borderColor = '';
+
+    var hb = document.createElement('b');
+    var sp = document.createElement('span');
+
+    if (spread <= 15) {
+      hb.textContent = '三面一致（落差 ' + spread + ' 分）';
+      sp.textContent = '技術 ' + techScore + '、基本面 ' + fundScore +
+        '、消息 ' + newsScore + '，差距在 15 分以內，方向未見分歧。';
+    } else {
+      var hiIdx = vals.indexOf(mx);
+      var loIdx = vals.indexOf(mn);
+      hb.textContent = '三面背離（落差 ' + spread + ' 分）';
+      /* names 本身已是「技術／基本面／消息」，不再補「面」字，
+         否則會出現「基本面面」這種疊字。
+         分數格式統一：技術面可能是 49.1 這種一位小數，
+         基本面／消息面是整數，直接串接會出現「52.3、83、67」
+         混排；統一用 fmtScore 去掉不必要的小數尾。 */
+      function fs(v) {
+        return Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10);
+      }
+      sp.textContent = names[hiIdx] + ' ' + fs(mx) + ' 分為三者最高，' +
+        names[loIdx] + ' ' + fs(mn) + ' 分最低' +
+        (vals[0] === mx ? '。依站內既有原則，技術訊號在其他面背離時不單獨作為進場依據。' : '。');
+    }    div.appendChild(hb);
+    div.appendChild(sp);
+  }
+
+  /* ============================================================
+     ② 個股立體 — 三面明細
+     ------------------------------------------------------------
+     雷達圖回答「幾分」，這幾張卡回答「為什麼」。
+     ============================================================ */
+
+  /* ---------- 2-1 技術面 ---------- */
+
+  function renderTechLevels() {
+    var d = state.ana;
+    var box = $('lvlList');
+    var meta = $('techMeta');
+    if (!box) return;
+    clear(box);
+
+    var lv = d && d.levels;
+    if (!lv) {
+      meta.textContent = '缺';
+      var no = document.createElement('div');
+      no.style.cssText = 'padding:10px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      no.textContent = state.anaErr ? '無法取得技術位：' + state.anaErr.message
+        : '未提供技術位';
+      box.appendChild(no);
+      return;
+    }
+
+    var px = d.priceData && d.priceData.price != null ? d.priceData.price
+      : (d.snapshot && d.snapshot.price);
+    if (px != null) meta.textContent = '現價 ' + nf(px, 2);
+
+    var rows = [];
+    (lv.supports || []).forEach(function (s, i) {
+      rows.push({ kind: '支撐', sup: true, price: s.price, touches: s.touches, d: s.distancePct, idx: i, total: (lv.supports||[]).length });
+    });
+    (lv.resistances || []).forEach(function (s, i) {
+      rows.push({ kind: '壓力', sup: false, price: s.price, touches: s.touches, d: s.distancePct, idx: i, total: (lv.resistances||[]).length });
+    });
+
+    /* 由近到遠排序：使用者關心的是「最近的在哪」，
+       端點給的是支撐一組、壓力一組，混在一起要按距離重排。 */
+    rows.sort(function (a, b) { return Math.abs(a.d) - Math.abs(b.d); });
+
+    rows.forEach(function (r) {
+      var row = document.createElement('div');
+      row.className = 'lvl-row';
+
+      var k = document.createElement('span');
+      k.className = 'lvl-kind ' + (r.sup ? 'is-sup' : 'is-res');
+      k.textContent = r.kind + ' ' + (r.idx + 1);
+
+      var p = document.createElement('span');
+      p.className = 'lvl-px';
+      p.textContent = nf(r.price, 2);
+      var dd = document.createElement('span');
+      dd.className = 'lvl-d';
+      dd.textContent = '  ' + pct(r.d, 2);
+      p.appendChild(dd);
+
+      var t = document.createElement('span');
+      t.className = 'lvl-touch';
+      t.textContent = r.touches + ' 次';
+
+      row.appendChild(k);
+      row.appendChild(p);
+      row.appendChild(t);
+      row.title = (r.sup ? '支撐' : '壓力') + ' ' + nf(r.price, 2) +
+        '，距現價 ' + pct(r.d, 2) + '，500 根內觸及 ' + r.touches + ' 次';
+      box.appendChild(row);
+    });
+
+    if (!rows.length) {
+      var e = document.createElement('div');
+      e.style.cssText = 'padding:10px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      e.textContent = '此區間內未偵測到有效支撐或壓力';
+      box.appendChild(e);
+    }
+  }
+
+  function renderMaTable() {
+    var d = state.ana;
+    var box = $('maList');
+    if (!box) return;
+    clear(box);
+
+    var sn = d && d.snapshot;
+    var mas = sn && sn.mas;
+    if (!mas || !mas.length) {
+      var no = document.createElement('div');
+      no.style.cssText = 'padding:10px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      no.textContent = '未提供均線資料';
+      box.appendChild(no);
+      return;
+    }
+
+    var px = sn.price != null ? sn.price : (d.priceData && d.priceData.price);
+    var above = 0;
+
+    mas.forEach(function (m) {
+      var dev = px != null && m.value ? ((px - m.value) / m.value) * 100 : null;
+      var isAbove = dev != null && dev >= 0;
+      if (isAbove) above++;
+
+      var row = document.createElement('div');
+      row.className = 'ma-row ' + (isAbove ? 'is-above' : 'is-below');
+
+      var k = document.createElement('span');
+      k.className = 'ma-k';
+      k.textContent = m.label || ('MA' + m.period);
+
+      var p = document.createElement('span');
+      p.className = 'ma-px';
+      p.textContent = nf(m.value, 2);
+
+      var dv = document.createElement('span');
+      dv.className = 'ma-dev';
+      dv.textContent = dev != null ? pct(dev, 2) : '—';
+
+      var sl = document.createElement('span');
+      sl.className = 'ma-slope';
+      /* 斜率是「每日 %」，正值代表均線上彎。
+         0.14 這種小數要用兩位才看得出方向差異。 */
+      sl.textContent = m.slopePct != null ? pct(m.slopePct, 2) : '—';
+      sl.style.color = m.slopePct == null ? 'var(--text-3)'
+        : m.slopePct >= 0 ? 'var(--up)' : 'var(--down)';
+
+      row.appendChild(k);
+      row.appendChild(p);
+      row.appendChild(dv);
+      row.appendChild(sl);
+      row.title = (m.label || 'MA' + m.period) + ' = ' + nf(m.value, 2) +
+        '，乖離 ' + (dev != null ? pct(dev, 2) : '—') +
+        '，斜率 ' + (m.slopePct != null ? pct(m.slopePct, 2) + '/日' : '—');
+      box.appendChild(row);
+    });
+
+    /* 補一行小結：幾條之上是判斷「均線多空排列」的直接依據，
+       和 3-1 的 maPosition 維度互相對應（那維度滿分 22 分，
+       就是按「站上幾條」給分的）。 */
+    var sum = document.createElement('div');
+    sum.style.cssText = 'padding-top:7px;font-size:var(--fs-xs);color:var(--text-3);line-height:1.55';
+    sum.textContent = '現價站上 ' + above + ' / ' + mas.length + ' 條均線';
+    box.appendChild(sum);
+  }
+
+  function renderFib() {
+    var d = state.ana;
+    var box = $('fibWrap');
+    if (!box) return;
+    clear(box);
+
+    var lv = d && d.levels;
+    var fib = lv && lv.fib;
+    if (!fib || !fib.levels || !fib.levels.length) {
+      var no = document.createElement('div');
+      no.style.cssText = 'padding:10px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      no.textContent = '未提供斐波那契回撤';
+      box.appendChild(no);
+      return;
+    }
+
+    var hi = fib.high, lo = fib.low;
+    var span = hi - lo;
+    var px = d.priceData && d.priceData.price != null ? d.priceData.price
+      : (d.snapshot && d.snapshot.price);
+
+    /* 七檔價位畫在一條縱尺上，位置依真實價格比例。
+       高點在上、低點在下，所以 y 用 (hi - price) / span。 */
+    var scale = document.createElement('div');
+    scale.className = 'fib-scale';
+
+    fib.levels.forEach(function (f) {
+      var t = document.createElement('div');
+      /* 0% / 100% / 50% / 61.8% 是市場最常引用的關卡，加粗 */
+      var major = f.ratio === 0 || f.ratio === 1 || f.ratio === 0.5 || Math.abs(f.ratio - 0.618) < 1e-9;
+      t.className = 'fib-tick' + (major ? ' is-major' : '');
+      t.style.top = ((hi - f.price) / span * 100) + '%';
+
+      var line = document.createElement('i');
+      var lab = document.createElement('span');
+      lab.textContent = f.label + ' ' + nf(f.price, 2);
+
+      t.appendChild(line);
+      t.appendChild(lab);
+      scale.appendChild(t);
+    });
+
+    /* 現價標記：一條藍色虛線橫過整條尺，比圓點更容易在密排的檔位間辨識 */
+    if (px != null && px <= hi && px >= lo) {
+      var mark = document.createElement('div');
+      mark.className = 'fib-mark';
+      mark.style.top = ((hi - px) / span * 100) + '%';
+      var em = document.createElement('em');
+      em.textContent = '現價 ' + nf(px, 2);
+      mark.appendChild(em);
+      scale.appendChild(mark);
+    }
+    box.appendChild(scale);
+
+    /* 三個區間的高低點：20 日看短線震盪、60 日看波段、252 日看年度格局 */
+    var rg = document.createElement('div');
+    rg.className = 'fib-ranges';
+    [['range20', '20 日'], ['range60', '60 日'], ['range252', '252 日']].forEach(function (pair) {
+      var r = lv[pair[0]];
+      if (!r) return;
+      var s = document.createElement('span');
+      s.innerHTML = pair[1] + ' <b>' + nf(r.low, 2) + ' – ' + nf(r.high, 2) + '</b>';
+      rg.appendChild(s);
+    });
+    box.appendChild(rg);
+  }
+
+  function renderRationale() {
+    var d = state.ana;
+    var box = $('ratList');
+    var foot = $('techFoot');
+    if (!box) return;
+    clear(box);
+
+    var rat = d && d.rationale;
+    if (!rat || !rat.length) {
+      var no = document.createElement('div');
+      no.style.cssText = 'padding:10px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      no.textContent = '未提供判斷依據';
+      box.appendChild(no);
+      if (foot) foot.textContent = '判斷依據由端點依技術指標規則生成，不是 AI 自由敘述。';
+      return;
+    }
+
+    rat.forEach(function (r) {
+      var it = document.createElement('div');
+      it.className = 'rat-item';
+
+      var b = document.createElement('b');
+      b.textContent = r.title || '';
+      var p = document.createElement('p');
+      p.textContent = r.body || '';
+
+      it.appendChild(b);
+      it.appendChild(p);
+      box.appendChild(it);
+    });
+
+    if (foot) {
+      var dq = d.dataQuality;
+      var parts = [];
+      if (dq) {
+        parts.push('K 線 ' + dq.bars + ' 根');
+        parts.push('60 日缺口 ' + dq.gaps60 + '（' + pctPlain(dq.gapPct, 2) + '）');
+        parts.push(dq.lastBarSettled ? '最後一根已結算' : '最後一根未結算（盤中）');
+      }
+      var vcp = d.vcpBreakout;
+      if (vcp) {
+        parts.push('VCP 突破判定：' + (vcp.label || (vcp.state === 'miss' ? '未達門檻' : vcp.state)));
+      }
+      foot.textContent = parts.join('；') + '。';
+    }
+  }
+
+  /* ---------- 2-1b 技術快照與趨勢模板 ---------- */
+
+  function renderSnapshot() {
+    var d = state.ana;
+    var grid = $('snapGrid');
+    var meta = $('snapMeta');
+    var list = $('stageList');
+    var foot = $('snapFoot');
+    if (!grid) return;
+    clear(grid);
+    if (list) clear(list);
+
+    var s = d && d.snapshot;
+    if (!s) {
+      meta.textContent = '缺';
+      grid.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--text-3);' +
+        'grid-column:1/-1;padding:8px 0">' +
+        (state.anaErr ? '無法取得快照：' + state.anaErr.message : '未提供技術快照') +
+        '</div>';
+      if (foot) foot.textContent = '缺資料時整區留說明，不畫空卡。';
+      return;
+    }
+
+    meta.textContent = 'RSI ' + nf(s.rsi, 1) + ' · ATR ' + pctPlain(s.atrPct, 2);
+
+    var cells = [];
+    if (s.rsi != null) {
+      /* RSI 的判讀門檻是約定俗成的：70 以上超買、30 以下超賣。
+         直接給數字而不給區間，使用者就得自己記門檻。 */
+      var rsiTone = s.rsi >= 70 ? '超買' : s.rsi <= 30 ? '超賣' : '中性區間';
+      cells.push({ k: 'RSI(14)', v: nf(s.rsi, 1), sub: rsiTone,
+        tone: s.rsi >= 70 ? 'up' : s.rsi <= 30 ? 'down' : '' });
+    }
+    if (s.macd) {
+      cells.push({ k: 'MACD 柱', v: nf(s.macd.hist, 2),
+        sub: s.macd.hist < 0 ? '綠柱（動能偏弱）' : '紅柱（動能偏強）',
+        tone: s.macd.hist < 0 ? 'down' : 'up' });
+      cells.push({ k: 'DIF / DEA', v: nf(s.macd.dif, 2),
+        sub: 'DEA ' + nf(s.macd.dea, 2) });
+    }
+    if (s.atrPct != null) {
+      cells.push({ k: 'ATR / 股價', v: pctPlain(s.atrPct, 2),
+        sub: s.atr != null ? 'ATR ' + nf(s.atr, 2) : '' });
+    }
+    if (s.boll) {
+      cells.push({ k: '布林帶寬', v: pctPlain(s.boll.bandwidthPct, 2),
+        sub: '上 ' + nf(s.boll.upper, 2) + ' / 下 ' + nf(s.boll.lower, 2) });
+    }
+    if (s.volume) {
+      cells.push({ k: '量能比', v: fmtX(s.volume.ratio),
+        sub: 'RVOL ' + fmtX(s.volume.rvol),
+        tone: s.volume.ratio >= 1 ? 'up' : '' });
+    }
+    if (s.trendSlope != null) {
+      cells.push({ k: '60 日趨勢斜率', v: pct(s.trendSlope, 3),
+        sub: '每日 %', tone: s.trendSlope >= 0 ? 'up' : 'down' });
+    }
+    if (s.ret63 != null) {
+      cells.push({ k: '63 日報酬', v: pct(s.ret63 * 100, 2), sub: '約一季',
+        tone: s.ret63 >= 0 ? 'up' : 'down' });
+    }
+    if (s.distMa20Atr != null) {
+      cells.push({ k: '距 MA20（ATR 倍）', v: nf(s.distMa20Atr, 2),
+        sub: '正值在均線上方' });
+    }
+    if (s.convergence) {
+      /* convergence 是均線收斂度：now 越小代表均線越糾結，
+         是突破前的典型形態。prev 是前一週期，用來看方向。 */
+      cells.push({ k: '均線收斂度', v: nf(s.convergence.now, 2),
+        sub: '前期 ' + nf(s.convergence.prev, 2) +
+          (s.convergence.now < s.convergence.prev ? '（收斂中）' : '（發散中）') });
+    }
+
+    cells.forEach(function (c) {
+      var cell = document.createElement('div');
+      cell.className = 'snap-cell';
+      var sp = document.createElement('span');
+      sp.textContent = c.k;
+      var b = document.createElement('b');
+      b.textContent = c.v;
+      if (c.tone === 'up') b.style.color = 'var(--up)';
+      else if (c.tone === 'down') b.style.color = 'var(--down)';
+      cell.appendChild(sp);
+      cell.appendChild(b);
+      if (c.sub) {
+        var em = document.createElement('em');
+        em.textContent = c.sub;
+        cell.appendChild(em);
+      }
+      grid.appendChild(cell);
+    });
+
+    /* Stage 2 趨勢模板：八項條件，全過才符合 Minervini 的上升趨勢定義。
+       這比單看「站上幾條均線」嚴格得多，是判斷「現在進場安不安全」的核心。 */
+    if (list && s.stage2) {
+      var st = s.stage2;
+      var checks = [
+        ['股價 > MA50', st.aboveMa50],
+        ['股價 > MA150', st.aboveMa150],
+        ['股價 > MA200', st.aboveMa200],
+        ['MA150 > MA200', st.ma150AboveMa200],
+        ['MA50 > MA150/200', st.ma50AboveLong],
+        ['MA200 向上', st.ma200Rising]
+      ];
+      var passN = 0;
+      checks.forEach(function (c) {
+        var ok = !!c[1];
+        if (ok) passN++;
+        var row = document.createElement('div');
+        row.className = 'stage-row';
+        var ck = document.createElement('i');
+        ck.className = 'stage-ck ' + (ok ? 'ok' : 'no');
+        ck.textContent = ok ? '✓' : '';
+        var tx = document.createElement('span');
+        tx.className = 'stage-txt';
+        tx.textContent = c[0];
+        var v = document.createElement('span');
+        v.className = 'stage-v';
+        v.textContent = ok ? '符合' : '不符';
+        row.appendChild(ck);
+        row.appendChild(tx);
+        row.appendChild(v);
+        list.appendChild(row);
+      });
+
+      /* 距離 52 週高低的兩項是「位置」而非「條件」，
+         但同樣決定風險，所以一起列。 */
+      if (st.pctFrom52wHigh != null) {
+        var r2 = document.createElement('div');
+        r2.className = 'stage-row';
+        var c2 = document.createElement('i');
+        c2.className = 'stage-ck ok';
+        c2.textContent = '·';
+        var t2 = document.createElement('span');
+        t2.className = 'stage-txt';
+        t2.textContent = '距 52 週高點';
+        var v2 = document.createElement('span');
+        v2.className = 'stage-v';
+        v2.textContent = '-' + nf(st.pctFrom52wHigh, 2) + '%';
+        r2.appendChild(c2); r2.appendChild(t2); r2.appendChild(v2);
+        list.appendChild(r2);
+      }
+      if (st.pctAbove52wLow != null) {
+        var r3 = document.createElement('div');
+        r3.className = 'stage-row';
+        var c3 = document.createElement('i');
+        c3.className = 'stage-ck ok';
+        c3.textContent = '·';
+        var t3 = document.createElement('span');
+        t3.className = 'stage-txt';
+        t3.textContent = '高於 52 週低點';
+        var v3 = document.createElement('span');
+        v3.className = 'stage-v';
+        v3.textContent = '+' + nf(st.pctAbove52wLow, 2) + '%';
+        r3.appendChild(c3); r3.appendChild(t3); r3.appendChild(v3);
+        list.appendChild(r3);
+      }
+
+      if (foot) {
+        var fp2 = [];
+        fp2.push('趨勢模板 ' + passN + ' / ' + checks.length + ' 項符合' +
+          (passN === checks.length ? '——完整上升趨勢結構' : '——結構尚未完整') +
+          '（另列 52 週位置兩項供參考）');
+        if (s.vcp) {
+          fp2.push('VCP 收斂 ' + s.vcp.contractingPairs + ' / ' + s.vcp.pairs +
+            ' 對，區間振幅 ' + pctPlain(s.vcp.rangePct, 2) +
+            (s.vcp.fallback ? '（資料不足，採用備用計算）' : ''));
+        }
+        fp2.push('趨勢模板為 Minervini 的 Stage 2 判準，只描述「現在的結構」，不是買賣建議');
+        foot.textContent = fp2.join('。') + '。';
+      }
+    }
+  }
+
+  /* ---------- 2-2 進階技術分析 ---------- */
+
+  var advActive = 0;
+
+  function renderAdv() {
+    var d = state.ana;
+    var tabs = $('advTabs');
+    var body = $('advBody');
+    var meta = $('advMeta');
+    var foot = $('advFoot');
+    if (!tabs || !body) return;
+    clear(tabs);
+
+    var at = d && d.advancedTools;
+    if (!at || !at.modules || !at.modules.length) {
+      meta.textContent = '缺';
+      body.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--text-3)">' +
+        (state.anaErr ? '無法取得進階分析：' + state.anaErr.message : '未提供進階技術分析') +
+        '</div>';
+      foot.textContent = '這四個模組都需要額外的成交量分佈或期權資料，缺資料時整區不顯示。';
+      return;
+    }
+
+    meta.textContent = at.availableCount + ' / ' + at.totalCount + ' 可用';
+
+    at.modules.forEach(function (m, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'adv-tab' + (i === advActive ? ' is-active' : '');
+      b.textContent = m.title || m.key;
+      b.setAttribute('role', 'tab');
+      if (!m.available) {
+        b.style.opacity = '.5';
+        b.title = '此模組資料不可用';
+      }
+      b.addEventListener('click', function () {
+        advActive = i;
+        renderAdv();
+      });
+      tabs.appendChild(b);
+    });
+
+    var m = at.modules[advActive] || at.modules[0];
+    clear(body);
+
+    if (!m.available) {
+      body.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--text-3);padding:8px 0">' +
+        (m.title || m.key) + ' 目前無可用資料。</div>';
+      foot.textContent = '模組不可用通常是因為該標的成交量太薄或無期權鏈。';
+      return;
+    }
+
+    if (m.subtitle) {
+      var sub = document.createElement('div');
+      sub.className = 'adv-sub';
+      sub.textContent = m.subtitle;
+      body.appendChild(sub);
+    }
+
+    /* 進場與停損條件分兩欄並列。
+       兩欄的顏色不同：進場用品牌藍、停損用綠色（跌），
+       和全域的漲紅跌綠慣例一致。 */
+    var conds = document.createElement('div');
+    conds.className = 'adv-conds';
+
+    [['進場條件', m.entry, 'var(--brand)'], ['停損條件', m.stop, '#0f9d58']].forEach(function (grp) {
+      var col = document.createElement('div');
+      col.className = 'adv-col';
+
+      var h5 = document.createElement('h5');
+      var dot = document.createElement('i');
+      dot.style.background = grp[2];
+      h5.appendChild(dot);
+      h5.appendChild(document.createTextNode(grp[0]));
+      col.appendChild(h5);
+
+      (grp[1] || []).forEach(function (c) {
+        var it = document.createElement('div');
+        var met = c.status === 'met';
+        it.className = 'adv-item ' + (met ? 'is-met' : 'is-not');
+
+        var b = document.createElement('b');
+        b.textContent = c.label || c.id;
+        var p = document.createElement('p');
+        p.textContent = c.detail || '';
+        var em = document.createElement('em');
+        em.textContent = (met ? '● ' : '○ ') + (c.statusText || (met ? '已成立' : '未成立'));
+
+        it.appendChild(b);
+        it.appendChild(p);
+        it.appendChild(em);
+        col.appendChild(it);
+      });
+
+      conds.appendChild(col);
+    });
+    body.appendChild(conds);
+
+    /* 各模組的關鍵數值：只挑判讀必要的，
+       完整 data 物件動輒 15 鍵，全列會把卡片撐成表格。 */
+    var kv = [];
+    var g = m.data || {};
+    if (m.key === 'vrvp') {
+      if (g.poc != null) kv.push(['POC', nf(g.poc, 2)]);
+      if (g.vah != null) kv.push(['VAH', nf(g.vah, 2)]);
+      if (g.val != null) kv.push(['VAL', nf(g.val, 2)]);
+      if (g.posText) kv.push(['價值區位置', g.posText]);
+      if (g.distToPOCPct != null) kv.push(['距 POC', pct(g.distToPOCPct, 2)]);
+      if (g.valueAreaPct != null) kv.push(['價值區涵蓋', pctPlain(g.valueAreaPct, 1)]);
+      if (g.pocTouches != null) kv.push(['POC 觸及', g.pocTouches + ' 次']);
+    } else if (m.key === 'avwap') {
+      if (g.aboveCount != null) kv.push(['站上錨定均價', g.aboveCount + ' / ' + g.totalCount]);
+    } else if (m.key === 'fvg') {
+      if (g.totalFound != null) kv.push(['偵測到的缺口', g.totalFound]);
+      if (g.activeCount != null) kv.push(['未回補', g.activeCount]);
+      if (g.filledCount != null) kv.push(['已回補', g.filledCount]);
+      if (g.minGapPct != null) kv.push(['最小缺口', pctPlain(g.minGapPct * 100, 2)]);
+    } else if (m.key === 'gex') {
+      if (g.putWall != null) kv.push(['Put Wall', nf(g.putWall, 2)]);
+      if (g.callWall != null) kv.push(['Call Wall', nf(g.callWall, 2)]);
+      if (g.zeroGamma != null) kv.push(['Zero Gamma', nf(g.zeroGamma, 2)]);
+      if (g.pcr != null) kv.push(['PCR', fmtX(g.pcr)]);
+      if (g.expiration) kv.push(['到期日', g.expiration]);
+      if (g.dte != null) kv.push(['DTE', g.dte + ' 天']);
+    }
+
+    if (kv.length) {
+      var grid = document.createElement('div');
+      grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));' +
+        'gap:8px;margin-top:12px';
+      kv.forEach(function (p2) {
+        var cell = document.createElement('div');
+        cell.style.cssText = 'padding:7px 9px;border-radius:var(--radius-sm);' +
+          'background:var(--surface-2);border:1px solid var(--border)';
+        var s = document.createElement('span');
+        s.style.cssText = 'display:block;font-size:var(--fs-xs);color:var(--text-3);margin-bottom:1px';
+        s.textContent = p2[0];
+        var b2 = document.createElement('b');
+        b2.style.cssText = 'font-size:var(--fs-sm);font-variant-numeric:tabular-nums';
+        b2.textContent = p2[1];
+        cell.appendChild(s);
+        cell.appendChild(b2);
+        grid.appendChild(cell);
+      });
+      body.appendChild(grid);
+    }
+
+    /* 平台支援資訊：這些模組在 TradingView 等平台有現成指標，
+       使用者需要知道去哪裡畫，否則這些分析無法複製到自己的圖表。 */
+    if (m.platforms && m.platforms.length) {
+      var pf = document.createElement('div');
+      pf.style.cssText = 'margin-top:10px;font-size:var(--fs-xs);color:var(--text-3);line-height:1.55';
+      pf.textContent = '可用平台：' + m.platforms.map(function (p3) {
+        return typeof p3 === 'string' ? p3 : (p3.name || p3.label || '');
+      }).filter(Boolean).join('、');
+      body.appendChild(pf);
+    }
+
+    foot.textContent = '進場與停損條件由端點依即時價位計算，status 為「未成立」代表條件尚未觸發，不是看空訊號。';
+  }
+
+  /* ---------- 2-3 基本面 ---------- */
+
+  function renderFund() {
+    var d = state.fund;
+    var box = $('fundMetrics');
+    var meta = $('fundMeta');
+    var foot = $('fundFoot');
+    if (!box) return;
+    clear(box);
+
+    var f = d && d.fundamentals;
+    if (!f || !f.available) {
+      meta.textContent = '缺';
+      box.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--text-3);padding:8px 0;' +
+        'grid-column:1/-1">' +
+        (state.fundErr ? '無法取得財報：' + state.fundErr.message
+          : '此標的無 SEC 申報資料（多為非美股或 ETF，SEC XBRL 不涵蓋）') +
+        '</div>';
+      clear($('balWrap')); clear($('filList'));
+      foot.textContent = '非美股標的沒有 SEC 財報可抓，這不是錯誤，是資料來源的覆蓋範圍限制。';
+      return;
+    }
+
+    meta.textContent = (f.entityName || '') + ' · ' + (f.asOf || '');
+
+    var mt = f.metrics || {};
+    var cells = [];
+
+    if (mt.revenue && mt.revenue.value != null) {
+      cells.push({ k: '營收（' + (mt.revenue.basis || '') + '）', v: fmtYi(mt.revenue.value),
+        sub: mt.revenue.yoy != null ? '同比 ' + pct(mt.revenue.yoy, 1) : '' });
+    }
+    if (mt.netIncome && mt.netIncome.value != null) {
+      cells.push({ k: '淨利', v: fmtYi(mt.netIncome.value), sub: mt.netIncome.to || '' });
+    }
+    if (mt.epsDiluted && mt.epsDiluted.value != null) {
+      cells.push({ k: '稀釋 EPS', v: nf(mt.epsDiluted.value, 2),
+        sub: (mt.epsDiluted.period === 'year' ? '年度' : mt.epsDiluted.period || '') });
+    }
+    [['grossMargin', '毛利率'], ['operatingMargin', '營業利益率'],
+     ['netMargin', '淨利率'], ['debtRatio', '負債比'], ['roe', 'ROE']].forEach(function (p) {
+      if (mt[p[0]] == null) return;
+      cells.push({ k: p[1], v: pctPlain(mt[p[0]], 2), sub: '' });
+    });
+
+    cells.forEach(function (c) {
+      var cell = document.createElement('div');
+      cell.className = 'fm-cell';
+      var s = document.createElement('span');
+      s.textContent = c.k;
+      var b = document.createElement('b');
+      b.textContent = c.v;
+      cell.appendChild(s);
+      cell.appendChild(b);
+      if (c.sub) {
+        var e = document.createElement('em');
+        e.textContent = c.sub;
+        cell.appendChild(e);
+      }
+      box.appendChild(cell);
+    });
+
+    /* roeNote 是端點自己產生的警示（本檔 117.92% 是因為庫藏股導致權益縮小）。
+       這種「數字看起來很漂亮但意義不同」的情況必須在數字旁邊說明，
+       否則使用者會拿來跟同業比。 */
+    if (mt.roeNote) {
+      var note = document.createElement('div');
+      note.className = 'fm-note';
+      note.textContent = mt.roeNote;
+      box.appendChild(note);
+    }
+
+    /* 資產負債：一條堆疊長條，負債 + 權益 = 資產 */
+    var bal = f.balance || {};
+    var bw = $('balWrap');
+    if (bw) {
+      clear(bw);
+      var A = bal.assets && bal.assets.value, L = bal.liabilities && bal.liabilities.value,
+          E = bal.equity && bal.equity.value;
+      if (A && L != null && E != null && A > 0) {
+        var bar = document.createElement('div');
+        bar.className = 'bal-bar';
+        var li = document.createElement('i');
+        li.style.cssText = 'width:' + (L / A * 100) + '%;background:#f0a8a2';
+        li.textContent = '負債 ' + Math.round(L / A * 100) + '%';
+        var ei = document.createElement('i');
+        ei.style.cssText = 'width:' + (E / A * 100) + '%;background:#8fc9a8';
+        ei.textContent = '權益 ' + Math.round(E / A * 100) + '%';
+        bar.appendChild(li);
+        bar.appendChild(ei);
+        bw.appendChild(bar);
+
+        var rows = document.createElement('div');
+        rows.className = 'bal-rows';
+        [['總資產', A], ['總負債', L], ['股東權益', E]].forEach(function (r) {
+          var row = document.createElement('div');
+          row.className = 'bal-row';
+          var s = document.createElement('span');
+          s.textContent = r[0];
+          var b = document.createElement('b');
+          b.textContent = fmtYi(r[1]);
+          row.appendChild(s);
+          row.appendChild(b);
+          rows.appendChild(row);
+        });
+        bw.appendChild(rows);
+      } else {
+        bw.innerHTML = '<div style="font-size:var(--fs-xs);color:var(--text-3)">未提供完整資產負債</div>';
+      }
+    }
+
+    /* 申報清單：只列最近 5 筆，全部列會佔掉整張卡 */
+    var fl = $('filList');
+    if (fl) {
+      clear(fl);
+      var filings = (f.filings || []).slice(0, 5);
+      filings.forEach(function (x) {
+        var row = document.createElement('div');
+        row.className = 'fil-row';
+
+        var fm = document.createElement('span');
+        fm.className = 'fil-form';
+        fm.textContent = x.form || '—';
+
+        var dt = document.createElement('span');
+        dt.className = 'fil-date';
+        dt.textContent = x.filedAt || '';
+
+        var a = document.createElement('a');
+        a.href = x.url || '#';
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = 'SEC ↗';
+
+        row.appendChild(fm);
+        row.appendChild(dt);
+        row.appendChild(a);
+        fl.appendChild(row);
+      });
+
+      if (!filings.length) {
+        var nf2 = document.createElement('div');
+        nf2.style.cssText = 'font-size:var(--fs-xs);color:var(--text-3)';
+        nf2.textContent = '近期無申報紀錄';
+        fl.appendChild(nf2);
+      }
+
+      /* gaps 說明「哪些數字抓不到」。這也是必須顯示的：
+         使用者看到空白要知道是「沒有」還是「抓不到」。 */
+      if (f.gaps && f.gaps.length) {
+        var gp = document.createElement('div');
+        gp.className = 'fil-gap';
+        gp.textContent = '缺口：' + f.gaps.join('、') + '——這些項目在原始 XBRL 中不可用，非計算失敗。';
+        fl.appendChild(gp);
+      }
+    }
+
+    var fp = [];
+    if (d.macroBackdrop) {
+      var mb = d.macroBackdrop;
+      var mbs = [];
+      if (mb.fedTargetUpper) mbs.push('政策利率上限 ' + pctPlain(mb.fedTargetUpper.value, 2));
+      if (mb.dgs10) mbs.push('10Y ' + pctPlain(mb.dgs10.value, 2));
+      if (mb.termSpread) mbs.push('期限利差 ' + pct(mb.termSpread.value, 2));
+      if (mbs.length) fp.push('宏觀背景：' + mbs.join('、'));
+    }
+    if (f.source) fp.push('來源 ' + f.source);
+    if (d.sources && d.sources.length) {
+      fp.push('資料源 ' + d.sources.map(function (s) { return s.name; }).join('、'));
+    }
+    foot.textContent = fp.join('。') + '。';
+  }
+
+  /* ---------- 2-4 消息面 ---------- */
+
+  function renderNews() {
+    var d = state.news;
+    var box = $('newsAi');
+    var meta = $('newsMeta');
+    var foot = $('newsFoot');
+    if (!box) return;
+    clear(box);
+
+    if (!d || !d.ai) {
+      meta.textContent = '缺';
+      box.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--text-3)">' +
+        (state.newsErr ? '無法取得新聞：' + state.newsErr.message : '未提供新聞分析') + '</div>';
+      clear($('evList')); clear($('sidesWrap')); clear($('newsList'));
+      foot.textContent = '新聞來源為公開 RSS，無法取得時不臆測。';
+      return;
+    }
+
+    var ai = d.ai;
+    var items = (d.news && d.news.items) || [];
+    /* news.count 是端點的候選池大小，items 才是實際回傳的清單長度。
+       兩者常不相同（實測 count=30、items=10），
+       標頭必須用 items.length，否則會寫「30 則」但清單只有 10 條。 */
+    var poolN = (d.news && d.news.totalBeforeLimit) || null;
+    meta.textContent = items.length + ' 則' +
+      (poolN && poolN > items.length ? '（候選池 ' + poolN + ' 則）' : '') +
+      (d.news && d.news.window ? ' · ' + d.news.window.days + ' 日窗口' : '');
+
+    /* AI 摘要本體 */
+    if (ai.summary) {
+      var sum = document.createElement('div');
+      sum.className = 'news-summary';
+      sum.textContent = ai.summary;
+      box.appendChild(sum);
+    }
+
+    var chips = document.createElement('div');
+    chips.className = 'ai-chips';
+
+    var sentCn = { positive: '偏多', negative: '偏空', mixed: '多空交雜', neutral: '中性' };
+    var sc = document.createElement('span');
+    sc.className = 'ai-chip ' + (ai.sentiment === 'positive' ? 'is-bull'
+      : ai.sentiment === 'negative' ? 'is-bear' : '');
+    sc.textContent = '情緒 ' + (sentCn[ai.sentiment] || ai.sentiment);
+    chips.appendChild(sc);
+
+    if (ai.score != null) {
+      var scc = document.createElement('span');
+      scc.className = 'ai-chip';
+      /* score 是 -1 ~ +1 的方向分數。用 pct 會變成「+5.0%」被誤讀成漲幅，
+         這裡顯示原始分值。 */
+      scc.textContent = '方向分 ' + (ai.score > 0 ? '+' : '') + Number(ai.score).toFixed(2);
+      chips.appendChild(scc);
+    }
+    if (ai.confidence) {
+      var cf = document.createElement('span');
+      cf.className = 'ai-chip';
+      cf.textContent = '判讀信心 ' + ({ high: '高', medium: '中', low: '低' }[ai.confidence] || ai.confidence);
+      chips.appendChild(cf);
+    }
+    if (ai.mode) {
+      var md = document.createElement('span');
+      md.className = 'ai-chip';
+      md.textContent = ai.mode === 'llm' ? 'AI 判讀' : '規則判讀';
+      chips.appendChild(md);
+    }
+    if (ai.adjusted) {
+      var adj = document.createElement('span');
+      adj.className = 'ai-chip';
+      adj.textContent = '已由價格校正';
+      adj.title = 'AI 的情緒分數會依當日實際價格表現調整，避免文字判讀與行情脫節';
+      chips.appendChild(adj);
+    }
+    box.appendChild(chips);
+
+    /* 關鍵事件 */
+    var ev = $('evList');
+    if (ev) {
+      clear(ev);
+      (ai.keyEvents || []).forEach(function (e) {
+        var row = document.createElement('div');
+        row.className = 'ev-row';
+
+        var dot = document.createElement('i');
+        dot.className = 'ev-dot';
+        dot.style.background = e.impact === 'positive' ? 'var(--up)'
+          : e.impact === 'negative' ? 'var(--down)' : 'var(--text-3)';
+
+        var b = document.createElement('b');
+        b.textContent = e.event || '';
+
+        var tag = document.createElement('span');
+        tag.className = 'ev-tag';
+        tag.textContent = (e.horizon === 'short' ? '短線' : e.horizon === 'long' ? '長線' : '中期');
+
+        row.appendChild(dot);
+        row.appendChild(b);
+        row.appendChild(tag);
+        ev.appendChild(row);
+      });
+      if (!(ai.keyEvents || []).length) {
+        ev.innerHTML = '<div style="font-size:var(--fs-xs);color:var(--text-3)">未識別出關鍵事件</div>';
+      }
+    }
+
+    /* 多空辯論 */
+    var sw = $('sidesWrap');
+    if (sw) {
+      clear(sw);
+      var bull = (d.sides && d.sides.bull) || [];
+      var bear = (d.sides && d.sides.bear) || [];
+
+      [['看多', bull, 'is-bull'], ['看空', bear, 'is-bear']].forEach(function (grp) {
+        var col = document.createElement('div');
+        col.className = 'side-col ' + grp[2];
+
+        var h5 = document.createElement('h5');
+        h5.textContent = grp[0] + '（' + grp[1].length + '）';
+        col.appendChild(h5);
+
+        /* 每邊只列 3 條：sides 可能各 5–6 條，全列會讓這張卡長度失控。
+           加上「另有 N 條」的說明，避免使用者以為只有 3 條。 */
+        grp[1].slice(0, 3).forEach(function (x) {
+          var it = document.createElement('div');
+          it.className = 'side-item';
+          var p = document.createElement('p');
+          p.textContent = x.point || '';
+          it.appendChild(p);
+          if (x.fundamentalLink) {
+            var em = document.createElement('em');
+            em.textContent = '連結：' + x.fundamentalLink;
+            it.appendChild(em);
+          }
+          col.appendChild(it);
+        });
+        if (grp[1].length > 3) {
+          var more = document.createElement('div');
+          more.style.cssText = 'font-size:var(--fs-xs);color:var(--text-3);padding-top:4px';
+          more.textContent = '另有 ' + (grp[1].length - 3) + ' 條論點';
+          col.appendChild(more);
+        }
+        if (!grp[1].length) {
+          var none = document.createElement('div');
+          none.style.cssText = 'font-size:var(--fs-xs);color:var(--text-3)';
+          none.textContent = '無';
+          col.appendChild(none);
+        }
+        sw.appendChild(col);
+      });
+    }
+
+    /* 新聞清單 */
+    var nl = $('newsList');
+    if (nl) {
+      clear(nl);
+      items.forEach(function (x) {
+        var row = document.createElement('div');
+        row.className = 'news-row';
+
+        var a = document.createElement('a');
+        a.href = x.link || '#';
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = x.title || '(無標題)';
+
+        var m = document.createElement('div');
+        m.className = 'news-meta';
+        [x.publisher, x.ageText].forEach(function (t) {
+          if (!t) return;
+          var s = document.createElement('span');
+          s.textContent = t;
+          m.appendChild(s);
+        });
+
+        row.appendChild(a);
+        row.appendChild(m);
+        nl.appendChild(row);
+      });
+      if (!items.length) {
+        nl.innerHTML = '<div style="font-size:var(--fs-xs);color:var(--text-3)">此窗口內無新聞</div>';
+      }
+    }
+
+    /* 註腳：明確標示來源與窗口，因為新聞是最容易被當成「事實」的區塊。
+       caveats 可能一次四條、每條都長，全部串進註腳會變成一大段。
+       這裡只保留前兩條，其餘收進 title，讓註腳維持可讀。 */
+    var fp = [];
+    if (d.provenance) {
+      var pv = d.provenance;
+      if (pv.sources && pv.sources.length) {
+        var okS = pv.sources.filter(function (s) { return s.ok; });
+        fp.push(okS.length + ' / ' + pv.sources.length + ' 個來源成功（共 ' +
+          okS.reduce(function (a, s) { return a + (s.count || 0); }, 0) + ' 則）');
+      }
+    }
+    if (poolN && poolN > items.length) {
+      fp.push('端點回傳前 ' + items.length + ' 則，候選池 ' + poolN + ' 則');
+    }
+    if (ai.caveats && ai.caveats.length) {
+      /* caveat 原文自己帶句號，這裡要先去掉尾端的「。」，
+         否則 join 後會出現「。。」這種連兩個句號。 */
+      var c0 = String(ai.caveats[0]).replace(/[。．.]+$/, '');
+      fp.push('注意：' + c0);
+      if (ai.caveats.length > 1) fp.push('另有 ' + (ai.caveats.length - 1) + ' 條限制（滑過卡片註腳可看全部）');
+    }
+    fp.push('標題來自公開 RSS，AI 判讀可能出錯，需自行覆核原文');
+    foot.textContent = fp.join('。') + '。';
+    foot.title = (ai.caveats || []).join('\n');
+  }
+
+  /* ============================================================
+     ⑧ 推介追蹤 — 資料源 /api/tracker
+     ------------------------------------------------------------
+     ① 「已結案」與「未結案」的損益不能相加。
+        summary 把兩者分開給（realizedPnlUsd / unrealizedPnlUsd），
+        介面上也必須分開顯示，否則會把浮動盈虧當成落袋獲利。
+
+     ② returnPct 有兩種：priceReturnPct（純價差）與 returnPct（含匯率）。
+       港股標的會被匯率影響，所以兩個都要能區分。
+
+     ③ status 有四種（pending/holding/target_hit/stop_hit），
+        端點已給 statusLabel 中文對照，直接引用不自己翻譯。
+     ============================================================ */
+
+  function renderTracker() {
+    var d = state.trk;
+    var meta = $('trMeta');
+    var sumBox = $('trSummary');
+    var pnlMeta = $('trPnlMeta');
+    var table = $('trTable');
+    var cnt = $('trCount');
+    var foot = $('trFoot');
+    var pnlFoot = $('trPnlFoot');
+    if (!sumBox || !table) return;
+    clear(sumBox); clear(table);
+
+    if (!d || !d.records) {
+      meta.textContent = '缺';
+      sumBox.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--text-3);grid-column:1/-1">' +
+        (state.trkErr ? '無法取得追蹤資料：' + state.trkErr.message : '未取得推介追蹤') + '</div>';
+      pnlFoot.textContent = '追蹤資料由每日排程寫入，取不到時不推測損益。';
+      foot.textContent = '';
+      return;
+    }
+
+    var sm = d.summary || {};
+    var c = sm.counts || {};
+    meta.textContent = (d.count || 0) + ' 筆 · ' + (d.dates || []).join(' / ');
+    cnt.textContent = (d.count || 0) + ' 筆';
+    pnlMeta.textContent = (sm.openCostUsd != null ? '投入 ' + fmtYi(sm.openCostUsd) : '—');
+
+    /* 總覽卡：已實現 / 未實現 / 總計 / 報酬率 / 勝率 */
+    var cells = [
+      { k: '未實現損益', v: sm.unrealizedPnlUsd, money: true },
+      { k: '已實現損益', v: sm.realizedPnlUsd, money: true },
+      { k: '合計損益', v: sm.totalPnlUsd, money: true, bold: true },
+      { k: '未結案報酬率', v: sm.openReturnPct, pctV: true },
+      { k: '已投入成本', v: sm.openCostUsd, money: true, plain: true },
+      { k: '勝率', v: sm.winRate != null ? sm.winRate * 100 : null, pctV: true }
+    ];
+
+    cells.forEach(function (cell) {
+      var el = document.createElement('div');
+      el.className = 'prob-cell';
+      var s = document.createElement('span');
+      s.textContent = cell.k;
+      var b = document.createElement('b');
+
+      if (cell.v == null) {
+        b.textContent = '—';
+        b.style.color = 'var(--text-3)';
+      } else if (cell.money) {
+        /* 金額用億元會失真（這裡是幾百美元），改用千分位美元 */
+        b.textContent = '$' + nf(cell.v, 2);
+        b.style.color = cell.plain ? 'var(--text)'
+          : cell.v > 0 ? 'var(--up)' : cell.v < 0 ? 'var(--down)' : 'var(--text)';
+      } else if (cell.pctV) {
+        b.textContent = pct(cell.v, 2);
+        b.style.color = cell.v > 0 ? 'var(--up)' : cell.v < 0 ? 'var(--down)' : 'var(--text)';
+      }
+      el.appendChild(s);
+      el.appendChild(b);
+      if (cell.bold) el.style.borderColor = 'var(--border-strong)';
+      sumBox.appendChild(el);
+    });
+
+    var pf = [];
+    pf.push('未結案 ' + (c.pending || 0) + ' 待買入、' + (c.holding || 0) + ' 持倉中');
+    if (c.target_hit || c.stop_hit) {
+      pf.push('已結案 ' + (c.target_hit || 0) + ' 止賺、' + (c.stop_hit || 0) + ' 止蝕');
+    }
+    if (sm.winRate == null) {
+      pf.push('尚無已結案紀錄，勝率無法計算（不是 0%）');
+    }
+    if (sm.note) pf.push(sm.note);
+    pnlFoot.textContent = pf.join('；') + '。';
+
+    /* 表頭 */
+    var head = document.createElement('div');
+    head.className = 'tr-head';
+    ['標的', '推介 → 現價', '評分', '停損 / 目標', '報酬', '狀態', '持有'].forEach(function (t, i) {
+      var s = document.createElement('span');
+      s.textContent = t;
+      if (i >= 2) s.style.textAlign = 'right';
+      head.appendChild(s);
+    });
+    table.appendChild(head);
+
+    var recs = d.records.slice().sort(function (a, b) {
+      /* 未結案優先，再按推介日新到舊：
+         使用者最關心「現在有什麼在跑」。 */
+      var sa = a.settled ? 1 : 0, sb = b.settled ? 1 : 0;
+      if (sa !== sb) return sa - sb;
+      return String(b.pickDate || '').localeCompare(String(a.pickDate || ''));
+    });
+
+    recs.forEach(function (r) {
+      var row = document.createElement('div');
+      row.className = 'tr-row';
+
+      /* 標的 */
+      var sym = document.createElement('div');
+      sym.className = 'tr-sym';
+      sym.textContent = r.symbol;
+      var sm2 = document.createElement('small');
+      sm2.textContent = r.pickDate || '';
+      sym.appendChild(sm2);
+
+      /* 推介價 → 現價 */
+      var px = document.createElement('div');
+      px.style.cssText = 'font-size:var(--fs-xs);color:var(--text-2);line-height:1.5;min-width:0';
+      var mark = r.risk && r.risk.price != null ? r.risk.price
+        : (r.lastCheck && r.lastCheck.price != null ? r.lastCheck.price : null);
+      px.textContent = nf(r.refPrice, 2) + (mark != null ? ' → ' + nf(mark, 2) : ' → —');
+
+      /* 評分 */
+      var sc = document.createElement('div');
+      sc.className = 'tr-score';
+      sc.textContent = r.score != null ? fmtScore(r.score) : '—';
+
+      /* 停損 / 目標 */
+      var lv = document.createElement('div');
+      lv.style.cssText = 'text-align:right;font-size:var(--fs-xs);line-height:1.5';
+      lv.innerHTML = '<span style="color:#0b7a45">' + nf(r.stopPrice, 2) + '</span>' +
+        ' / <span style="color:var(--up)">' + nf(r.targetPrice, 2) + '</span>';
+
+      /* 報酬 */
+      var pnl = document.createElement('div');
+      pnl.className = 'tr-num';
+      var rp = r.pnl && r.pnl.returnPct != null ? r.pnl.returnPct : null;
+      pnl.textContent = rp != null ? pct(rp, 2) : '—';
+      pnl.style.color = rp == null ? 'var(--text-3)' : rp > 0 ? 'var(--up)' : rp < 0 ? 'var(--down)' : 'var(--text)';
+      if (r.pnl && r.pnl.realized) pnl.title = '已實現';
+
+      /* 狀態 */
+      var st = document.createElement('span');
+      st.className = 'tr-status is-' + (r.status || 'pending');
+      st.textContent = (d.statusLabel && d.statusLabel[r.status]) || r.status || '—';
+
+      /* 持有天數 */
+      var hd = document.createElement('div');
+      hd.className = 'tr-num';
+      hd.style.fontSize = 'var(--fs-xs)';
+      hd.textContent = r.pnl && r.pnl.holdingDays != null ? r.pnl.holdingDays + ' 天' : '—';
+
+      row.appendChild(sym);
+      row.appendChild(px);
+      row.appendChild(sc);
+      row.appendChild(lv);
+      row.appendChild(pnl);
+      row.appendChild(st);
+      row.appendChild(hd);
+      row.title = r.id + '\n' +
+        '推介 ' + nf(r.refPrice, 2) + '，買入區 ' + nf(r.buyLow, 2) + '–' + nf(r.buyHigh, 2) + '\n' +
+        '停損 ' + nf(r.stopPrice, 2) + '，目標 ' + nf(r.targetPrice, 2) +
+        (r.risk ? '\n風險報酬比 ' + fmtX(r.risk.rrRatio) : '') +
+        (r.lastError ? '\n最近錯誤：' + r.lastError.message + '（' + (r.lastError.at || '').slice(0, 10) + '）' : '');
+      table.appendChild(row);
+    });
+
+    /* 註腳：講清楚資料新鮮度與排程規則 */
+    var fp = [];
+    if (d.updated) {
+      if (d.updated.ran) {
+        fp.push('本次已更新（新增 ' + (d.updated.added || 0) + '、檢查 ' + (d.updated.checked || 0) + '）');
+      } else if (d.updated.reason) {
+        fp.push('未更新：' + d.updated.reason);
+      }
+    }
+    if (d.schedule) {
+      fp.push('排程 ' + d.schedule.throttleMinutes + ' 分鐘節流、每日上限 ' +
+        d.schedule.dailyLimit + ' 次、最低評分 ' + d.schedule.minScore);
+    }
+    fp.push('已結案紀錄永不重算');
+    foot.textContent = fp.join('；') + '。';
+  }
+
+  /* ============================================================
+     ⑨ 觀察清單 — 資料源 /api/watchlist
+     ============================================================ */
+
+  function renderWatchlist() {
+    var d = state.watch;
+    var box = $('wlList');
+    var meta = $('wlMeta');
+    var cnt = $('wlCount');
+    var foot = $('wlFoot');
+    if (!box) return;
+    clear(box);
+
+    if (!d || !d.items) {
+      meta.textContent = '缺';
+      box.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--text-3);padding:10px 0">' +
+        (state.wlErr ? '無法取得觀察清單：' + state.wlErr.message : '觀察清單為空或端點未回應') +
+        '</div>';
+      foot.textContent = '清單儲存於本地 data/watchlist.json，取不到時不顯示假資料。';
+      return;
+    }
+
+    var items = d.items;
+    meta.textContent = items.length + ' 檔';
+    cnt.textContent = items.length + ' 檔';
+
+    if (!items.length) {
+      box.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--text-3);padding:14px 0;' +
+        'text-align:center">觀察清單目前沒有標的。從推介清單按「加入觀察」即可。</div>';
+      foot.textContent = '空清單是合法狀態，不是載入失敗。';
+      return;
+    }
+
+    items.forEach(function (x) {
+      var row = document.createElement('div');
+      row.className = 'wl-row';
+
+      var main = document.createElement('div');
+      main.className = 'wl-main';
+      var b = document.createElement('b');
+      b.textContent = x.symbol;
+      var sp = document.createElement('span');
+      /* 名稱、來源推介、加入時間三項合併成一行說明 */
+      var parts = [];
+      if (x.name) parts.push(x.name);
+      if (x.fromPick) parts.push('來自 ' + x.fromPick);
+      if (x.addedAt) parts.push('加入 ' + String(x.addedAt).slice(0, 10));
+      sp.textContent = parts.join(' · ');
+      main.appendChild(b);
+      main.appendChild(sp);
+      if (x.note) {
+        var nt = document.createElement('span');
+        nt.style.cssText = 'display:block;font-size:var(--fs-xs);color:var(--text-2);margin-top:2px';
+        nt.textContent = '備註：' + x.note;
+        main.appendChild(nt);
+      }
+
+      var mk = document.createElement('span');
+      mk.className = 'wl-mkt';
+      mk.textContent = (x.market || '').toUpperCase() + (x.currency ? ' · ' + x.currency : '');
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wl-del';
+      btn.textContent = '分析';
+      /* 這裡不放「刪除」：刪除是不可逆操作，樣版只做唯讀展示。
+         改為「分析」——把該標的載入上方所有區塊，這才是使用者真正想做的下一步。 */
+      btn.addEventListener('click', function () {
+        if (x.symbol && x.symbol !== currentSym) {
+          switchSymbol(String(x.symbol).toUpperCase());
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+
+      row.appendChild(main);
+      row.appendChild(mk);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+
+    var fp = [];
+    if (d.stats) {
+      if (d.stats.saves != null) fp.push('累計儲存 ' + d.stats.saves + ' 次');
+      if (d.stats.updatedAt) fp.push('最後更新 ' + String(d.stats.updatedAt).slice(0, 16).replace('T', ' '));
+    }
+    fp.push('此區為唯讀展示，「分析」會把該標的載入上方所有區塊');
+    foot.textContent = fp.join('；') + '。';
+  }
+
+  /* ============================================================
+     ③ 評分拆解與機率 — 資料源 /api/analyze 的四個鍵
+     ------------------------------------------------------------
+     ① scoreBreakdown 的 raw 總和 ≠ 介面顯示的 score。
+        score 是四捨五入到一位小數的結果，7 個維度相加可能是 49.2。
+        這裡不重算，直接顯示端點給的 score，並把維度總和標為
+        「原始合計」，兩者並列讓使用者看得出關係。
+
+     ② probabilities 與 pred 是兩套完全不同的方法：
+        probabilities 用「歷史上同型態樣本」算勝率（31 筆），
+        pred 用「波動歸一化分位數」算價格區間（485 筆）。
+        合併顯示會誤導成「同一個模型的兩個輸出」，所以分兩張卡。
+
+     ③ pred 給的是分位數區間，不是點預測。
+        q50 常被誤讀成「預測價」，所以卡片註腳必須寫明
+        「非價格預測」。這是端點 note 欄位的原文意思。
+     ============================================================ */
+
+  /* 維度條的顏色依得分率分段：<40% 偏弱、40–70% 中性、>70% 偏強。
+     不用紅綠——紅綠在這個脈絡會被讀成漲跌，而這裡是「得分」。 */
+  function dimColor(ratio) {
+    if (ratio >= 0.7) return '#1d4ed8';
+    if (ratio >= 0.4) return '#7c9bf5';
+    return '#c9d4ea';
+  }
+
+  function renderDims() {
+    var d = state.ana;
+    var list = $('dimList');
+    var badge = $('scoreTotal');
+    var foot = $('dimFoot');
+    if (!list) return;
+    clear(list);
+
+    /* 區塊標頭的樣本資訊一起更新，避免標頭永遠停在「—」 */
+    var b3m = $('b3Meta2');
+    if (b3m) {
+      if (d && d.probabilities && d.probabilities.sampleSize) {
+        b3m.textContent = '樣本 ' + d.probabilities.sampleSize + ' 筆 · ' +
+          (d.pred && d.pred.asOf ? d.pred.asOf : '');
+      } else if (d) {
+        b3m.textContent = d.pred && d.pred.asOf ? d.pred.asOf : '樣本 —';
+      } else {
+        b3m.textContent = '樣本 —';
+      }
+    }
+
+    if (!d || !d.scoreBreakdown || !d.scoreBreakdown.length) {
+      badge.textContent = '缺';
+      var no = document.createElement('div');
+      no.style.cssText = 'padding:14px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      no.textContent = state.anaErr
+        ? '無法取得評分拆解：' + state.anaErr.message
+        : '此標的未提供技術評分拆解';
+      list.appendChild(no);
+      foot.textContent = '缺資料時不畫空條，避免被讀成「得零分」。';
+      return;
+    }
+
+    var br = d.scoreBreakdown;
+    var sum = 0, maxSum = 0, best = null, worst = null;
+
+    br.forEach(function (x) {
+      var s = Number(x.score) || 0;
+      var m = Number(x.max) || 0;
+      var r = m > 0 ? s / m : 0;
+      sum += s; maxSum += m;
+
+      var row = document.createElement('div');
+      row.className = 'dim-row';
+
+      var k = document.createElement('span');
+      k.className = 'dim-k';
+      k.textContent = x.label || x.key;
+      k.title = x.note || '';
+
+      var track = document.createElement('div');
+      track.className = 'dim-track';
+      var bar = document.createElement('i');
+      /* 0 分時寬度是 0%，條會完全消失，看起來像「沒評估」。
+         給 2px 的紅色短條表示「已評估、確實得 0 分」——
+         這兩種狀態對判讀的意義完全不同，不能共用同一種視覺。 */
+      if (s === 0 && m > 0) {
+        bar.style.width = '2px';
+        bar.style.background = 'var(--down)';
+      } else {
+        bar.style.width = Math.max(0, Math.min(100, r * 100)) + '%';
+        bar.style.background = dimColor(r);
+      }
+      track.appendChild(bar);
+
+      var v = document.createElement('span');
+      v.className = 'dim-v';
+      v.textContent = fmtScore(s);
+      var small = document.createElement('small');
+      small.textContent = ' / ' + fmtScore(m);
+      v.appendChild(small);
+
+      row.appendChild(k);
+      row.appendChild(track);
+      row.appendChild(v);
+      list.appendChild(row);
+
+      if (!best || r > best.r) best = { r: r, x: x };
+      if (!worst || r < worst.r) worst = { r: r, x: x };
+    });
+
+    badge.textContent = fmtScore(d.score);
+
+    /* 兩件事要講清楚：
+       ① score 是端點值，不是維度加總 → 並列呈現避免使用者自己加發現對不上
+       ② 最強／最弱維度是哪兩個 → 這是拆解的唯一實用價值 */
+    var parts = [];
+    parts.push('原始合計 ' + fmtScore(Math.round(sum * 10) / 10) + ' / ' + fmtScore(maxSum) +
+      '（介面顯示 ' + fmtScore(d.score) + ' 為端點四捨五入後的綜合分）');
+    if (best) {
+      parts.push('最強為「' + (best.x.label || best.x.key) + '」' +
+        fmtScore(best.x.score) + '/' + fmtScore(best.x.max));
+    }
+    if (worst) {
+      parts.push('最弱為「' + (worst.x.label || worst.x.key) + '」' +
+        fmtScore(worst.x.score) + '/' + fmtScore(worst.x.max) +
+        (worst.x.note ? '——' + worst.x.note : ''));
+    }
+    foot.textContent = parts.join('；') + '。';
+  }
+
+  function renderProb() {
+    var d = state.ana;
+    var grid = $('probGrid');
+    var meta = $('probMeta');
+    var foot = $('probFoot');
+    if (!grid) return;
+    clear(grid);
+
+    var p = d && d.probabilities;
+    if (!p || p.probUp10 == null) {
+      meta.textContent = '缺';
+      var no = document.createElement('div');
+      no.style.cssText = 'padding:14px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      no.textContent = state.anaErr
+        ? '無法取得機率：' + state.anaErr.message
+        : '此標的歷史樣本不足，未提供機率估計';
+      grid.appendChild(no);
+      foot.textContent = '樣本不足時不給數字，避免用 3 筆樣本編出 67% 這種假精度。';
+      return;
+    }
+
+    /* 樣本數是判讀機率的門檻。少於 30 筆的機率不值得看。 */
+    var confCn = { high: '信心高', medium: '信心中', low: '信心低' };
+    meta.textContent = '樣本 ' + p.sampleSize + ' 筆 · ' +
+      (confCn[p.confidence] || p.confidence || '未標示');
+
+    var cells = [
+      { k: '10 日內上漲機率', v: p.probUp10, sub: 'probUp10' },
+      { k: '20 日內上漲機率', v: p.probUp20, sub: 'probUp20' },
+      { k: '進場後曾獲利機率', v: p.probProfit, sub: 'probProfit' }
+    ];
+    /* 基準率與優勢只有在端點有給時才顯示，避免造數 */
+    if (p.baseRate20 != null) {
+      cells.push({ k: '20 日基準率', v: p.baseRate20, sub: 'baseRate20', plain: true });
+    }
+    if (p.edge20 != null) {
+      cells.push({ k: '20 日優勢', v: p.edge20, sub: 'edge20', signed: true });
+    }
+
+    cells.forEach(function (c) {
+      var cell = document.createElement('div');
+      cell.className = 'prob-cell';
+
+      var s = document.createElement('span');
+      s.textContent = c.k;
+
+      var b = document.createElement('b');
+      /* 優勢（edge）可正可負，要用帶號；機率與基準率只能是正的，
+         用不帶號版本，否則「+62.2%」會被讀成漲幅。 */
+      b.textContent = c.signed ? pct(c.v * 100, 1) : pctPlain(c.v * 100, 1);
+      /* 超越基準率的部分才是「這個標的的優勢」。
+         數字著色只在 signed 時依正負上色，其餘維持文字色。 */
+      if (c.signed) b.style.color = c.v > 0 ? 'var(--up)' : 'var(--down)';
+      else if (c.v >= 0.6) b.style.color = 'var(--up)';
+      else if (c.v <= 0.4) b.style.color = 'var(--down)';
+
+      var e = document.createElement('em');
+      e.textContent = c.sub;
+
+      cell.appendChild(s);
+      cell.appendChild(b);
+      cell.appendChild(e);
+      grid.appendChild(cell);
+    });
+
+    var footParts = [];
+    if (p.edge20 != null && p.baseRate20 != null) {
+      footParts.push('20 日優勢 ' + pct(p.edge20 * 100, 1) +
+        ' = 上漲機率 ' + pctPlain(p.probUp20 * 100, 1) +
+        ' − 基準率 ' + pctPlain(p.baseRate20 * 100, 1) +
+        '。基準率是同期間全市場的平均，優勢才是這個標的額外多出來的勝算');
+    }
+    footParts.push('樣本 ' + p.sampleSize + ' 筆屬' +
+      (p.confidence === 'high' ? '高' : p.confidence === 'medium' ? '中' : '低') +
+      '信心等級；機率是歷史頻率，不是保證');
+    foot.textContent = footParts.join('。') + '。';
+  }
+
+  function renderPred() {
+    var d = state.ana;
+    var rows = $('predRows');
+    var meta = $('predMeta');
+    var foot = $('predFoot');
+    if (!rows) return;
+    clear(rows);
+
+    var pr = d && d.pred;
+    if (!pr || !pr.horizons) {
+      meta.textContent = '缺';
+      var no = document.createElement('div');
+      no.style.cssText = 'padding:14px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      no.textContent = state.anaErr
+        ? '無法取得區間預測：' + state.anaErr.message
+        : '此標的未提供價格區間推估';
+      rows.appendChild(no);
+      foot.textContent = '缺資料時不畫假區間。';
+      return;
+    }
+
+    var price = Number(pr.price) || (d.priceData && d.priceData.price) || null;
+    meta.textContent = (pr.interval || 'q10–q90') + ' · ' +
+      (pr.asOf || '') + (pr.method ? ' · ' + pr.method : '');
+
+    var keys = ['5', '10', '20'];
+    /* 三列共用同一條價格尺，否則天期越長區間越寬的視覺會被壓平。
+       尺的範圍取所有 q10/q90 與現價的聯集，並各留 1% 邊距。 */
+    var lo = Infinity, hi = -Infinity;
+    keys.forEach(function (k) {
+      var h = pr.horizons[k];
+      if (!h || h.status !== 'ok') return;
+      if (h.q10 < lo) lo = h.q10;
+      if (h.q90 > hi) hi = h.q90;
+    });
+    if (price != null) { if (price < lo) lo = price; if (price > hi) hi = price; }
+    if (!isFinite(lo) || !isFinite(hi) || hi <= lo) { lo = 0; hi = 1; }
+    var pad = (hi - lo) * 0.06;
+    lo -= pad; hi += pad;
+    var span = hi - lo;
+
+    function posOf(v) {
+      return Math.max(0, Math.min(100, ((v - lo) / span) * 100));
+    }
+
+    keys.forEach(function (k) {
+      var h = pr.horizons[k];
+      var row = document.createElement('div');
+      row.className = 'pred-row';
+
+      var kk = document.createElement('span');
+      kk.className = 'pred-k';
+      kk.textContent = k + ' 日';
+
+      var bar = document.createElement('div');
+      bar.className = 'pred-bar';
+
+      if (!h || h.status !== 'ok') {
+        var na = document.createElement('span');
+        na.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;' +
+          'font-size:var(--fs-xs);color:var(--text-3)';
+        na.textContent = '樣本不足（' + (h && h.samples ? h.samples : 0) + ' 筆）';
+        bar.appendChild(na);
+      } else {
+        var band = document.createElement('div');
+        band.className = 'pred-band';
+        band.style.left = posOf(h.q10) + '%';
+        band.style.width = Math.max(0.5, posOf(h.q90) - posOf(h.q10)) + '%';
+        bar.appendChild(band);
+
+        /* q25–q75 再疊一層較深的帶，表示中間 50% 的分佈 */
+        if (h.q25 != null && h.q75 != null) {
+          var inner = document.createElement('div');
+          inner.style.cssText = 'position:absolute;top:5px;bottom:5px;border-radius:4px;' +
+            'background:rgba(29,78,216,.22)';
+          inner.style.left = posOf(h.q25) + '%';
+          inner.style.width = Math.max(0.5, posOf(h.q75) - posOf(h.q25)) + '%';
+          bar.appendChild(inner);
+        }
+
+        var mid = document.createElement('div');
+        mid.className = 'pred-mid';
+        mid.style.left = posOf(h.q50) + '%';
+        bar.appendChild(mid);
+
+        bar.title = k + ' 日：q10 ' + nf(h.q10, 2) + ' / q25 ' + nf(h.q25, 2) +
+          ' / q50 ' + nf(h.q50, 2) + ' / q75 ' + nf(h.q75, 2) +
+          ' / q90 ' + nf(h.q90, 2) + '（樣本 ' + h.samples + '）';
+      }
+
+      var v = document.createElement('span');
+      v.className = 'pred-v';
+      if (h && h.status === 'ok') {
+        v.textContent = nf(h.q10, 2) + '–' + nf(h.q90, 2);
+      } else {
+        v.textContent = '—';
+      }
+
+      row.appendChild(kk);
+      row.appendChild(bar);
+      row.appendChild(v);
+      rows.appendChild(row);
+    });
+
+    var dParts = [];
+    if (price != null) dParts.push('現價 ' + nf(price, 2) + ' 為尺規基準之一');
+    dParts.push('淺帶為 q10–q90（80% 覆蓋），深帶為 q25–q75（中間 50%），藍線為 q50 中位數');
+    if (pr.backtest) {
+      var h5 = pr.backtest.horizons && pr.backtest.horizons['5'];
+      if (h5 && h5.picp != null) {
+        dParts.push('回測覆蓋率 ' + pctPlain(h5.picp * 100, 1) +
+          '（目標 80%；平均區間寬 ' + pctPlain(h5.mpiw * 100, 1) + '）');
+      }
+    }
+    foot.textContent = dParts.join('；') + '。' + (pr.note ? pr.note : '');
+  }
+
+  function renderCred() {
+    var d = state.ana;
+    var grid = $('credGrid');
+    var meta = $('credMeta');
+    var foot = $('credFoot');
+    if (!grid) return;
+    clear(grid);
+
+    var c = d && d.predCredibility;
+    if (!c || !c.available) {
+      meta.textContent = '未提供';
+      var no = document.createElement('div');
+      no.style.cssText = 'padding:14px 0;font-size:var(--fs-sm);color:var(--text-3)';
+      no.textContent = state.anaErr
+        ? '無法取得可信度：' + state.anaErr.message
+        : '此標的未計算區間可信度';
+      grid.appendChild(no);
+      foot.textContent = '未計分不等於低分。缺資料時說缺，不給 0 分。';
+      return;
+    }
+
+    meta.textContent = c.label + ' · ' + fmtScore(c.score) + ' 分';
+
+    (c.components || []).forEach(function (x) {
+      var cell = document.createElement('div');
+      cell.className = 'cred-cell';
+
+      var s = document.createElement('span');
+      s.textContent = x.label + (x.weight != null ? '（權重 ' +
+        Math.round(x.weight * 100) + '%）' : '');
+
+      var b = document.createElement('b');
+      b.textContent = fmtScore(x.score);
+      b.style.color = x.score >= 80 ? 'var(--up)'
+        : x.score >= 60 ? 'var(--text)' : 'var(--down)';
+
+      cell.appendChild(s);
+      cell.appendChild(b);
+      if (x.note) {
+        var n = document.createElement('div');
+        n.style.cssText = 'font-size:var(--fs-xs);color:var(--text-3);margin-top:3px;line-height:1.5';
+        n.textContent = x.note;
+        cell.appendChild(n);
+      }
+      grid.appendChild(cell);
+    });
+
+    /* position 描述的是「區間相對現價的位置」，不是方向。
+       端點自己有 notDirection 旗標與 explain 文案，直接引用最準。 */
+    if (c.position && c.position.available) {
+      var cell2 = document.createElement('div');
+      cell2.className = 'cred-cell';
+      var s2 = document.createElement('span');
+      s2.textContent = '區間位置（' + c.position.label + '）';
+      var b2 = document.createElement('b');
+      b2.textContent = pctPlain(c.position.shareAbove * 100, 0) + ' 在上方';
+      cell2.appendChild(s2);
+      cell2.appendChild(b2);
+      grid.appendChild(cell2);
+    }
+
+    var fp = [];
+    if (c.backtestPass) fp.push('回測通過');
+    if (c.notes && c.notes.length) fp.push(c.notes.join('；'));
+    fp.push(c.disclaimer || '可信度衡量的是區間本身的可靠度，與漲跌方向無關。');
+    foot.textContent = fp.join('。');
+  }
+
+  /* ============================================================
+     ④ 選股可驗證 — 資料源 /api/vcp-pool 與 /api/analyze(backtest)
+     ------------------------------------------------------------
+     兩個關鍵事實必須在畫面上講清楚，否則使用者會誤讀：
+
+     ① rejectedByFilter 的計數彼此重疊。
+        一檔可以同時「gap 不足」與「量能不足」，端點是各條件獨立計數。
+        所以 495+486+406+393 = 1780 ≠ 496。
+        這不是漏斗，不能畫成逐層遞減。
+
+     ② qualified = 0 是合法結果，不是壞掉。
+        四道硬門檻（gap≥2.5%、rvol≥1.8、clv≥0.8、bbw≤0.15）
+        同時成立的機率本來就低。畫面上必須說明「今天沒有候選」
+        與「服務故障」的差別。
+     ============================================================ */
+  var FILTER_META = {
+    gapPct:  { label: '跳空幅度', rule: '≥ 2.5%',  why: '缺口太小代表沒有事件驅動' },
+    rvol:    { label: '相對量能', rule: '≥ 1.8 倍', why: '量能未放大，突破缺乏買盤' },
+    clv:     { label: '收盤位置', rule: '≥ 0.8',   why: '收盤未收在高檔，當日買方未掌控' },
+    bbwPct:  { label: '布林帶寬', rule: '≤ 0.15',  why: '帶寬未壓縮，尚未進入盤整收斂' }
+  };
+
+  function renderVcp() {
+    var d = state.vcp;
+    var st = d.stats || {};
+    var rej = st.rejectedByFilter || {};
+    var uni = st.universe || st.evaluated || 0;
+
+    /* ---- 水平分布圖 ---- */
+    var g = $('funnelBody');
+    clear(g);
+
+    var keys = Object.keys(FILTER_META);
+    var maxV = 1;
+    keys.forEach(function (k) { maxV = Math.max(maxV, rej[k] || 0); });
+
+    var X0 = 190, X1 = 840, TOP = 70, ROWH = 62;
+
+    keys.forEach(function (k, i) {
+      var m = FILTER_META[k];
+      var v = rej[k] || 0;
+      var y = TOP + i * ROWH;
+      var w = uni > 0 ? (v / maxV) * (X1 - X0) : 0;
+
+      /* 標籤 */
+      g.appendChild(svgEl('text',
+        { x: X0 - 14, y: y + 15, 'font-size': 13, 'font-weight': 600,
+          fill: '#101828', 'text-anchor': 'end' }, m.label));
+      g.appendChild(svgEl('text',
+        { x: X0 - 14, y: y + 32, 'font-size': 11, fill: '#5f6b7d',
+          'text-anchor': 'end' }, m.rule));
+
+      /* 底軌 */
+      g.appendChild(svgEl('rect',
+        { x: X0, y: y, width: X1 - X0, height: 26, rx: 6, fill: '#f4f6fa' }));
+      /* 實值 */
+      g.appendChild(svgEl('rect',
+        { x: X0, y: y, width: Math.max(2, w), height: 26, rx: 6, fill: '#b45309',
+          'fill-opacity': .78 }));
+      /* 數值 */
+      g.appendChild(svgEl('text',
+        { x: X0 + Math.max(2, w) + 10, y: y + 18, 'font-size': 13,
+          'font-weight': 600, fill: '#7a4a06' },
+        nf(v) + ' 檔'));
+      /* 說明 */
+      g.appendChild(svgEl('text',
+        { x: X1, y: y + 47, 'font-size': 11, fill: '#5f6b7d',
+          'text-anchor': 'end' }, m.why));
+    });
+
+    /* 圖尾：整體說明 */
+    var footY = TOP + keys.length * ROWH + 6;
+    g.appendChild(svgEl('text',
+      { x: X0 - 14, y: footY, 'font-size': 11, fill: '#5f6b7d', 'text-anchor': 'end' },
+      '母體'));
+    g.appendChild(svgEl('text',
+      { x: X0 + 4, y: footY, 'font-size': 11, fill: '#5f6b7d' },
+      nf(uni) + ' 檔 · 四道門檻為獨立計數，一檔可同時失敗多道，故不可相加'));
+
+    /* ---- KPI ---- */
+    var kp = $('b3Kpi');
+    var cells = kp.querySelectorAll('.kpi');
+    var kd = [
+      { v: nf(uni), l: '掃描母體（檔）' },
+      { v: nf(st.qualified || 0), l: '通過四道門檻（檔）' },
+      { v: nf((d.fetchFailed && d.fetchFailed.failed) || 0), l: '資料取得失敗（檔）' }
+    ];
+    kd.forEach(function (x, i) {
+      if (!cells[i]) return;
+      cells[i].querySelector('b').textContent = x.v;
+      cells[i].querySelector('span').textContent = x.l;
+    });
+
+    /* ---- 說明：區分「沒有候選」與「服務故障」---- */
+    var note = $('b3Note');
+    clear(note);
+    var nb = document.createElement('b');
+
+    if ((st.qualified || 0) === 0) {
+      nb.textContent = '今日 0 檔通過，這是閘門正常運作的結果，不是資料錯誤。';
+      var np = document.createElement('span');
+      np.textContent = '四道門檻同時成立的機率本就低。' +
+        '母體 ' + nf(uni) + ' 檔中，光是「跳空 ≥2.5%」就擋掉 ' +
+        nf(rej.gapPct || 0) + ' 檔。若要放寬，應調整 thresholds 而非解讀為「系統壞了」。' +
+        (d.staleness ? '（' + d.staleness.note + '）' : '');
+      note.appendChild(nb);
+      note.appendChild(np);
+    } else {
+      nb.textContent = '共 ' + (st.qualified || 0) + ' 檔通過四道門檻。';
+      note.appendChild(nb);
+    }
+
+    $('b3Meta').textContent = '快照 ' + (d.key || '—') +
+      (d.durationMs ? ' · 掃描 ' + (d.durationMs / 1000).toFixed(1) + ' 秒' : '');
+
+    renderBacktest();
+  }
+
+  function renderVcpError(e) {
+    $('b3Note').innerHTML = '';
+    $('b3Note').appendChild(errBox(
+      '選股閘門資料取得失敗。',
+      String(e && e.message || e)));
+    var meta = $('b3Meta');
+    meta.textContent = '不可用';
+  }
+
+  /* ---- 觸發後勝率：/api/analyze 的 backtest，直接是已實現報酬 ---- */
+  function renderBacktest() {
+    var ana = state.ana;
+    var grid = $('btGrid');
+    clear(grid);
+
+    if (!ana || !ana.backtest || !ana.backtest.horizons) {
+      grid.appendChild(errBox('此標的沒有可用的回測樣本。',
+        ana ? 'backtest.horizons 為空' : '尚未取得 /api/analyze'));
+      return;
+    }
+
+    var bt = ana.backtest;
+    var hz = bt.horizons;
+
+    $('btMeta').textContent = '樣本 ' + nf(bt.samples) + ' 筆' +
+      (bt.pending ? ' · 待結算 ' + bt.pending + ' 筆' : '') +
+      ' · 來源 /api/analyze';
+
+    var order = Object.keys(hz).sort(function (a, b) { return +a - +b; });
+
+    order.forEach(function (k) {
+      var h = hz[k];
+
+      var cell = document.createElement('div');
+      cell.className = 'bt-cell';
+
+      var t = document.createElement('h5');
+      t.textContent = k + ' 個交易日後';
+
+      var b = document.createElement('b');
+      var wr = h.winRate != null ? h.winRate * 100 : null;
+      b.textContent = wr == null ? '—' : wr.toFixed(1) + '%';
+      /* 勝率是「好」的語義，不是漲跌。用品牌色而非紅綠，
+         避免把「勝率高」誤讀成「今天漲」。 */
+      b.style.color = wr == null ? 'var(--text-3)'
+        : (wr >= 50 ? 'var(--brand)' : 'var(--warn)');
+
+      var s = document.createElement('small');
+      s.textContent = 'n=' + h.n +
+        ' · 平均 ' + pct(h.avgReturn) +
+        ' · PF ' + nf(h.profitFactor, 2) +
+        ' · 基準 ' + (h.baseRate != null ? (h.baseRate * 100).toFixed(1) + '%' : '—');
+
+      cell.appendChild(t);
+      cell.appendChild(b);
+      cell.appendChild(s);
+
+      /* 超額：勝率減基準，這是「這個訊號有沒有用」的核心指標 */
+      if (h.edge != null) {
+        var e2 = document.createElement('small');
+        e2.style.color = h.edge > 0 ? 'var(--brand)' : 'var(--warn)';
+        e2.style.fontWeight = '600';
+        e2.textContent = '超額 ' + (h.edge * 100 >= 0 ? '+' : '') +
+          (h.edge * 100).toFixed(1) + 'pt';
+        cell.appendChild(e2);
+      }
+
+      grid.appendChild(cell);
+    });
+  }
+
+  /* ============================================================
+     ④ 版塊穿透 — 資料源 /api/rrg
+     ------------------------------------------------------------
+     座標映射：ratio / momentum 都以 100 為中心。
+     實測值域約 92–110，若直接把 0–200 鋪滿畫布，
+     11 個點會全部擠在中心附近看不出差異。
+     故採「以 100 為中心、對稱縮放」，半徑 270 對應 ±12。
+     >>> 這個 ±12 是顯示參數，不是資料。
+         超出的點會被夾在邊界，並在標籤註明實際值。
+     ============================================================ */
+  var RRG_SPAN = 12;
+
+  var QUAD_STYLE = {
+    leading:  { fill: '#185fa5', tag: '領先' },
+    weakening:{ fill: '#5f6b7d', tag: '弱化' },
+    lagging:  { fill: '#a32d2d', tag: '落後' },
+    improving:{ fill: '#0f6e56', tag: '改善' }
+  };
+
+  function renderRrg() {
+    var d = state.rrg;
+    var pts = d.points || [];
+
+    var CX = 380, CY = 310, R = 270, HALF = R / 2;
+
+    function mx(ratio) {
+      var t = (ratio - 100) / RRG_SPAN;
+      return Math.max(-1.02, Math.min(1.02, t)) * R;
+    }
+    function my(mom) {
+      /* y 軸反向：momentum 高 = 畫面上方 */
+      var t = (mom - 100) / RRG_SPAN;
+      return -Math.max(-1.02, Math.min(1.02, t)) * R;
+    }
+
+    var g = $('rrgPoints');
+    clear(g);
+
+    /* 先畫尾跡，再畫點，避免線蓋住圓點 */
+    pts.forEach(function (p) {
+      var tr = p.trail || [];
+      if (tr.length < 2) return;
+      var qs = QUAD_STYLE[p.quadrant] || QUAD_STYLE.lagging;
+      var poly = tr.map(function (t) {
+        return (CX + mx(t.ratio)).toFixed(1) + ',' + (CY + my(t.momentum)).toFixed(1);
+      }).join(' ');
+      g.appendChild(svgEl('polyline', {
+        points: poly, fill: 'none', stroke: qs.fill,
+        'stroke-width': 1.6, 'stroke-opacity': .3, 'stroke-dasharray': '4 4'
+      }));
+    });
+
+    /* 點與標籤：依 ratio 排序後交錯上下，減少重疊 */
+    var sorted = pts.slice().sort(function (a, b) { return a.ratio - b.ratio; });
+
+    sorted.forEach(function (p, i) {
+      var qs = QUAD_STYLE[p.quadrant] || QUAD_STYLE.lagging;
+      var x = CX + mx(p.ratio);
+      var y = CY + my(p.momentum);
+
+      var clipped = Math.abs((p.ratio - 100) / RRG_SPAN) > 1 ||
+                    Math.abs((p.momentum - 100) / RRG_SPAN) > 1;
+
+      g.appendChild(svgEl('circle', {
+        cx: x.toFixed(1), cy: y.toFixed(1), r: 7.5, fill: qs.fill,
+        'fill-opacity': clipped ? .55 : 1
+      }));
+      /* 白色描邊：點密集時仍可分辨邊界 */
+      g.appendChild(svgEl('circle', {
+        cx: x.toFixed(1), cy: y.toFixed(1), r: 7.5, fill: 'none',
+        stroke: '#fff', 'stroke-width': 1.5
+      }));
+
+      /* 標籤位置：交錯上下，避免同象限的點互相遮擋 */
+      var up = (i % 2 === 0);
+      var ly = y + (up ? -14 : 21);
+      g.appendChild(svgEl('text', {
+        x: x.toFixed(1), y: ly.toFixed(1), 'font-size': 12,
+        'font-weight': 600, fill: qs.fill, 'text-anchor': 'middle'
+      }, p.key));
+
+      var ttl = svgEl('title', {},
+        p.key + ' ' + (p.short || p.label) + '\n' +
+        'ratio ' + p.ratio + ' / momentum ' + p.momentum + '\n' +
+        p.quadrantLabel +
+        (clipped ? '\n（超出 ±' + RRG_SPAN + ' 顯示範圍，已夾在邊界）' : ''));
+      g.appendChild(ttl);
+    });
+
+    /* ---- 清單 ---- */
+    var list = $('rrgList');
+    clear(list);
+
+    var qOrder = { leading: 0, improving: 1, weakening: 2, lagging: 3 };
+    pts.slice().sort(function (a, b) {
+      var dq = (qOrder[a.quadrant] || 9) - (qOrder[b.quadrant] || 9);
+      return dq !== 0 ? dq : b.ratio - a.ratio;
+    }).forEach(function (p, i) {
+      var qs = QUAD_STYLE[p.quadrant] || QUAD_STYLE.lagging;
+      var btn = document.createElement('button');
+      btn.className = 'rrg-item' + (i === 0 ? ' is-active' : '');
+      btn.type = 'button';
+      btn.setAttribute('data-k', p.key);
+
+      var dot = document.createElement('i');
+      dot.style.background = qs.fill;
+
+      var lab = document.createElement('b');
+      lab.textContent = p.key;
+
+      var tag = document.createElement('span');
+      tag.className = 'quad-tag';
+      tag.textContent = p.quadrantLabel || qs.tag;
+
+      btn.appendChild(dot);
+      btn.appendChild(lab);
+      btn.appendChild(document.createTextNode(p.short || p.label || ''));
+      btn.appendChild(tag);
+      btn.title = 'ratio ' + p.ratio + ' / momentum ' + p.momentum +
+        (p.analysis ? '\n' + (p.analysis.signalCn || p.analysis.signal || '') : '') +
+        (p.cross && p.cross.next ? '\n距離轉' + p.cross.nextCn + ' ' +
+          p.cross.distance + '（信心 ' + p.cross.confidence + '）' : '');
+
+      btn.addEventListener('click', function () {
+        Array.prototype.forEach.call(list.querySelectorAll('.rrg-item'), function (b) {
+          b.classList.remove('is-active');
+        });
+        btn.classList.add('is-active');
+        loadHoldings(p.key);
+      });
+
+      list.appendChild(btn);
+    });
+
+    $('rrgAsOf').textContent = '（' + (d.asOf || '') + ' · ' + (d.source || '') + '）';
+
+    /* 預設載入第一個（通常是領先象限 ratio 最高者） */
+    var first = pts.slice().sort(function (a, b) {
+      var dq = (qOrder[a.quadrant] || 9) - (qOrder[b.quadrant] || 9);
+      return dq !== 0 ? dq : b.ratio - a.ratio;
+    })[0];
+    if (first) loadHoldings(first.key);
+  }
+
+  function renderRrgError(e) {
+    $('rrgList').innerHTML = '';
+    $('rrgList').appendChild(errBox('RRG 版塊資料取得失敗。',
+      String(e && e.message || e)));
+    $('rrgAsOf').textContent = '不可用';
+  }
+
+  /* ---- 成分股：/api/rrg/holdings ---- */
+  var holdCache = {};
+
+  function loadHoldings(sector) {
+    var box = $('holdRows');
+    var title = $('holdTitle');
+
+    title.textContent = sector + ' 成分股（前 5）';
+
+    if (holdCache[sector]) return paintHoldings(holdCache[sector]);
+
+    clear(box);
+    var ld = document.createElement('div');
+    ld.className = 'gap-row';
+    ld.textContent = '載入 ' + sector + ' 成分股…';
+    box.appendChild(ld);
+
+    getJson('/api/rrg/holdings?sector=' + encodeURIComponent(sector) + '&limit=5')
+      .then(function (d) {
+        holdCache[sector] = d;
+        paintHoldings(d);
+      })
+      .catch(function (e) {
+        clear(box);
+        box.appendChild(errBox('成分股取得失敗', String(e.message || e)));
+      });
+  }
+
+  function paintHoldings(d) {
+    var box = $('holdRows');
+    clear(box);
+
+    var rows = (d.rows || []).slice(0, 5);
+    if (!rows.length) {
+      var g = document.createElement('div');
+      g.className = 'gap-row';
+      g.textContent = '此版塊無可用成分股資料。';
+      box.appendChild(g);
+      return;
+    }
+
+    rows.forEach(function (r) {
+      var row = document.createElement('div');
+      row.className = 'sel-kv';
+
+      var l = document.createElement('span');
+      l.textContent = r.ticker;
+
+      var v = document.createElement('span');
+      /* 顯示 m1（近一個月）報酬率，比權重更能回答「這版塊現在怎麼樣」 */
+      var ret = r.returns && r.returns.m1;
+      if (ret == null || r.unavailable) {
+        v.textContent = '缺';
+        v.style.color = 'var(--text-3)';
+      } else {
+        v.textContent = pct(ret);
+        v.style.color = ret >= 0 ? 'var(--up)' : 'var(--down)';
+        v.style.fontWeight = '600';
+      }
+      row.title = r.name + '　權重 ' + nf(r.weight, 2) + '%' +
+        '　近一月 ' + (ret == null ? '缺' : pct(ret));
+
+      row.appendChild(l);
+      row.appendChild(v);
+      box.appendChild(row);
+    });
+
+    $('holdNote').textContent =
+      '顯示近一個月報酬（非權重）。' +
+      (d.limits ? '共 ' + d.limits.totalInFund + ' 檔，此處取前 ' +
+        d.limits.returned + ' 檔。' : '') +
+      (d.asOf ? '　資料日 ' + d.asOf : '');
+  }
+
+  /* ============================================================
+     ⑤ 風險預算 — 資料源 /api/analyze 的 actionPlan.sizing
+     ------------------------------------------------------------
+     關鍵：這裡的數字全部由伺服器端 lib/action-synthesis.js 算好，
+     前端只做「換帳戶規模」的重算，不重新發明公式。
+
+     伺服器給的預設值（AAPL 實測）：
+       equity 100,000（assumed）· riskPct 1 · riskBudget 1,000
+       riskPerShare 13.16 · shares 72 · positionPct 24.8
+       capped true（受 25% 單一部位上限壓縮）
+
+     前端重算時必須讓「上限」也一起動，否則使用者把帳戶調大
+     會得到一個超過上限卻沒有提示的股數。
+     ============================================================ */
+  var riskState = {
+    price: null,        /* 現價（僅供顯示） */
+    entry: null,        /* 進場基準價 = 買入區上緣，股數用這個算 */
+    stopWidth: null,    /* 每股風險 = 進場價 − 停損價 */
+    stopLoss: null,
+    mult: 1,            /* 環境係數（來自 thermometer，非個股） */
+    capPct: 25,         /* 單一部位上限（%） */
+    base: null          /* actionPlan.sizing 原值 */
+  };
+
+  function initRisk() {
+    var acct = $('acct');
+    var pctEl = $('riskPct');
+    if (!acct || !pctEl) return;
+
+    var acctV = $('acctV');
+    var pctV = $('riskPctV');
+    var sharesOut = $('sharesOut');
+    var amtOut = $('amtOut');
+    var pctOut = $('pctOut');
+
+    function update() {
+      if (riskState.entry == null || riskState.stopWidth == null) return;
+
+      var a = +acct.value;
+      var r = +pctEl.value / 100;
+
+      var riskAmt = a * r * riskState.mult;
+      var sharesByRisk = Math.floor(riskAmt / riskState.stopWidth);
+
+      /*
+       * 部位上限：與 lib/gate.js positionSize 同一條規則 ——
+       * 用「進場價」而非「現價」計算部位市值。
+       * 這不是細節：用現價會讓上限更嚴（因為現價 > 進場價），
+       * 算出來的股數與伺服器不一致，使用者會以為前端算錯。
+       */
+      var capAmt = a * riskState.capPct / 100;
+      var sharesByCap = Math.floor(capAmt / riskState.entry);
+      var shares = Math.max(0, Math.min(sharesByRisk, sharesByCap));
+      var capped = sharesByCap < sharesByRisk;
+
+      var amount = shares * riskState.entry;
+      var posPct = a ? (amount / a) * 100 : 0;
+
+      acctV.textContent = nf(a);
+      pctV.textContent = (r * 100).toFixed(1) + '%';
+      sharesOut.textContent = nf(shares) + ' 股';
+      amtOut.textContent = '$' + nf(amount, 0);
+      pctOut.textContent = posPct.toFixed(1) + '%';
+
+      var warn = $('riskWarn');
+      clear(warn);
+      var wb = document.createElement('b');
+      if (capped) {
+        wb.textContent = '受 ' + riskState.capPct + '% 單一部位上限壓縮。';
+        var wp = document.createElement('span');
+        wp.textContent = '依風險金額可買 ' + nf(sharesByRisk) +
+          ' 股，但上限只允許 ' + nf(sharesByCap) +
+          ' 股。此上限由伺服器 action-synthesis 決定，前端不覆寫。';
+        warn.appendChild(wb);
+        warn.appendChild(wp);
+        warn.style.background = 'var(--warn-soft)';
+        warn.style.borderColor = '#f3d9a4';
+      } else {
+        wb.textContent = '兩個乘數刻意不相乘。';
+        var wp2 = document.createElement('span');
+        wp2.textContent = '環境係數（×' + nf(riskState.mult, 2) +
+          '）屬風險預算，共振係數屬環境情緒。相乘會得到無法解釋的數字，故僅並列顯示。';
+        warn.appendChild(wb);
+        warn.appendChild(wp2);
+        warn.style.background = '';
+        warn.style.borderColor = '';
+      }
+
+      paintWaterfall({
+        equity: a, riskPct: r, riskAmt: riskAmt,
+        shares: shares, amount: amount, posPct: posPct,
+        capped: capped, sharesByCap: sharesByCap
+      });
+    }
+
+    acct.addEventListener('input', update);
+    pctEl.addEventListener('input', update);
+    riskState.update = update;
+  }
+
+  /* ---- 瀑布圖：每段同單位，最後一段才換算 ---- */
+  function paintWaterfall(o) {
+    var g = $('riskBody');
+    clear(g);
+
+    if (!o || !riskState.stopWidth) return;
+
+    /* 三段的金額最大值當作繪圖高度基準 */
+    var maxAmt = Math.max(o.riskAmt, 1);
+    var BASE = 350, TOPY = 70, FULL = BASE - TOPY;
+
+    function hOf(v) { return Math.max(0, Math.min(FULL, (v / maxAmt) * FULL)); }
+
+    /*
+     * 分段語義必須誠實：
+     * 第 1 段是「風險預算」，第 2 段是「乘上環境係數後」。
+     * 當環境係數 = 1（實測就是 1，因為 0 個逆風因子），
+     * 兩段金額完全相同 —— 這不是 bug，是「環境沒有扣分」的正確表達。
+     * 故第 2 段標籤寫「×1.00 環境（無調整）」並用同高度，
+     * 而不是硬做一個假的落差。
+     */
+    var afterEnv = o.riskAmt * riskState.mult;
+    var envNeutral = Math.abs(riskState.mult - 1) < 0.001;
+
+    var seg = [
+      { x: 96,  v: o.riskAmt, label: nf(o.riskAmt, 0),
+        cap: '風險預算 ' + (o.riskPct * 100).toFixed(1) + '%', tone: '#e9d5ff' },
+      { x: 230, v: afterEnv, label: nf(afterEnv, 0),
+        cap: '×' + nf(riskState.mult, 2) + ' 環境' + (envNeutral ? '（無調整）' : ''),
+        tone: '#fbcfe8' },
+      { x: 364, v: o.amount, label: nf(o.amount, 0),
+        cap: '進場金額', tone: '#fbcfe8' }
+    ];
+
+    seg.forEach(function (s) {
+      var hh = hOf(s.v);
+      var y = BASE - hh;
+      g.appendChild(svgEl('rect', {
+        x: s.x, y: y, width: 86, height: hh, rx: 5, fill: s.tone
+      }));
+      g.appendChild(svgEl('text', {
+        x: s.x + 43, y: y - 8, 'font-size': 13, 'font-weight': 600,
+        fill: '#101828', 'text-anchor': 'middle'
+      }, s.label));
+      g.appendChild(svgEl('text', {
+        x: s.x + 43, y: BASE + 22, 'font-size': 12, fill: '#5f6b7d',
+        'text-anchor': 'middle'
+      }, s.cap));
+    });
+
+    /* 換算箭頭 */
+    g.appendChild(svgEl('path', {
+      d: 'M450 277 L512 277', fill: 'none', stroke: '#cfd8e3',
+      'stroke-width': 1.5, 'stroke-dasharray': '4 3'
+    }));
+    g.appendChild(svgEl('text', {
+      x: 481, y: 266, 'font-size': 11, fill: '#5f6b7d', 'text-anchor': 'middle'
+    }, '換算'));
+
+    /* 最終股數：不同底色 = 不同單位 */
+    var sh = o.shares;
+    var capY = BASE - Math.min(FULL, FULL * 0.35);
+    g.appendChild(svgEl('rect', {
+      x: 534, y: capY, width: 86, height: BASE - capY, rx: 5, fill: '#1d4ed8'
+    }));
+    g.appendChild(svgEl('text', {
+      x: 577, y: capY - 8, 'font-size': 14, 'font-weight': 600,
+      fill: '#1d4ed8', 'text-anchor': 'middle'
+    }, nf(sh) + ' 股'));
+    g.appendChild(svgEl('text', {
+      x: 577, y: BASE + 22, 'font-size': 12, fill: '#1d4ed8',
+      'font-weight': 600, 'text-anchor': 'middle'
+    }, '最終部位'));
+
+    /* 上限標記 */
+    if (o.capped) {
+      g.appendChild(svgEl('rect', {
+        x: 534, y: capY - 34, width: 86, height: 22, rx: 4,
+        fill: 'none', stroke: '#b45309', 'stroke-width': 1.5,
+        'stroke-dasharray': '4 3'
+      }));
+      g.appendChild(svgEl('text', {
+        x: 577, y: capY - 19, 'font-size': 10, fill: '#b45309',
+        'text-anchor': 'middle'
+      }, '受 ' + riskState.capPct + '% 上限'));
+    }
+
+    /* 標題 */
+    g.appendChild(svgEl('text', {
+      x: 56, y: 34, 'font-size': 12, fill: '#5f6b7d'
+    }, '金額（元）· 帳戶 ' + nf(o.equity, 0) + ' · 佔比 ' + o.posPct.toFixed(1) +
+       '% · 進場 ' + nf(riskState.entry, 2)));
+  }
+
+  function renderRisk() {
+    var ana = state.ana;
+    if (!ana) return;
+
+    var ap = ana.actionPlan;
+    var sz = ap && ap.sizing;
+    var price = ana.meta && ana.meta.price;
+
+    if (!sz || !sz.applicable) {
+      var g = $('riskBody');
+      clear(g);
+      g.appendChild(svgEl('text', {
+        x: 56, y: 120, 'font-size': 13, fill: '#b42318'
+      }, '此標的無可計算的部位大小（actionPlan.sizing 不適用）'));
+      $('sharesOut').textContent = '不適用';
+      return;
+    }
+
+    /*
+     * 進場基準價：伺服器 positionSize 用的是 buyZone.upper（買入區上緣），
+     * 不是現價。必須沿用同一個基準，否則滑桿一動就與伺服器原值對不上。
+     * 實測驗證：343.76 × 72 = 24,750.72，正是伺服器回報的 amount。
+     */
+    var entry = (ana.buyZone && ana.buyZone.upper != null)
+      ? ana.buyZone.upper
+      : (sz.amount && sz.shares ? sz.amount / sz.shares : price);
+
+    var stopLoss = ana.buyZone ? ana.buyZone.stopLoss : null;
+
+    /* 每股風險：優先用伺服器值，缺了才用進場價推算 */
+    var stopWidth = sz.riskPerShare;
+    if (stopWidth == null && entry != null && stopLoss != null) {
+      stopWidth = entry - stopLoss;
+    }
+
+    riskState.price = price;
+    riskState.entry = entry;
+    riskState.stopWidth = stopWidth;
+    riskState.stopLoss = stopLoss;
+    /* 環境係數取自市場溫度計（大盤），不是個股 */
+    riskState.mult = (state.therm && state.therm.riskMultiplier != null)
+      ? state.therm.riskMultiplier : (ap.regime ? (ap.regime.multiplier || 1) : 1);
+
+    /*
+     * 部位上限：從伺服器回報值反推，而不是硬寫 25。
+     * 若 capped 為真，capPct 必然 ≥ positionPct；
+     * 取整到整數百分比即可還原規則值（25）。
+     */
+    riskState.capPct = 25;
+    if (sz.capped && sz.positionPct) {
+      riskState.capPct = Math.max(1, Math.ceil(sz.positionPct));
+    }
+    riskState.base = sz;
+
+    var acct = $('acct');
+    acct.value = sz.equity || 100000;
+    $('riskPct').value = sz.riskPct != null ? sz.riskPct : 1;
+
+    if (riskState.update) riskState.update();
+
+    /* 標註資料來源與假設 */
+    var warn = $('riskWarn');
+    var note = document.createElement('p');
+    note.style.cssText = 'font-size:10px;color:var(--text-3);margin-top:8px;line-height:1.5';
+    note.textContent = '進場 ' + nf(entry, 2) +
+      '（買入區上緣）· 停損 ' + nf(stopLoss, 2) +
+      ' · 每股風險 ' + nf(stopWidth, 2) +
+      ' · 現價 ' + nf(price, 2) +
+      ' · 環境係數 ×' + nf(riskState.mult, 2) +
+      (sz.equityAssumed ? ' · 帳戶規模為系統假設值' : '') +
+      '　來源 /api/analyze → actionPlan.sizing';
+    warn.appendChild(note);
+
+    /* 與伺服器原值核對：讓「前端算的」與「伺服器算的」可對照 */
+    var check = document.createElement('p');
+    check.style.cssText = 'font-size:10px;margin-top:4px;line-height:1.5';
+    var same = (sz.shares != null && sz.amount != null);
+    check.style.color = same ? 'var(--text-3)' : 'var(--warn)';
+    check.textContent = same
+      ? '伺服器原值：' + nf(sz.shares) + ' 股 / $' + nf(sz.amount, 0) +
+        ' / ' + nf(sz.positionPct, 1) + '%' +
+        (sz.capped ? '（受 ' + riskState.capPct + '% 上限壓縮）' : '')
+      : '伺服器未回報完整 sizing 原值。';
+    warn.appendChild(check);
+  }
+
+  /* ============================================================
+     圖上情報層 — 資料源 /api/analyze 的 series.daily
+     ------------------------------------------------------------
+     原本用固定種子 LCG 生成假 K 線。現在改接真實日線：
+     250 根（約一年），含開高低收。
+
+     設計取捨：只畫最近 120 根。
+     全部 250 根在 900px 寬的畫布上，每根僅 3.4px，
+     框選時「拖過 30 根」只移動 100px，手感太滑；
+     120 根時每根 7.5px，框選精度與視覺密度都合適。
+     ============================================================ */
+  var CHART = { bars: [], N: 0 };
+
+  function renderKline() {
+    var svg = $('klineSvg');
+    var canvas = $('cdCanvas');
+    var panel = $('selPanel');
+    if (!svg || !canvas) return;
+
+    var ana = state.ana;
+    var daily = ana && ana.series && ana.series.daily;
+    if (!daily || !daily.length) return;
+
+    var PAD_L = 8, PAD_R = 58, PAD_T = 12, PAD_B = 26;
+    var W = 900, H = 340;
+    var plotW = W - PAD_L - PAD_R;
+    var plotH = H - PAD_T - PAD_B;
+
+    /* 取最近 120 根 */
+    var TAIL = 120;
+    var bars = daily.slice(-TAIL).map(function (b, i) {
+      return { o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, t: b.t, i: i };
+    });
+    var N = bars.length;
+    CHART.bars = bars;
+    CHART.N = N;
+
+    var lo = Math.min.apply(null, bars.map(function (b) { return b.l; }));
+    var hi = Math.max.apply(null, bars.map(function (b) { return b.h; }));
+    var pad = (hi - lo) * 0.08 || 1;
+    lo -= pad; hi += pad;
+
+    var slot = plotW / N;
+    function xOf(i) { return PAD_L + slot * (i + 0.5); }
+    function yOf(p) { return PAD_T + plotH * (1 - (p - lo) / (hi - lo)); }
+
+    function el(tag, attrs, text) {
+      var e = document.createElementNS(NS, tag);
+      for (var k in attrs) {
+        if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+      }
+      if (text != null) e.textContent = text;
+      return e;
+    }
+
+    /* 清空再畫（可重複呼叫） */
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    svg.appendChild(el('rect', { x: 0, y: 0, width: W, height: H, fill: '#fff' }));
+
+    /* ---- 水平網格 + 右側價格標 ---- */
+    for (var g = 1; g <= 4; g++) {
+      var y = PAD_T + plotH * (g / 5);
+      svg.appendChild(el('line', {
+        x1: PAD_L, y1: y, x2: PAD_L + plotW, y2: y,
+        stroke: '#eef1f6', 'stroke-width': 1
+      }));
+      var pv = hi - (hi - lo) * (g / 5);
+      svg.appendChild(el('text', {
+        x: PAD_L + plotW + 7, y: y + 3,
+        'font-size': 10, fill: '#5f6b7d'
+      }, pv.toFixed(1)));
+    }
+
+    /* ---- 均線 MA20：用真實收盤算，不是示範線 ---- */
+    if (N >= 20) {
+      var maPts = [];
+      for (var m = 19; m < N; m++) {
+        var s = 0;
+        for (var k2 = m - 19; k2 <= m; k2++) s += bars[k2].c;
+        maPts.push(xOf(m).toFixed(1) + ',' + yOf(s / 20).toFixed(1));
+      }
+      svg.appendChild(el('polyline', {
+        points: maPts.join(' '), fill: 'none',
+        stroke: '#1d4ed8', 'stroke-width': 1.2, 'stroke-opacity': .6
+      }));
+    }
+
+    /* ---- 支撐／壓力：取真正的 levels.supports / resistances ----
+       只畫最近的 1 個支撐與 1 個壓力（圖上標籤硬配額，
+       與站內 app.js 的 quota 邏輯一致：畫多會蓋住 K 線）。 */
+    var lv = (ana.levels || {});
+    var sup = (lv.supports || [])[0];
+    var res = (lv.resistances || [])[0];
+
+    function levelLine(obj, kind, color) {
+      if (!obj || obj.price == null) return;
+      var p0 = obj.price;
+      if (p0 < lo || p0 > hi) return;   /* 超出視窗就不畫，避免擠在邊界 */
+      var yy = yOf(p0);
+      svg.appendChild(el('line', {
+        x1: PAD_L, y1: yy, x2: PAD_L + plotW, y2: yy,
+        stroke: color, 'stroke-width': 1,
+        'stroke-dasharray': '5 4', 'stroke-opacity': .6
+      }));
+      var txt = el('text', {
+        x: PAD_L + 6, y: yy - 5,
+        'font-size': 10, fill: color, 'font-weight': 600
+      }, kind + ' ' + p0.toFixed(1));
+      svg.appendChild(txt);
+    }
+    levelLine(sup, '支撐', '#0f9d58');
+    levelLine(res, '壓力', '#d92b2b');
+
+    /* ---- 買入區間（半透明帶） ---- */
+    var bz = ana.buyZone;
+    if (bz && bz.lower != null && bz.upper != null &&
+        bz.lower >= lo && bz.upper <= hi) {
+      var y1 = yOf(bz.upper), y2 = yOf(bz.lower);
+      svg.appendChild(el('rect', {
+        x: PAD_L, y: y1, width: plotW, height: Math.max(1, y2 - y1),
+        fill: '#1d4ed8', 'fill-opacity': .06
+      }));
+      svg.appendChild(el('text', {
+        x: PAD_L + plotW - 4, y: y1 - 4,
+        'font-size': 10, fill: '#1d4ed8', 'text-anchor': 'end'
+      }, '買入區 ' + bz.lower.toFixed(1) + '–' + bz.upper.toFixed(1)));
+    }
+
+    /* ---- K 線（紅漲綠跌） ---- */
+    var barW = Math.max(2, slot * 0.62);
+    bars.forEach(function (b, i) {
+      var up = b.c >= b.o;
+      var col = up ? '#d92b2b' : '#0f9d58';
+      var x = xOf(i);
+      svg.appendChild(el('line', {
+        x1: x, y1: yOf(b.h), x2: x, y2: yOf(b.l),
+        stroke: col, 'stroke-width': 1
+      }));
+      var bodyTop = yOf(Math.max(b.o, b.c));
+      var bodyH = Math.max(1, Math.abs(yOf(b.o) - yOf(b.c)));
+      svg.appendChild(el('rect', {
+        x: x - barW / 2, y: bodyTop, width: barW, height: bodyH, fill: col
+      }));
+    });
+
+    /* ---- 日期軸 ---- */
+    function dLabel(t) {
+      var d = new Date(t);
+      return (d.getMonth() + 1) + '/' + d.getDate();
+    }
+    [0, Math.floor(N / 2), N - 1].forEach(function (i, idx) {
+      if (!bars[i]) return;
+      svg.appendChild(el('text', {
+        x: xOf(i),
+        y: H - 8,
+        'font-size': 10, fill: '#5f6b7d',
+        'text-anchor': idx === 0 ? 'start' : (idx === 2 ? 'end' : 'middle')
+      }, dLabel(bars[i].t)));
+    });
+
+    /* ---- 選取框 ---- */
+    var selRect = el('rect', {
+      x: 0, y: PAD_T, width: 0, height: plotH,
+      fill: '#1d4ed8', 'fill-opacity': .09,
+      stroke: '#1d4ed8', 'stroke-width': 1, hidden: 'true'
+    });
+    svg.appendChild(selRect);
+
+    /* ---------- 框選互動 ---------- */
+    var drag = null;
+
+    function svgX(evt) {
+      var r = svg.getBoundingClientRect();
+      var cx = (evt.touches ? evt.touches[0].clientX : evt.clientX) - r.left;
+      return cx / r.width * W;
+    }
+
+    function idxAt(x) {
+      var i = Math.round((x - PAD_L) / slot - 0.5);
+      return Math.max(0, Math.min(N - 1, i));
+    }
+
+    function onDown(e) {
+      if (e.button != null && e.button !== 0) return;
+      e.preventDefault();
+      var i = idxAt(svgX(e));
+      drag = { start: i, end: i };
+      selRect.removeAttribute('hidden');
+      drawSel();
+    }
+
+    function onMoveSel(e) {
+      if (!drag) return;
+      e.preventDefault();
+      drag.end = idxAt(svgX(e));
+      drawSel();
+    }
+
+    function onUp() {
+      if (!drag) return;
+      var a = Math.min(drag.start, drag.end);
+      var b = Math.max(drag.start, drag.end);
+      drag = null;
+
+      if (b - a + 1 < 2) {
+        selRect.setAttribute('hidden', 'true');
+        panel.hidden = true;
+        return;
+      }
+      showPanel(a, b);
+    }
+
+    function drawSel() {
+      var a = Math.min(drag.start, drag.end);
+      var b = Math.max(drag.start, drag.end);
+      var x0 = PAD_L + slot * a;
+      var x1 = PAD_L + slot * (b + 1);
+      selRect.setAttribute('x', x0);
+      selRect.setAttribute('width', Math.max(1, x1 - x0));
+    }
+
+    function showPanel(a, b) {
+      var slice = bars.slice(a, b + 1);
+      var first = slice[0], last = slice[slice.length - 1];
+      var chg = ((last.c - first.o) / first.o) * 100;
+      var hh = Math.max.apply(null, slice.map(function (x) { return x.h; }));
+      var ll = Math.min.apply(null, slice.map(function (x) { return x.l; }));
+
+      var rets = [];
+      for (var i = 1; i < slice.length; i++) {
+        rets.push((slice[i].c - slice[i - 1].c) / slice[i - 1].c);
+      }
+      var mean = rets.length ? rets.reduce(function (s, v) { return s + v; }, 0) / rets.length : 0;
+      var variance = rets.length > 1
+        ? rets.reduce(function (s, v) { return s + (v - mean) * (v - mean); }, 0) / (rets.length - 1)
+        : 0;
+      var volPct = Math.sqrt(variance) * 100;
+
+      /* 日期用真實時間戳，不推算 */
+      $('pvRange').textContent = dLabel(first.t) + ' – ' + dLabel(last.t);
+      $('pvBars').textContent = (b - a + 1) + ' 根';
+      var chgEl = $('pvChg');
+      chgEl.textContent = (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%';
+      chgEl.style.color = chg >= 0 ? 'var(--up)' : 'var(--down)';
+      $('pvHL').textContent = hh.toFixed(1) + ' / ' + ll.toFixed(1);
+      $('pvVol').textContent = volPct.toFixed(2) + '%';
+
+      $('pvSum').textContent =
+        '此區間共 ' + (b - a + 1) + ' 根，' +
+        (chg >= 0 ? '累積上漲 ' : '累積下跌 ') +
+        Math.abs(chg).toFixed(1) + '%，最高 ' + hh.toFixed(1) +
+        '、最低 ' + ll.toFixed(1) + '。';
+
+      var flat = Math.abs(chg) < 2;
+      $('pvTrend').textContent = flat
+        ? '區間內漲跌未達 2%，屬橫向整理，未形成明確方向。'
+        : (chg > 0
+            ? '區間呈上行，日均波動 ' + volPct.toFixed(2) + '%，需留意高點是否伴隨放量。'
+            : '區間呈下行，日均波動 ' + volPct.toFixed(2) + '%，需確認支撐是否有效。');
+
+      panel.hidden = false;
+      var rect = svg.getBoundingClientRect();
+      var canvasRect = canvas.getBoundingClientRect();
+      var x0px = (PAD_L + slot * a) / W * rect.width + (rect.left - canvasRect.left);
+      var x1px = (PAD_L + slot * (b + 1)) / W * rect.width + (rect.left - canvasRect.left);
+
+      if (window.innerWidth <= 640) {
+        panel.style.left = '';
+        panel.style.top = '';
+      } else {
+        var PW = 250, GAP = 14;
+        var left;
+        if (x1px + GAP + PW <= canvasRect.width) {
+          left = x1px + GAP;
+        } else if (x0px - GAP - PW >= 0) {
+          left = x0px - GAP - PW;
+        } else {
+          left = Math.max(8, canvasRect.width - PW - 8);
+        }
+        panel.style.left = left + 'px';
+        panel.style.top = '12px';
+      }
+    }
+
+    if (window.PointerEvent) {
+      svg.addEventListener('pointerdown', onDown);
+      svg.addEventListener('pointermove', onMoveSel);
+      window.addEventListener('pointerup', onUp);
+      svg.addEventListener('pointercancel', function () { drag = null; });
+    } else {
+      svg.addEventListener('mousedown', onDown);
+      svg.addEventListener('mousemove', onMoveSel);
+      window.addEventListener('mouseup', onUp);
+      svg.addEventListener('touchstart', onDown, { passive: false });
+      svg.addEventListener('touchmove', onMoveSel, { passive: false });
+      window.addEventListener('touchend', onUp);
+    }
+
+    $('panelClose').addEventListener('click', function () {
+      panel.hidden = true;
+      selRect.setAttribute('hidden', 'true');
+    });
+  }
+
+  /* ============================================================
+     頁首：標的資訊與資料時間
+     ============================================================ */
+  function renderHeader() {
+    var ana = state.ana;
+    if (!ana || !ana.meta) return;
+
+    $('hdrSym').textContent = ana.meta.symbol || SYM;
+    $('hdrName').textContent = ana.meta.name || '';
+
+    var asOf = ana.dataUpdatedAt ? new Date(ana.dataUpdatedAt) : null;
+    var txt = '資料截至 ';
+    if (asOf) {
+      txt += (asOf.getMonth() + 1) + '/' + asOf.getDate() + ' ' +
+        String(asOf.getHours()).padStart(2, '0') + ':' +
+        String(asOf.getMinutes()).padStart(2, '0');
+    }
+    if (ana.meta.price != null) {
+      txt += ' · ' + nf(ana.meta.price, 2);
+      var chg = ana.meta.prevClose
+        ? (ana.meta.price - ana.meta.prevClose) / ana.meta.prevClose * 100
+        : null;
+      if (chg != null) {
+        txt += '（' + pct(chg) + '）';
+      }
+    }
+    $('hdrAsOf').textContent = txt;
+
+    /* 漲跌上色：紅漲綠跌 */
+    var chg2 = ana.meta.prevClose
+      ? (ana.meta.price - ana.meta.prevClose) / ana.meta.prevClose * 100
+      : null;
+    var stamp = $('hdrAsOf');
+    stamp.style.color = chg2 == null ? '' :
+      (chg2 >= 0 ? 'var(--up)' : 'var(--down)');
+    stamp.style.fontWeight = '600';
+  }
+
+  /* ============================================================
+     標的切換
+     ------------------------------------------------------------
+     按鈕若沒有行為，比沒有按鈕更糟 —— 使用者會以為「壞了」。
+     這裡做成最小可用版：輸入代碼 → 重抓 → 重繪。
+     只重抓與個股相關的四個端點，大盤（thermometer）與
+     RRG（版塊）不重抓，因為它們與個股無關。
+     ============================================================ */
+  var currentSym = SYM;
+
+  function bindSymbolSwitch() {
+    var btn = $('symBtn');
+    if (!btn) return;
+
+    btn.addEventListener('click', function () {
+      var input = window.prompt('輸入股票代碼（美股如 MSFT，港股如 0700.HK）', currentSym);
+      if (input == null) return;
+      var s = String(input).trim().toUpperCase();
+      if (!s) return;
+      if (s === currentSym) return;
+      switchSymbol(s);
+    });
+  }
+
+  function switchSymbol(sym) {
+    currentSym = sym;
+    $('hdrSym').textContent = sym;
+    $('hdrName').textContent = '載入中…';
+    $('hdrAsOf').textContent = '載入中';
+
+    /* 先清掉與個股相關的區塊，避免舊標的的數字殘留 */
+    state.ana = null; state.fund = null; state.news = null;
+    $('divergeBox').textContent = '正在取得 ' + sym + ' 三面資料…';
+    $('sharesOut').textContent = '—';
+    /* 四張新卡片也要立刻清空：切換標的時若不清，
+       在網路延遲的 1–2 秒內會看到上一個標的的分數與機率，
+       這是最容易被誤信的錯誤狀態。 */
+    renderDims(); renderProb(); renderPred(); renderCred();
+    renderTechLevels(); renderMaTable(); renderFib(); renderRationale(); renderSnapshot(); renderAdv();
+    renderFund(); renderNews();
+
+    getJson('/api/analyze?symbol=' + encodeURIComponent(sym))
+      .then(function (d) {
+        state.ana = d;
+        renderHeader();
+        renderKline();
+        renderR360();
+        renderRisk();
+        renderBacktest();
+        renderDims();
+        renderProb();
+        renderPred();
+        renderCred();
+        renderTechLevels();
+        renderMaTable();
+        renderFib();
+        renderRationale();
+        renderSnapshot(); renderAdv();
+      })
+      .catch(function (e) {
+        state.anaErr = e;
+        $('divergeBox').textContent = sym + ' 分析失敗：' + e.message;
+        $('sharesOut').textContent = '不可用';
+        renderDims(); renderProb(); renderPred(); renderCred();
+        renderTechLevels(); renderMaTable(); renderFib(); renderRationale(); renderSnapshot(); renderAdv();
+      });
+
+    getJson('/api/macro/' + encodeURIComponent(sym))
+      .then(function (d) { state.fund = d; renderR360(); renderFund(); })
+      .catch(function (e) { state.fundErr = e; renderR360(); renderFund(); });
+
+    getJson('/api/stock-news-ai?symbol=' + encodeURIComponent(sym))
+      .then(function (d) { state.news = d; renderR360(); renderNews(); })
+      .catch(function (e) { state.newsErr = e; renderR360(); renderNews(); });
+  }
+
+  /* ============================================================
+     啟動：並行抓五個端點
+     ------------------------------------------------------------
+     刻意用 allSettled 語義（各自 catch）而不是 Promise.all：
+     一個端點掛掉不該讓整頁空白。每個區塊自己決定
+     「資料缺」要顯示什麼，這是本頁的核心設計原則。
+     ============================================================ */
+  function boot() {
+    initRisk();
+    bindSymbolSwitch();
+
+    var jobs = [
+      getJson('/api/market-thermometer')
+        .then(function (d) { state.therm = d; renderThermometer(d); })
+        .catch(function (e) { state.thermErr = e; renderThermometerError(e); }),
+
+      getJson('/api/analyze?symbol=' + encodeURIComponent(SYM))
+        .then(function (d) {
+          state.ana = d;
+          renderHeader();
+          renderKline();
+          renderR360();
+          renderRisk();
+          renderDims();
+          renderProb();
+          renderPred();
+          renderCred();
+          renderTechLevels();
+          renderMaTable();
+          renderFib();
+          renderRationale();
+          renderSnapshot(); renderAdv();
+          if (state.vcp || state.vcpErr) renderBacktest();
+        })
+        .catch(function (e) {
+          state.anaErr = e;
+          var g = $('klineSvg');
+          if (g) {
+            while (g.firstChild) g.removeChild(g.firstChild);
+          }
+          $('divergeBox').textContent = '個股分析取得失敗：' + e.message;
+          $('sharesOut').textContent = '不可用';
+          /* 失敗時也要跑一次：讓四個新卡片顯示「為什麼缺」，
+             而不是停在「—」。留白會被誤讀成零值。 */
+          renderDims();
+          renderProb();
+          renderPred();
+          renderCred();
+          renderTechLevels();
+          renderMaTable();
+          renderFib();
+          renderRationale();
+          renderSnapshot(); renderAdv();
+        }),
+
+      getJson('/api/macro/' + encodeURIComponent(SYM))
+        .then(function (d) { state.fund = d; renderR360(); renderFund(); })
+        .catch(function (e) {
+          state.fundErr = e;
+          renderR360();
+          renderFund();
+        }),
+
+      getJson('/api/stock-news-ai?symbol=' + encodeURIComponent(SYM))
+        .then(function (d) { state.news = d; renderR360(); renderNews(); })
+        .catch(function (e) {
+          state.newsErr = e;
+          renderR360();
+          renderNews();
+        }),
+
+      getJson('/api/vcp-pool')
+        .then(function (d) { state.vcp = d; renderVcp(); })
+        .catch(function (e) { state.vcpErr = e; renderVcpError(e); }),
+
+      getJson('/api/rrg')
+        .then(function (d) { state.rrg = d; renderRrg(); })
+        .catch(function (e) { state.rrgErr = e; renderRrgError(e); }),
+
+      /* 這兩個端點與當前標的無關（是全域清單），
+         所以放進 boot 一次性抓取，不隨 switchSymbol 重抓。 */
+      getJson('/api/tracker')
+        .then(function (d) { state.trk = d; renderTracker(); })
+        .catch(function (e) { state.trkErr = e; renderTracker(); }),
+
+      getJson('/api/watchlist')
+        .then(function (d) { state.watch = d; renderWatchlist(); })
+        .catch(function (e) { state.wlErr = e; renderWatchlist(); })
+    ];
+
+    /* 全部完成後印一行摘要到 console，方便驗證是否每個區塊都拿到真資料 */
+    Promise.all(jobs).then(function () {
+      var ok = [], bad = [];
+      ['therm', 'ana', 'fund', 'news', 'vcp', 'rrg', 'trk', 'watch'].forEach(function (k) {
+        if (state[k]) ok.push(k); else bad.push(k);
+      });
+      console.log('[dashboard] 成功:', ok.join(', ') || '(無)',
+        '| 失敗:', bad.join(', ') || '(無)');
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+
+})();
+</script>
+</body>
+</html>
