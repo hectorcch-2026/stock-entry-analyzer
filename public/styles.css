@@ -7631,6 +7631,74 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   .cf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* ================================================================
+   五格在窄螢幕的緊湊模式（<= 560px）
+   ================================================================
+
+   ── 為什麼要動它 ──────────────────────────────────────────
+   390px 寬時五格排成 3 列（2+2+1），實測 .cf-wrap 高 424px，
+   佔整個 #daily-digest 的 62%。加上擇要摘要行與抬頭，整塊 681px，
+   把下方的指數 K 線圖推到 y≈1005 —— 手機（844px 高）開站看不到圖。
+
+   ── 為什麼不是「縮小」而是「減欄位」 ──────────────────────
+   卡片本身已經很小（151px 寬），字再縮就不可讀。
+   真正佔高度的是**每一格的欄位數**：名稱、現價、分數列、徽章、
+   缺口，五個區塊疊起來約 105px。手機上留「名稱 + 分數 + 等級」即可
+   完成比較（這五格的存在目的就是比較「哪個市場有力氣」），
+   現價、徽章、缺口在展開的明細區看得到完整版。
+
+   ── 為什麼用 CSS 而不是在 JS 裡少畫 ──────────────────────
+   用 CSS 隱藏可以保留 DOM，桌面上完全同一份 HTML；
+   若在 JS 端依寬度少畫，視窗縮放時就要重繪整塊，
+   而且 SSR／快取時無法預知寬度。純 CSS 的媒體查詢沒有這些問題。
+   代價是手機上那些欄位仍在下載（幾 KB 的字串），可接受。
+
+   ── 與測試的關係 ──────────────────────────────────────────
+   tests/verify-live-confluence.mjs 在 360/320px 驗的是
+   「不溢出、五格全部渲染、卡片有可見高度」——隱藏子元素不影響
+   這三項（.cf-card 本身仍有高度）。但「每格寬度 >= 150px」
+   那條只在 1280px 驗，不受影響。
+*/
+@media (max-width: 560px) {
+  .cf-card {
+    padding: 7px 8px 7px;
+    /* 手機上兩欄，151px 級寬度已足夠放「名稱 + 分數」 */
+  }
+  /* 現價：比較時不需要絕對價位，展開明細區仍有 */
+  .cf-card .cf-price { display: none; }
+  /* 徽章（強共振／極強共振等）：等級文字已表達同一件事 */
+  .cf-card .cf-badge { display: none; }
+  /* 缺口：屬於「個別市場的細節」，非比較維度 */
+  .cf-card .cf-gap { display: none; }
+  /* 備援標記保留 —— 它提示「這格數字可能不可靠」，不能省 */
+  .cf-card-top { margin-bottom: 2px; }
+  .cf-score { margin-bottom: 0; }
+  .cf-score-num { font-size: 15px; }
+
+  /*
+   * 名稱與分數併成同一行。
+   *
+   * 原本每格是「名稱／分數＋等級」兩行（62px），三列就是 202px。
+   * 併成一行後每格約 30px，三列約 106px —— 這 96px 正好是
+   * 手機（844px 高）能否在首屏看到指數圖的差距。
+   *
+   * 用 flex 把 .cf-card 本身變成橫排：.cf-card-top（名稱）與
+   * .cf-score（分數）並列，等級文字改為縮到分數後面。
+   * order 不需要調整，DOM 順序本來就是名稱在前、分數在後。
+   */
+  .cf-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 0;
+  }
+  .cf-card-top { margin-bottom: 0; flex: 1 1 auto; min-width: 0; }
+  .cf-score { flex: none; flex-wrap: nowrap; }
+  /* 等級文字（強共振／中性…）在 2 欄寬度下放不下，靠分數本身表達 */
+  .cf-card .cf-grade { display: none; }
+}
+
 .cf-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -7904,6 +7972,50 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
  * 所以這裡再明確寫一次以防萬一。
  */
 .dg-detail[hidden] { display: none; }
+
+/* ---- 摘要行在窄螢幕的緊湊排版 ---- */
+/*
+ * 手機（<= 560px）上摘要行原本會折成兩列：左側 pill+三數字一列、
+ * 右側建議+按鈕一列，合計 166px。其中「操作建議」那句話在
+ * 390px 寬要換行，是主要的高度來源。
+ *
+ * 收緊方式：
+ *   · 建議只留一行（ellipsis），完整文字在折疊區的燈號卡裡
+ *   · 讓 pill 與按鈕同一列，數字另起一列（數字是三個短字串，橫排即可）
+ * 目標是讓摘要行 <= 110px，把下方指數圖推進 844px 的首屏內。
+ *
+ * 為什麼不乾脆在手機上隱藏建議：那是「現在該不該開新倉」的結論，
+ * 是這一行存在的理由，不能省。只截斷顯示，不刪除（title 有全文）。
+ */
+@media (max-width: 560px) {
+  .dg-sum {
+    gap: 8px;
+    padding: 9px 11px;
+    margin-top: 10px;
+  }
+  .dg-sum-l { gap: 8px; }
+  .dg-sum-r {
+    /* 建議與按鈕同一列，避免各自獨占一行 */
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .dg-sum .dg-advice {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    /* 只留一行，超出以省略號收掉；完整文字在折疊區的燈號卡 */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dg-more { padding: 5px 10px; font-size: 11.5px; }
+  .dg-sum-metrics { gap: 10px; }
+  .dg-sum-metrics .dg-metric i { font-size: 11px; }
+  .dg-sum-metrics .dg-metric b { font-size: 13px; }
+}
 
 /* ---------------- 區塊標題（漏斗／精選共用） ---------------- */
 .dg-sec-title {

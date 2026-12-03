@@ -338,7 +338,14 @@
         : (rg.advice || null))
       : null;
     if (advice) {
-      out.push('<p class="dg-advice">' + esc(advice) + '</p>');
+      /*
+       * title 帶著全文：手機上摘要行這一句會被 CSS 截成單行 ellipsis
+       * （見 styles.css 的「摘要行在窄螢幕的緊湊排版」），
+       * 沒有 title 的話被截掉的字就永遠看不到了。
+       * 桌面與折疊區不受影響（文字放得下，title 也只是懸停時才出現）。
+       */
+      out.push('<p class="dg-advice" title="' + esc(advice) + '">'
+        + esc(advice) + '</p>');
     }
     /*
      * 折疊鈕。
@@ -575,7 +582,14 @@
       ? '僅限觀察：不開新倉，既有持倉考慮減碼'
       : (rg.advice || null);
     if (advice) {
-      out.push('<p class="dg-advice">' + esc(advice) + '</p>');
+      /*
+       * title 帶著全文：手機上摘要行這一句會被 CSS 截成單行 ellipsis
+       * （見 styles.css 的「摘要行在窄螢幕的緊湊排版」），
+       * 沒有 title 的話被截掉的字就永遠看不到了。
+       * 桌面與折疊區不受影響（文字放得下，title 也只是懸停時才出現）。
+       */
+      out.push('<p class="dg-advice" title="' + esc(advice) + '">'
+        + esc(advice) + '</p>');
     }
 
     if (rg.reliable === false) {
