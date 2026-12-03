@@ -60,3 +60,6 @@ reports/peak-backtest/summary-*.json
 
 # 臨時截圖輸出（版面稽核用，不進版控）
 .tmp-shot/
+
+# 視覺稽核腳本（圓角/字級量測、截圖，不進版控）
+.tmp-audit/

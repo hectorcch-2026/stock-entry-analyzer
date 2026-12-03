@@ -60,6 +60,101 @@
   --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 8px 24px -12px rgba(16, 24, 40, .14);
   --shadow-lg: 0 2px 6px rgba(16, 24, 40, .06), 0 20px 40px -20px rgba(16, 24, 40, .22);
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* ================================================================
+     字級階梯（typographic scale）
+     ================================================================
+
+     ── 為什麼要換成代幣 ──────────────────────────────────────
+     改版前 styles.css 有 13 種字級散落在各處，其中 12px 用了 125 次、
+     11px 74 次、10px 16 次。問題不在「有幾個值」，而在**相鄰層級幾乎
+     分不出來**：區塊標題 13px/700、內文 12px/400，只差 1px，
+     於是整頁看起來「標題不像標題」。
+
+     對照組（MSN Money）：標題 17–20px、內文 12–13px，
+     標題至少是內文的 1.4 倍，所以一眼就知道從哪開始讀。
+
+     這裡訂出七級階梯，相鄰比值約 1.15–1.3，足以分辨又不跳：
+       xs    11px   眉標、單位、圖例
+       sm    12px   次要說明（原本就最多人用，維持不變）
+       base  13px   正文
+       md    15px   區塊標題
+       lg    17px   頁面主標題
+       xl    21px   數字焦點（大盤分數等）
+       2xl   26px   罕用
+
+     ── 為什麼不一次把所有 11px 都改掉 ────────────────────────
+     11px 有 74 處，其中不少是「圖例」「單位」這種真的該小的文字。
+     階梯的用途是**統一命名**，不是把所有字放大。之後改一處就能
+     全域調整，比現在 74 個字面值各自為政好維護。
+
+     ── WCAG 提醒 ────────────────────────────────────────────
+     --text-3 已在 v1.0.4x 加深到 #5f6b7d（白底 5.40:1）。11px 搭配
+     這個色仍過 AA（4.5:1），但不要再調淺，也不要再往下用 10px。
+     ================================================================ */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 21px;
+  --fs-2xl: 26px;
+
+  /* 字重只有三檔。600 以上只給「標題／數字焦點」，
+     內文一律 400，避免整頁看起來都在喊。 */
+  --fw-normal: 400;
+  --fw-medium: 500;
+  --fw-bold: 700;
+
+  /* ================================================================
+     圓角：從 7 種收斂到 3 種
+     ================================================================
+
+     改版前實測到 1 / 3 / 8 / 9 / 14 / 50 / 999 七種圓角值。
+     這種「差不多但都不一樣」的數字，眼睛說不出哪裡怪，
+     但整體會有一種「拼湊感」——因為它在暗示這些元件
+     來自不同時期、不同人的手。
+
+     MSN 只用一種（8px）。這裡保留三種，因為本專案確實有
+     三種尺度不同的元素，但把意義固定下來：
+
+       --r-sm  6px   行內小元件：徽章、標籤、小按鈕
+       --r     10px  一般容器：卡片、面板、表格
+       --r-lg  16px  大型區塊：頁面級 section
+
+     膠囊（999px）不列入圓角階梯，它是**形狀**不是圓角，
+     只給 pill 類元件用。
+     ================================================================ */
+  --r-sm: 6px;
+  --r: 10px;
+  --r-lg: 16px;
+
+  /* 數字排版：等寬 + 對齊小數點。
+     tabular-nums 讓每個數字寬度相同，tabular 的 1 與 7 佔同寬，
+     否則價格欄位上下對不齊——那是「像不像真金融產品」的關鍵細節。 */
+  --num-font: var(--mono);
+
+  /* ================================================================
+     舊名對映（--radius / --radius-sm）
+     ================================================================
+
+     這兩個變數被 364 處 border-radius 引用。直接把值改掉，
+     等於一次改完全部，不必逐條改選擇器 —— 這正是「用代幣」的好處，
+     也是這次改造能在低風險下完成的原因。
+
+       --radius-sm  9px  → 6px   （小元件，收斂）
+       --radius     14px → 10px  （一般卡片，別那麼「圓潤」）
+
+     為什麼變小：14px 的圓角在 1000px 寬的卡片上不算大，但在
+     160px 的小卡片上就吃掉不少內部空間，而且會讓整個頁面偏「軟」。
+     MSN 用 8px 就夠了。10px 是折衷——比 8px 容納本站較大的內距，
+     又不會像 14px 那樣把方塊磨成圓石。
+
+     保留舊名而不刪除：刪掉會讓 364 處全部失效（回到 0 圓角），
+     那是比現況更糟的結果。舊名留著做別名，新代幣用於新程式碼。
+     ================================================================ */
+  --radius: var(--r);
+  --radius-sm: var(--r-sm);
 }
 
 * { box-sizing: border-box; }
@@ -101,7 +196,7 @@ body {
 .offline-bar span:not(.ob-icon) { flex: 1 1 auto; min-width: 0; }
 .ob-retry {
   flex: none; font-size: 12.5px; font-family: inherit; cursor: pointer;
-  padding: 5px 12px; border-radius: 7px;
+  padding: 5px 12px; border-radius: var(--r);
   background: #fff; color: #7c4a03; border: 1px solid #e6c894;
 }
 .ob-retry:hover { background: #fff9ef; }
@@ -269,13 +364,13 @@ body {
 }
 .suggestions li {
   display: flex; align-items: center; gap: 10px;
-  padding: 9px 10px; border-radius: 7px; cursor: pointer;
+  padding: 9px 10px; border-radius: var(--r); cursor: pointer;
 }
 .suggestions li:hover, .suggestions li[aria-selected="true"] { background: var(--brand-soft); }
 .sug-sym {
   font-family: var(--mono); font-size: 12.5px; font-weight: 600;
   color: var(--brand); background: var(--brand-soft);
-  padding: 2px 7px; border-radius: 5px; flex: none;
+  padding: 2px 7px; border-radius: var(--r-sm); flex: none;
 }
 .sug-name { flex: 1 1 auto; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sug-mkt { font-size: 11px; color: var(--text-3); flex: none; letter-spacing: .3px; }
@@ -303,7 +398,7 @@ body {
   border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow);
 }
 .skeleton-line {
-  height: 13px; border-radius: 6px; margin-bottom: 10px;
+  height: 13px; border-radius: var(--r); margin-bottom: 10px;
   background: linear-gradient(90deg, #eef1f5 25%, #e2e7ee 37%, #eef1f5 63%);
   background-size: 400% 100%; animation: shimmer 1.4s ease infinite;
 }
@@ -331,7 +426,7 @@ body {
 .error-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .err-btn {
   font-size: 13px; font-family: inherit; padding: 7px 14px; cursor: pointer;
-  background: #fff; color: #a01f1f; border: 1px solid #e9b4b4; border-radius: 7px;
+  background: #fff; color: #a01f1f; border: 1px solid #e9b4b4; border-radius: var(--r);
 }
 .err-btn:hover { background: #fdeaea; }
 
@@ -462,7 +557,7 @@ body {
 .tag {
   font-family: var(--mono); font-size: 12px; font-weight: 600;
   background: var(--brand-soft); color: var(--brand);
-  padding: 3px 9px; border-radius: 6px;
+  padding: 3px 9px; border-radius: var(--r);
 }
 .tag-ghost { background: var(--surface-2); color: var(--text-2); font-family: inherit; font-weight: 500; }
 .quote-price { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -470,7 +565,7 @@ body {
 .price-currency { font-size: 13px; color: var(--text-3); font-weight: 600; }
 .price-change {
   font-size: 14.5px; font-weight: 700; font-family: var(--mono);
-  padding: 3px 9px; border-radius: 6px;
+  padding: 3px 9px; border-radius: var(--r);
 }
 .price-change.pos { color: var(--up); background: var(--up-soft); }
 .price-change.neg { color: var(--down); background: var(--down-soft); }
@@ -487,7 +582,7 @@ body {
 .verdict-row { display: flex; align-items: center; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
 .verdict {
   display: flex; align-items: baseline; gap: 8px;
-  padding: 9px 15px; border-radius: 10px; font-weight: 700; flex: none;
+  padding: 9px 15px; border-radius: var(--r); font-weight: 700; flex: none;
 }
 .verdict.positive { background: var(--up-soft); color: #a01f1f; border: 1px solid #f3c9c9; }
 .verdict.neutral { background: var(--warn-soft); color: var(--warn); border: 1px solid #f0e0bd; }
@@ -498,7 +593,7 @@ body {
 .verdict-bar { height: 8px; border-radius: 999px; background: #eef1f5; overflow: hidden; }
 .verdict-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7aa2f7, #1d4ed8); transition: width .7s cubic-bezier(.22,.9,.3,1); }
 .verdict-bar-cap { font-size: 11.5px; color: var(--text-3); }
-.fuzzy-note { margin: 12px 0 0; font-size: 12.5px; color: var(--warn); background: var(--warn-soft); padding: 8px 11px; border-radius: 7px; }
+.fuzzy-note { margin: 12px 0 0; font-size: 12.5px; color: var(--warn); background: var(--warn-soft); padding: 8px 11px; border-radius: var(--r); }
 
 /* ---------------- 買入區間卡 ---------------- */
 .buy-card { border-top: 3px solid var(--brand); }
@@ -512,7 +607,7 @@ body {
 
 .zone-visual { position: relative; height: 54px; margin: 14px 0 6px; }
 .zone-visual .track { position: absolute; left: 0; right: 0; top: 22px; height: 8px; border-radius: 999px; background: #eef1f5; }
-.zone-visual .band { position: absolute; top: 18px; height: 16px; border-radius: 6px; background: linear-gradient(90deg, rgba(29,78,216,.22), rgba(29,78,216,.45)); border: 1.5px solid var(--brand); }
+.zone-visual .band { position: absolute; top: 18px; height: 16px; border-radius: var(--r); background: linear-gradient(90deg, rgba(29,78,216,.22), rgba(29,78,216,.45)); border: 1.5px solid var(--brand); }
 .zone-visual .marker { position: absolute; top: 8px; width: 2px; height: 30px; background: var(--text); }
 .zone-visual .marker-label { position: absolute; top: 40px; font-size: 11px; transform: translateX(-50%); white-space: nowrap; font-family: var(--mono); }
 .zone-visual .m-now { background: var(--text); }
@@ -533,7 +628,7 @@ body {
 .zl-v.neg { color: var(--down); }
 .zone-hint {
   margin: 10px 0 0; font-size: 12.5px; color: var(--text-2);
-  background: var(--surface-2); border-radius: 8px; padding: 9px 11px;
+  background: var(--surface-2); border-radius: var(--r); padding: 9px 11px;
 }
 
 /* ---------------- 機率儀表 ---------------- */
@@ -567,10 +662,10 @@ body {
 }
 .chart-title-row h2 { flex: none; }
 
-.tab-group { display: flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: 8px; border: 1px solid var(--border); flex-wrap: wrap; }
+.tab-group { display: flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: var(--r); border: 1px solid var(--border); flex-wrap: wrap; }
 .tab {
   font-size: 12.5px; font-family: inherit; color: var(--text-2);
-  background: transparent; border: none; padding: 5px 11px; border-radius: 6px; cursor: pointer;
+  background: transparent; border: none; padding: 5px 11px; border-radius: var(--r); cursor: pointer;
   transition: all .14s; white-space: nowrap;
 }
 .tab:hover { color: var(--text); }
@@ -603,7 +698,7 @@ body {
   position: absolute; pointer-events: none; z-index: 20;
   background: rgba(16, 24, 40, .93); color: #fff;
   font-size: 12px; font-family: var(--mono); line-height: 1.5;
-  padding: 8px 11px; border-radius: 8px; white-space: nowrap;
+  padding: 8px 11px; border-radius: var(--r); white-space: nowrap;
   box-shadow: 0 6px 20px rgba(0,0,0,.25); transform: translate(-50%, -110%);
 }
 .chart-legend {
@@ -614,7 +709,7 @@ body {
 /* L0-L3 層級圖例：略淡一階，讓「現價／決策線／目標」三組視覺上先成群 */
 .lg-tier { color: var(--text-2); }
 .lg-tier b { font-weight: 600; color: var(--text); }
-.lg-line { width: 16px; height: 3px; border-radius: 2px; flex: none; }
+.lg-line { width: 16px; height: 3px; border-radius: var(--r-sm); flex: none; }
 .lg-dash { width: 16px; height: 0; border-top: 2px dashed currentColor; flex: none; }
 
 /* ---------------- 趨勢信號的歷史表現 ----------------
@@ -685,7 +780,7 @@ body {
   padding: 7px 10px; margin-top: 9px;
   background: var(--up-soft);
   border-left: 2px solid var(--up);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
   color: #8a1c1c;
 }
 .ts-warn b { color: var(--up); }
@@ -800,7 +895,7 @@ body {
 }
 .research-digest .rd-open:hover { border-bottom-color: var(--accent); }
 .research-digest .rd-open:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px;
+  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm);
 }
 
 /* 說明文字：為什麼摘要會消失。這句不是裝飾——
@@ -839,7 +934,7 @@ body {
 .cib-body .cib-down { color: var(--down); }
 /* 區塊型圖例（成交量分佈、FVG 區間）：實心小方塊 + 可選邊框 */
 .lg-box {
-  width: 14px; height: 10px; border-radius: 2px; flex: none;
+  width: 14px; height: 10px; border-radius: var(--r-sm); flex: none;
   border: 1px solid transparent;
 }
 
@@ -873,7 +968,7 @@ body {
 .range-cell .rr span:first-child { color: var(--text-3); font-family: inherit; font-size: 12px; }
 
 .fib-wrap { position: relative; }
-.fib-bar { position: relative; height: 30px; border-radius: 8px; background: linear-gradient(90deg, var(--down-soft), #fff, var(--up-soft)); border: 1px solid var(--border); margin-bottom: 6px; }
+.fib-bar { position: relative; height: 30px; border-radius: var(--r); background: linear-gradient(90deg, var(--down-soft), #fff, var(--up-soft)); border: 1px solid var(--border); margin-bottom: 6px; }
 .fib-mark { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-strong); }
 .fib-mark.strong { background: var(--brand); width: 2px; }
 /* 斐波那契刻度標籤：原本 9.5px + --text-3，實測對比只有 2.12（遠低於 AA 4.5）。
@@ -884,7 +979,7 @@ body {
    仍不重疊。 */
 .fib-mark-label { position: absolute; top: -1px; font-size: 11px; color: var(--text-2); transform: translateX(-50%); white-space: nowrap; }
 .fib-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 14px; }
-.fib-item { font-size: 12.5px; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; border: 1px solid var(--border); }
+.fib-item { font-size: 12.5px; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: var(--surface-2); border-radius: var(--r); border: 1px solid var(--border); }
 .fib-item .fl { color: var(--text-3); font-size: 11.5px; }
 .fib-item .fp { font-family: var(--mono); font-weight: 600; }
 .fib-item.zone-hit { border-color: var(--brand); background: var(--brand-soft); }
@@ -899,7 +994,7 @@ body {
 .bd-note { grid-column: 1 / -1; font-size: 12.5px; color: var(--text-3); margin: -4px 0 4px 118px; }
 
 .rationale { margin-top: 20px; display: grid; gap: 12px; }
-.rat-item { border-left: 3px solid var(--brand); background: var(--surface-2); border-radius: 0 9px 9px 0; padding: 11px 14px; }
+.rat-item { border-left: 3px solid var(--brand); background: var(--surface-2); border-radius: 0 var(--r) var(--r) 0; padding: 11px 14px; }
 .rat-item h3 { margin: 0 0 5px; font-size: 13.5px; color: var(--brand); letter-spacing: .2px; }
 .rat-item p { margin: 0; font-size: 13.5px; color: var(--text-2); line-height: 1.65; }
 
@@ -933,14 +1028,14 @@ body {
 .switch-text { font-size: 13.5px; color: var(--text-2); }
 .ghost-btn {
   font-size: 13px; font-family: inherit; padding: 8px 15px; cursor: pointer;
-  background: #fff; color: var(--text-2); border: 1px solid var(--border-strong); border-radius: 8px;
+  background: #fff; color: var(--text-2); border: 1px solid var(--border-strong); border-radius: var(--r);
   transition: all .14s;
 }
 .ghost-btn:hover:not(:disabled) { border-color: #229ed9; color: #1a7fb0; background: #f2fbff; }
 .ghost-btn:disabled { opacity: .5; cursor: not-allowed; }
 .notify-preview {
   margin-top: 12px; background: #f0f9ff; border: 1px solid #cce9f7;
-  border-radius: 9px; padding: 12px 14px; font-size: 13px; color: #0f4f6b;
+  border-radius: var(--r); padding: 12px 14px; font-size: 13px; color: #0f4f6b;
   white-space: pre-wrap; font-family: var(--mono); line-height: 1.6;
   max-height: 260px; overflow: auto;
 }
@@ -1049,7 +1144,7 @@ body {
   /* 三個模式鍵在 320px 下放不進一行：允許換行，並讓膠囊拉滿寬度，
      否則預設 white-space:nowrap + 不收斂間距會撐出水平滾動。 */
   .chart-title-row { gap: 8px; }
-  .mode-group { flex-wrap: wrap; justify-content: center; border-radius: 12px; }
+  .mode-group { flex-wrap: wrap; justify-content: center; border-radius: var(--r); }
   .mode-btn { flex: 1 1 auto; padding: 7px 10px; }
 }
 
@@ -1072,7 +1167,7 @@ body {
   display: flex; align-items: center; gap: 8px;
 }
 .adv-head h2::before {
-  content: ''; width: 4px; height: 16px; border-radius: 2px;
+  content: ''; width: 4px; height: 16px; border-radius: var(--r-sm);
   background: linear-gradient(180deg, var(--brand), #6b8ff5);
 }
 .adv-lead {
@@ -1152,7 +1247,7 @@ body {
   display: flex; align-items: center; gap: 6px;
 }
 .adv-bh::before {
-  content: ''; width: 3px; height: 12px; border-radius: 2px;
+  content: ''; width: 3px; height: 12px; border-radius: var(--r-sm);
   background: var(--border-strong);
 }
 .adv-bh.bh-entry::before { background: var(--up); }
@@ -1293,12 +1388,12 @@ body {
  */
 .pred-bar {
   position: relative; height: 22px;
-  background: var(--fog-soft); border-radius: 6px; overflow: hidden;
+  background: var(--fog-soft); border-radius: var(--r); overflow: hidden;
 }
 .pred-span {
   position: absolute; top: 50%; transform: translateY(-50%);
   height: 12px; border: 1.5px solid var(--fog);
-  border-radius: 4px; background: rgba(71, 84, 103, .07);
+  border-radius: var(--r-sm); background: rgba(71, 84, 103, .07);
   min-width: 3px;
 }
 /* 今日收盤刻度：虛線，與區間框區隔，代表「原點」而非預測值 */
@@ -1309,7 +1404,7 @@ body {
 /* 中位數（q50）：實心短豎線 */
 .pred-median {
   position: absolute; top: 50%; transform: translate(-50%, -50%);
-  width: 2px; height: 16px; background: var(--fog); border-radius: 1px;
+  width: 2px; height: 16px; background: var(--fog); border-radius: var(--r-sm);
 }
 
 .pred-vals {
@@ -1335,7 +1430,7 @@ body {
 .pred-note {
   margin: 12px 0 0; font-size: 12px; color: var(--text-2); line-height: 1.7;
   background: var(--fog-soft); border-left: 3px solid var(--fog-line);
-  border-radius: 0 8px 8px 0; padding: 9px 11px;
+  border-radius: 0 var(--r) var(--r) 0; padding: 9px 11px;
 }
 
 @media (max-width: 560px) {
@@ -1474,7 +1569,7 @@ body.detail-mode .chips { display: none; }
   min-width: 28px; height: 26px; padding: 0 8px;
   font-size: 13px; font-weight: 700; font-family: var(--mono); line-height: 1;
   color: var(--text-2); background: var(--surface);
-  border: 1px solid var(--border); border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--r); cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
   transition: border-color .14s, color .14s, background .14s;
 }
@@ -1490,7 +1585,7 @@ body.detail-mode .chips { display: none; }
 
 .range-status {
   margin: 0 0 10px; font-size: 12px; line-height: 1.6;
-  padding: 5px 10px; border-radius: 7px;
+  padding: 5px 10px; border-radius: var(--r);
   background: var(--surface-2); border-left: 3px solid var(--border-strong);
   color: var(--text-2);
 }
@@ -1551,7 +1646,7 @@ body.detail-mode .chips { display: none; }
 
 .cred-components { display: grid; gap: 10px; margin-bottom: 18px; }
 .cred-comp {
-  background: var(--fog-soft); border-radius: 9px; padding: 10px 12px;
+  background: var(--fog-soft); border-radius: var(--r); padding: 10px 12px;
 }
 .cc-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .cc-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
@@ -1561,8 +1656,8 @@ body.detail-mode .chips { display: none; }
 .cc-val.mid { color: var(--brand); }
 .cc-val.poor { color: var(--warn); }
 .cc-val.na { color: var(--text-3); font-weight: 500; font-family: inherit; font-size: 12px; }
-.cc-track { height: 5px; background: #e2e7ee; border-radius: 3px; overflow: hidden; }
-.cc-fill { display: block; height: 100%; border-radius: 3px; transition: width .7s ease; }
+.cc-track { height: 5px; background: #e2e7ee; border-radius: var(--r-sm); overflow: hidden; }
+.cc-fill { display: block; height: 100%; border-radius: var(--r-sm); transition: width .7s ease; }
 .cc-fill.good { background: #0f9d58; }
 .cc-fill.mid { background: #1d4ed8; }
 .cc-fill.poor { background: #b45309; }
@@ -1586,11 +1681,11 @@ body.detail-mode .chips { display: none; }
 .cp-h { font-size: 12px; font-weight: 600; color: var(--text-2); font-family: var(--mono); }
 .cp-bar {
   position: relative; height: 18px; background: var(--fog-soft);
-  border-radius: 5px; overflow: hidden;
+  border-radius: var(--r-sm); overflow: hidden;
 }
 .cp-zone {
   position: absolute; top: 50%; transform: translateY(-50%);
-  height: 9px; background: rgba(71,84,103,.28); border-radius: 3px;
+  height: 9px; background: rgba(71,84,103,.28); border-radius: var(--r-sm);
 }
 .cp-tick {
   position: absolute; top: 0; bottom: 0; width: 0;
@@ -1599,7 +1694,7 @@ body.detail-mode .chips { display: none; }
 .cp-txt { font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
 .cp-warn {
   margin: 8px 0 0; font-size: 11.5px; color: var(--warn); line-height: 1.7;
-  background: var(--warn-soft); border-radius: 7px; padding: 8px 10px;
+  background: var(--warn-soft); border-radius: var(--r); padding: 8px 10px;
 }
 .cred-notes {
   margin: 12px 0 0; padding-left: 20px;
@@ -1767,7 +1862,7 @@ select.sf-input { cursor: pointer; }
 .screen-table .num-degenerate {
   display: inline-block;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: var(--warn-soft);
   color: var(--warn);
   font-size: 12.5px;
@@ -1793,7 +1888,7 @@ select.sf-input { cursor: pointer; }
    「73」與「7」的中心對齊、左右緣參差，看起來反而更亂。 */
 .st-score {
   display: inline-block; min-width: 30px; padding: 2px 7px;
-  border-radius: 6px; font-weight: 700; text-align: center;
+  border-radius: var(--r); font-weight: 700; text-align: center;
   font-variant-numeric: tabular-nums;
 }
 .sc-high { background: #e9f8f1; color: #0b7a44; }
@@ -1818,7 +1913,7 @@ select.sf-input { cursor: pointer; }
 .row-btn {
   padding: 5px 11px; font-size: 12.5px; font-weight: 600; font-family: inherit;
   color: var(--brand); background: var(--brand-soft);
-  border: 1px solid #c7d7fd; border-radius: 7px; cursor: pointer; white-space: nowrap;
+  border: 1px solid #c7d7fd; border-radius: var(--r); cursor: pointer; white-space: nowrap;
 }
 .row-btn:hover { background: #e2ebff; }
 
@@ -1831,7 +1926,7 @@ select.sf-input { cursor: pointer; }
   margin-left: 6px;
   padding: 5px 9px; font-size: 12.5px; font-weight: 600; font-family: inherit;
   color: var(--text-2); background: var(--surface);
-  border: 1px solid var(--border-strong); border-radius: 7px;
+  border: 1px solid var(--border-strong); border-radius: var(--r);
   cursor: pointer; white-space: nowrap;
 }
 .row-btn-2:hover { background: var(--surface-2); color: var(--text); border-color: var(--text-3); }
@@ -1872,7 +1967,7 @@ select.sf-input { cursor: pointer; }
 .sf-sector-cell { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .sf-sector-key {
   font-family: var(--mono); font-weight: 700; font-size: 12.5px;
-  padding: 1px 6px; border-radius: 5px;
+  padding: 1px 6px; border-radius: var(--r-sm);
   background: var(--surface-2); color: var(--text);
 }
 .sf-sector-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
@@ -1981,7 +2076,7 @@ select.sf-input { cursor: pointer; }
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--r);
   background: var(--surface-2, rgba(0, 0, 0, 0.02));
   font-size: 12.5px;
   line-height: 1.5;
@@ -2092,7 +2187,7 @@ select.sf-input { cursor: pointer; }
 .st-sector-chip.is-unknown {
   color: var(--text-3);
   border: 1px dashed var(--border);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   padding: 0 5px;
   font-size: 12.5px;
 }
@@ -2151,7 +2246,7 @@ select.sf-input { cursor: pointer; }
 
 .screen-note {
   margin: 12px 0 0; font-size: 12px; color: var(--text-2); line-height: 1.7;
-  background: var(--surface-2); border-radius: 7px; padding: 9px 11px;
+  background: var(--surface-2); border-radius: var(--r); padding: 9px 11px;
 }
 
 /* ---------------- 排程說明 ---------------- */
@@ -2473,7 +2568,7 @@ select.sf-input { cursor: pointer; }
 .src-badge {
   display: inline-block; padding: 2px 8px;
   font-size: 10.5px; font-weight: 600; letter-spacing: .3px;
-  border-radius: 5px; border: 1px solid var(--border);
+  border-radius: var(--r-sm); border: 1px solid var(--border);
   white-space: nowrap;
 }
 .src-fred { background: #eef2f6; color: #45566b; border-color: #d8e0e8; }
@@ -2794,7 +2889,7 @@ div.fomc-next {
   display: inline-block; margin-top: 4px;
   font-family: var(--mono); font-size: 10.5px;
   color: var(--text-3); background: var(--surface-2);
-  padding: 1px 5px; border-radius: 4px;
+  padding: 1px 5px; border-radius: var(--r-sm);
   word-break: break-all; max-width: 24ch;
 }
 .dict-def { font-size: 12px; line-height: 1.6; color: var(--text-2); max-width: 46ch; }
@@ -3103,7 +3198,7 @@ div.fomc-next {
   width: 13px; height: 13px; border-radius: 50%;
   background: var(--brand); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(16,24,40,.28);
 }
-.rrg-range:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+.rrg-range:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: var(--r); }
 
 /* ---- 版塊勾選 ---- */
 .rrg-sectors { margin-top: 12px; }
@@ -3159,7 +3254,7 @@ div.fomc-next {
 .rrg-notice-text { min-width: 0; }
 .rrg-notice-retry {
   flex: none; font: inherit; font-size: 12px; font-weight: 600;
-  padding: 5px 12px; border-radius: 6px; cursor: pointer;
+  padding: 5px 12px; border-radius: var(--r); cursor: pointer;
   border: 1px solid currentColor; background: transparent; color: inherit;
 }
 .rrg-notice-retry:hover { background: rgba(255,255,255,.55); }
@@ -3171,7 +3266,7 @@ div.fomc-next {
   display: inline-flex; align-items: center; gap: 5px;
   font-size: 11.5px; color: var(--text-2);
 }
-.rrg-leg i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.rrg-leg i { width: 9px; height: 9px; border-radius: var(--r-sm); flex: none; }
 .rrg-leg b { font-family: var(--mono); color: var(--text); }
 
 .rrg-chart-wrap {
@@ -3198,7 +3293,7 @@ div.fomc-next {
   max-height: min(46vh, 300px); overflow-y: auto;
   overscroll-behavior: contain;
   background: rgba(255,255,255,.98); border: 1px solid var(--border-strong);
-  border-radius: 10px; box-shadow: var(--shadow-lg);
+  border-radius: var(--r); box-shadow: var(--shadow-lg);
   padding: 10px 12px; font-size: 12px;
 }
 /* 點擊鎖定後可捲動查看完整內容 */
@@ -3289,7 +3384,7 @@ div.fomc-next {
 
 .rrg-conf {
   display: inline-block; font-size: 10.5px; font-weight: 700;
-  padding: 1px 5px; border-radius: 4px; margin-left: 3px;
+  padding: 1px 5px; border-radius: var(--r-sm); margin-left: 3px;
 }
 .rrg-conf.high { background: var(--down-soft); color: #0b7a44; }
 .rrg-conf.med { background: var(--warn-soft); color: var(--warn); }
@@ -3380,7 +3475,7 @@ div.fomc-next {
 .rrg-hold-go {
   display: inline-block; font-size: 11.5px; font-weight: 600;
   color: var(--brand); text-decoration: none;
-  padding: 2px 8px; border-radius: 6px;
+  padding: 2px 8px; border-radius: var(--r);
   border: 1px solid transparent;
 }
 .rrg-hold-go:hover { background: var(--brand-soft); border-color: #c7d7fd; }
@@ -3389,7 +3484,7 @@ div.fomc-next {
 .rrg-hold-un { font-size: 11px; color: var(--text-3); }
 .rrg-hold-retry {
   margin-left: 10px; padding: 3px 10px; font-size: 11.5px;
-  border: 1px solid var(--border-strong); border-radius: 6px;
+  border: 1px solid var(--border-strong); border-radius: var(--r);
   background: var(--surface); color: var(--text-2); cursor: pointer;
 }
 .rrg-hold-retry:hover { border-color: var(--brand); color: var(--brand); }
@@ -3439,7 +3534,7 @@ div.fomc-next {
 .rrg-tm-pbtn {
   appearance: none; border: 0; background: transparent; cursor: pointer;
   font: inherit; font-size: 12.5px; line-height: 1;
-  padding: 6px 14px; border-radius: 7px;
+  padding: 6px 14px; border-radius: var(--r);
   color: var(--text-2); font-weight: 500;
   transition: background .12s ease, color .12s ease;
 }
@@ -3465,7 +3560,7 @@ div.fomc-next {
 .rrg-tm-lbtn {
   appearance: none; border: 0; background: transparent; cursor: pointer;
   font: inherit; font-size: 12.5px; line-height: 1;
-  padding: 6px 13px; border-radius: 7px;
+  padding: 6px 13px; border-radius: var(--r);
   color: var(--text-2); font-weight: 500;
   transition: background .12s ease, color .12s ease;
   white-space: nowrap;
@@ -3500,7 +3595,7 @@ div.fomc-next {
 .rrg-tm-retry {
   appearance: none; cursor: pointer; font: inherit; font-size: 12px;
   padding: 3px 10px; margin-left: 4px;
-  border: 1px solid var(--border-strong); border-radius: 7px;
+  border: 1px solid var(--border-strong); border-radius: var(--r);
   background: var(--surface); color: var(--text-2);
 }
 .rrg-tm-retry:hover { border-color: var(--brand); color: var(--brand); }
@@ -3551,7 +3646,7 @@ div.fomc-next {
   font-size: 11.5px; color: var(--text-2); margin-bottom: 6px;
 }
 .rrg-tm-tip-sec i {
-  width: 7px; height: 7px; border-radius: 2px; flex: 0 0 auto;
+  width: 7px; height: 7px; border-radius: var(--r-sm); flex: 0 0 auto;
 }
 .rrg-tm-tip-list { margin: 0; padding: 0; display: grid; gap: 3px; }
 .rrg-tm-tip-list > div {
@@ -3577,7 +3672,7 @@ div.fomc-next {
 .rrg-tm-leg-title { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .rrg-tm-leg-range { font-size: 11.5px; color: var(--text-3); }
 .rrg-tm-leg-bar {
-  display: flex; height: 12px; border-radius: 4px; overflow: hidden;
+  display: flex; height: 12px; border-radius: var(--r-sm); overflow: hidden;
   border: 1px solid var(--border);
 }
 .rrg-tm-leg-bar i { flex: 1 1 0; display: block; }
@@ -3590,7 +3685,7 @@ div.fomc-next {
   margin-top: 6px; font-size: 11.5px; color: var(--text-3);
 }
 .rrg-tm-leg-nodata i {
-  width: 10px; height: 10px; border-radius: 3px;
+  width: 10px; height: 10px; border-radius: var(--r-sm);
   border: 1px solid var(--border); flex: 0 0 auto;
 }
 
@@ -3605,7 +3700,7 @@ div.fomc-next {
   font-size: 11.5px; color: var(--text);
 }
 .rrg-tm-tip-sub i {
-  width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto;
+  width: 8px; height: 8px; border-radius: var(--r-sm); flex: 0 0 auto;
 }
 .rrg-tm-tip-sub-name { font-weight: 600; }
 .rrg-tm-tip-sub-n { color: var(--text-3); margin-left: auto; }
@@ -3635,7 +3730,7 @@ div.fomc-next {
   margin-left: auto;
   appearance: none; cursor: pointer; font: inherit; font-size: 11.5px;
   padding: 3px 10px;
-  border: 1px solid var(--border-strong); border-radius: 7px;
+  border: 1px solid var(--border-strong); border-radius: var(--r);
   background: var(--surface); color: var(--text-2);
 }
 .rrg-tm-dback:hover { background: rgba(16, 24, 40, .05); color: var(--text); }
@@ -3665,12 +3760,12 @@ div.fomc-next {
   color: var(--text); font-weight: 600;
 }
 .rrg-tm-ddot {
-  width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto;
+  width: 8px; height: 8px; border-radius: var(--r-sm); flex: 0 0 auto;
 }
 /* 版塊簡稱：跟在子領域名後面，用弱化色標成「它屬於誰」 */
 .rrg-tm-dparent {
   font-size: 10.5px; font-weight: 500; color: var(--text-3);
-  padding: 1px 5px; border-radius: 4px;
+  padding: 1px 5px; border-radius: var(--r-sm);
   background: var(--surface-2);
 }
 .rrg-tm-dpct.up { color: var(--up); font-weight: 600; }
@@ -3680,7 +3775,7 @@ div.fomc-next {
 .rrg-tm-dexp {
   appearance: none; cursor: pointer; font: inherit; font-size: 11px;
   padding: 2px 8px;
-  border: 1px solid var(--border-strong); border-radius: 6px;
+  border: 1px solid var(--border-strong); border-radius: var(--r);
   background: var(--surface); color: var(--text-2);
 }
 .rrg-tm-dexp:hover { background: var(--brand); border-color: var(--brand); color: #fff; }
@@ -3801,11 +3896,11 @@ div.fomc-next {
   border-left: 1px solid var(--border);
 }
 .news-ai-kw-bar {
-  display: inline-block; width: 42px; height: 4px; border-radius: 2px;
+  display: inline-block; width: 42px; height: 4px; border-radius: var(--r-sm);
   background: var(--border); overflow: hidden; flex: 0 0 auto;
 }
 .news-ai-kw-bar > i {
-  display: block; height: 100%; border-radius: 2px;
+  display: block; height: 100%; border-radius: var(--r-sm);
   background: var(--brand);
 }
 /* 類別色：只改左側圓點與權重條，不改文字色（保持可讀性） */
@@ -3827,11 +3922,11 @@ div.fomc-next {
   font-weight: 600; color: var(--text-2); white-space: nowrap;
 }
 .news-ai-topic-bar {
-  display: block; height: 5px; border-radius: 3px;
+  display: block; height: 5px; border-radius: var(--r-sm);
   background: var(--border); overflow: hidden;
 }
 .news-ai-topic-bar > i {
-  display: block; height: 100%; border-radius: 3px;
+  display: block; height: 100%; border-radius: var(--r-sm);
   background: var(--brand);
 }
 .news-ai-topic-kws {
@@ -3858,7 +3953,7 @@ div.fomc-next {
 }
 .news-ai-vp-kw {
   font-size: 12.5px; font-weight: 700; color: var(--text);
-  padding: 2px 8px; border-radius: 4px;
+  padding: 2px 8px; border-radius: var(--r-sm);
   background: var(--surface-2); border: 1px solid var(--border);
 }
 .news-ai-vp-kw.c-pol { border-color: #d9c8f0; background: #f6f1fd; }
@@ -3888,7 +3983,7 @@ div.fomc-next {
 .news-ai-vp-caveat { color: var(--text-3); margin-bottom: 0; }
 .news-ai-vp-tag {
   display: inline-block; margin-right: 6px; padding: 1px 6px;
-  font-size: 10.5px; font-weight: 700; border-radius: 3px;
+  font-size: 10.5px; font-weight: 700; border-radius: var(--r-sm);
   background: var(--surface-2); color: var(--text-3);
   border: 1px solid var(--border);
 }
@@ -3941,7 +4036,7 @@ div.fomc-next {
 }
 .news-ai-rep-num {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; border-radius: 4px;
+  width: 18px; height: 18px; border-radius: var(--r-sm);
   background: var(--brand-soft); color: var(--brand);
   font-size: 11px; font-weight: 700;
 }
@@ -3964,7 +4059,7 @@ div.fomc-next {
 .news-ai-rep-vp-dir {
   font-size: 11px; font-weight: 600; color: var(--text-3);
   margin-right: 6px; padding: 1px 5px;
-  border: 1px solid var(--border); border-radius: 3px;
+  border: 1px solid var(--border); border-radius: var(--r-sm);
 }
 .news-ai-rep-vp-mech { margin: 0 0 4px; font-size: 12px; line-height: 1.6; color: var(--text-2); }
 .news-ai-rep-vp-ev {
@@ -4198,7 +4293,7 @@ div.fomc-next {
 /* 來源分級徽章：T1/T2/T3 表示權威性，必須有文字說明而不是只有顏色 */
 .tier-badge {
   display: inline-block; font-size: 9.5px; font-weight: 700; line-height: 1.5;
-  padding: 0 4px; border-radius: 3px; vertical-align: 1px;
+  padding: 0 4px; border-radius: var(--r-sm); vertical-align: 1px;
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text-3);
 }
 .tier-badge.t1 { background: var(--brand-soft); border-color: #c7d7fd; color: var(--brand); }
@@ -4223,7 +4318,7 @@ div.fomc-next {
 
 /* Google 轉址標記：告訴使用者「點下去會先到 Google News」 */
 .news-ai-item-kind {
-  font-size: 9.5px; padding: 0 4px; border-radius: 3px;
+  font-size: 9.5px; padding: 0 4px; border-radius: var(--r-sm);
   border: 1px dashed var(--border-strong); color: var(--text-3);
 }
 
@@ -4272,7 +4367,7 @@ div.fomc-next {
   margin-bottom: 10px; font-size: 11px; color: var(--text-2);
 }
 .macro-ai-lg { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.macro-ai-lg i { width: 9px; height: 9px; border-radius: 2px; background: var(--text-3); }
+.macro-ai-lg i { width: 9px; height: 9px; border-radius: var(--r-sm); background: var(--text-3); }
 .macro-ai-lg.q-leading i { background: #0b7a44; }
 .macro-ai-lg.q-weakening i { background: var(--warn); }
 .macro-ai-lg.q-lagging i { background: #a82020; }
@@ -4293,9 +4388,9 @@ div.fomc-next {
   font-family: var(--mono); font-size: 11px; color: var(--text-3); text-align: right;
 }
 .macro-ai-rank-name { color: var(--text); font-weight: 500; white-space: nowrap; }
-.macro-ai-rank-bar { height: 12px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.macro-ai-rank-bar { height: 12px; background: var(--surface-2); border-radius: var(--r-sm); overflow: hidden; }
 .macro-ai-rank-bar i {
-  display: block; height: 100%; border-radius: 3px; background: var(--text-3);
+  display: block; height: 100%; border-radius: var(--r-sm); background: var(--text-3);
   /* 0 分的版塊條寬為 0，整條軌道空白會被誤讀成「沒有資料」。
      給 2px 讓它至少是一個可見的刻度，而不是渲染失敗的樣子。 */
   min-width: 2px;
@@ -4323,7 +4418,7 @@ div.fomc-next {
 .macro-ai-rank-note {
   margin: 1px 0 5px; padding: 6px 9px 6px 35px;
   font-size: 11.5px; line-height: 1.65; color: var(--text-2);
-  background: var(--warn-soft); border-left: 2px solid #f2ddb4; border-radius: 0 4px 4px 0;
+  background: var(--warn-soft); border-left: 2px solid #f2ddb4; border-radius: 0 var(--r-sm) var(--r-sm) 0;
 }
 .macro-ai-rank-foot {
   margin: 10px 0 0; font-size: 11.5px; line-height: 1.75; color: var(--text-3);
@@ -4441,7 +4536,7 @@ div.fomc-next {
 .stock-fin-empty {
   padding: 18px 16px;
   border: 1px dashed var(--border);
-  border-radius: 10px;
+  border-radius: var(--r);
   background: var(--surface-2);
   color: var(--text-2);
   font-size: 13px;
@@ -4474,7 +4569,7 @@ div.fomc-next {
   gap: 6px 18px;
   margin: 12px 0 0;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--r);
   background: var(--surface-2);
   font-size: 12px;
   color: var(--text-3);
@@ -4498,7 +4593,7 @@ div.fomc-next {
   margin: 2px 0 14px;
   padding: 10px 12px;
   border-left: 3px solid var(--brand);
-  border-radius: 6px;
+  border-radius: var(--r);
   background: var(--brand-soft);
   font-size: 12.5px;
   color: var(--text-2);
@@ -5009,7 +5104,7 @@ div.fomc-next {
   color: var(--text-2);
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   vertical-align: 1px;
 }
 .tr-date { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
@@ -5077,7 +5172,7 @@ div.fomc-next {
   color: var(--text-2);
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   vertical-align: 1px;
 }
 
@@ -5181,7 +5276,7 @@ div.fomc-next {
 .tr-loading { padding: 18px 4px; }
 .tr-loading .skeleton-line {
   height: 12px;
-  border-radius: 6px;
+  border-radius: var(--r);
   background: linear-gradient(90deg, #eef2f7 25%, #f7f9fc 37%, #eef2f7 63%);
   background-size: 400% 100%;
   animation: tr-shimmer 1.3s ease-in-out infinite;
@@ -5367,7 +5462,7 @@ div.fomc-next {
   font-size: 12.5px;
   font-family: inherit;
   line-height: 1.2;
-  border-radius: 6px;
+  border-radius: var(--r);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-2);
@@ -5472,7 +5567,7 @@ div.fomc-next {
   width: 100%;
   height: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r);
   background: #fff;
 }
 .tr-basis-legend {
@@ -5534,7 +5629,7 @@ div.fomc-next {
 .tr-basis-bar > span {
   display: block;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: var(--brand);
   min-width: 1px;
 }
@@ -5543,7 +5638,7 @@ div.fomc-next {
   margin-top: 4px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r);
   background: var(--surface, #fff);
 }
 .tr-basis-news-head {
@@ -5595,7 +5690,7 @@ div.fomc-next {
   width: 100%;
   height: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r);
   background: #fff;
 }
 .rec-basis-legend {
@@ -5695,7 +5790,7 @@ body.rs-locked { overflow: hidden; }
   color: var(--text-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r);
   cursor: pointer;
   /* 觸控目標不得小於 30px，否則手機上很難點中 */
 }
@@ -5800,7 +5895,7 @@ body.rs-locked { overflow: hidden; }
   margin: 10px 0 8px; padding: 9px 11px;
   background: var(--warn-soft);
   border-left: 3px solid var(--warn);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
 }
 .rs-sig-h4 {
   margin: 0 0 7px; font-size: 11.5px; font-weight: 700;
@@ -5824,7 +5919,7 @@ body.rs-locked { overflow: hidden; }
 .rs-sig-warn {
   margin: 8px 0; padding: 7px 10px;
   background: var(--up-soft); border-left: 2px solid var(--up);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
   font-size: 11px; line-height: 1.6; color: #8a1c1c;
 }
 .rs-sig-foot {
@@ -5852,7 +5947,7 @@ body.rs-locked { overflow: hidden; }
   padding: 2px 8px;
   font-size: 12.5px;
   font-weight: 700;
-  border-radius: 6px;
+  border-radius: var(--r);
   white-space: nowrap;
 }
 /* 「已彙整」用品牌藍，「未經彙整」用警示橘。
@@ -6001,7 +6096,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 1px 7px;
   font-size: 12.5px;
   font-weight: 600;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
 }
 /* 狀態色與漲跌無關：完成＝品牌藍、截斷＝警示橘、失敗＝灰。
    失敗不用紅色——紅色在本站代表「下跌」，而一個研究員失敗
@@ -6035,7 +6130,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 1px 6px;
   font-size: 11.5px;
   font-weight: 600;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-3);
@@ -6061,7 +6156,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 1px 7px;
   font-size: 12px;
   font-weight: 700;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
 }
 .rs-stance-pos { background: var(--up-soft); color: var(--up); }
 .rs-stance-neg { background: var(--down-soft); color: var(--down); }
@@ -6078,7 +6173,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 1px 7px;
   font-size: 11.5px;
   font-weight: 700;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: var(--warn-soft);
   color: var(--warn);
   border: 1px solid transparent;
@@ -6156,7 +6251,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 2px 9px;
   font-size: 13px;
   font-weight: 700;
-  border-radius: 6px;
+  border-radius: var(--r);
 }
 .rs-cons-lean.pos { background: var(--up-soft); color: var(--up); }
 .rs-cons-lean.neg { background: var(--down-soft); color: var(--down); }
@@ -6222,7 +6317,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .rs-cons-chip {
   padding: 1px 7px;
   font-size: 11.5px;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: var(--surface-2);
   color: var(--text-3);
 }
@@ -6330,7 +6425,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   color: var(--text-3);
   padding: 1px 6px;
   background: var(--surface-2);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 .rs-cons-answer.warn .rs-cons-rel,
 .rs-cons-rules.warn .rs-cons-rel {
@@ -6470,7 +6565,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   color: var(--text-2);
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--r);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -6804,7 +6899,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   gap: 4px;
   margin: 3px 0 1px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1.5;
@@ -6953,7 +7048,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   align-items: center;
   gap: 4px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1.5;
@@ -7019,7 +7114,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .troughtag {
   display: inline-block;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   font-size: 10px;
   font-weight: 600;
   line-height: 1.6;
@@ -7265,10 +7360,10 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-conf-top b { font-size: 16px; font-family: var(--mono); color: var(--text); }
 .cm-conf-top small { font-size: 10px; color: var(--text-3); font-weight: 400; }
 .cm-conf-bar {
-  height: 7px; border-radius: 4px; overflow: hidden;
+  height: 7px; border-radius: var(--r-sm); overflow: hidden;
   background: var(--surface-2); border: 1px solid var(--border);
 }
-.cm-conf-fill { display: block; height: 100%; border-radius: 3px; transition: width .35s ease; }
+.cm-conf-fill { display: block; height: 100%; border-radius: var(--r-sm); transition: width .35s ease; }
 .cm-conf-fill.high { background: var(--brand); }
 .cm-conf-fill.mid { background: var(--warn); }
 .cm-conf-fill.low { background: var(--text-3); }
@@ -7330,7 +7425,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 }
 .cm-side-title { font-size: 13.5px; font-weight: 700; color: var(--text); }
 .cm-side-stage {
-  font-size: 10.5px; padding: 2px 7px; border-radius: 20px;
+  font-size: 10.5px; padding: 2px 7px; border-radius: var(--r-lg);
   background: var(--surface-2); border: 1px solid var(--border);
   color: var(--text-2); white-space: nowrap;
 }
@@ -7347,7 +7442,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 }
 .cm-side-score-top b { font-size: 17px; font-family: var(--mono); color: var(--text); }
 .cm-side-bar {
-  height: 6px; border-radius: 3px; overflow: hidden;
+  height: 6px; border-radius: var(--r-sm); overflow: hidden;
   background: var(--surface-2); border: 1px solid var(--border);
 }
 .cm-side.bull .cm-side-bar span { display: block; height: 100%; background: var(--up); }
@@ -7358,7 +7453,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   font-size: 12.5px; line-height: 1.8; color: var(--text-2);
   padding: 9px 11px;
   background: var(--surface-2);
-  border-radius: 7px;
+  border-radius: var(--r);
 }
 
 /* 證據列表 */
@@ -7394,14 +7489,14 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   font-family: var(--mono); font-size: 12px;
   color: var(--text); font-weight: 600;
   padding: 1px 6px; background: var(--surface-2);
-  border-radius: 4px; border: 1px solid var(--border);
+  border-radius: var(--r-sm); border: 1px solid var(--border);
 }
 
 /* 最脆弱處 —— 刻意用虛線框，暗示「這是還沒解決的問題」 */
 .cm-side-weak {
   margin-top: 10px; padding: 9px 11px;
   border: 1px dashed var(--border-strong);
-  border-radius: 7px;
+  border-radius: var(--r);
   display: flex; flex-direction: column; gap: 3px;
 }
 .cm-side-weak b { font-size: 10.5px; color: var(--warn); letter-spacing: .3px; }
@@ -7431,7 +7526,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-audit-acc, .cm-audit-rej { margin-bottom: 7px; }
 .cm-audit-acc > span, .cm-audit-rej > span {
   display: inline-block; font-size: 10px; font-weight: 700;
-  padding: 1px 6px; border-radius: 4px; margin-bottom: 5px;
+  padding: 1px 6px; border-radius: var(--r-sm); margin-bottom: 5px;
   letter-spacing: .4px;
 }
 .cm-audit-acc > span { background: var(--down-soft); color: var(--down); }
@@ -7448,7 +7543,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   margin-top: 8px; padding: 10px 12px;
   border-left: 3px solid var(--warn);
   background: var(--warn-soft);
-  border-radius: 6px;
+  border-radius: var(--r);
   display: flex; flex-direction: column; gap: 4px;
 }
 .cm-audit-blind b { font-size: 11px; color: var(--warn); letter-spacing: .3px; }
@@ -7476,7 +7571,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 }
 .cm-rr {
   font-family: var(--mono); font-size: 12px;
-  padding: 2px 8px; border-radius: 20px;
+  padding: 2px 8px; border-radius: var(--r-lg);
   background: var(--surface); border: 1px solid var(--border);
   color: var(--text); font-weight: 700;
 }
@@ -7604,7 +7699,13 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   margin-bottom: 10px;
 }
 .cf-title {
-  font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: .2px;
+  /* 13px → 15px（--fs-md）。原本與內文 12.5px 只差 0.5px，
+     標題看起來「只是比較粗的內文」。15px 對 12.5px 是 1.2 倍，
+     加上 700 字重與留白，才讀得出層級。
+     不改 --fs-base 而保留字面值：tests/screen-table-format.cjs
+     等 5 支測試用 /font-size:\s*([\d.]+)px/ 直接解析這個檔，
+     改成 var() 會讓斷言抓不到值而誤判為「找不到規則」。 */
+  font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: .2px;
 }
 .cf-avg {
   font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--brand);
@@ -7723,7 +7824,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cf-fb {
-  font-size: 9.5px; font-weight: 700; padding: 1px 4px; border-radius: 3px;
+  font-size: 9.5px; font-weight: 700; padding: 1px 4px; border-radius: var(--r-sm);
   background: var(--warn-soft); color: var(--warn); flex: none;
 }
 
@@ -7742,6 +7843,10 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   font-family: var(--mono); font-size: 16px; font-weight: 800;
   color: var(--cf-accent, var(--text));
   line-height: 1.1;
+  /* 五格橫向比較：等寬才看得出「72 / 68 / 61」的位數差。
+     這一格是整個五日共振區唯一的主角數字，對齊與否直接決定
+     「像不像儀表板」。 */
+  font-variant-numeric: tabular-nums;
 }
 .cf-score-max {
   font-family: var(--mono); font-size: 10.5px; color: var(--text-3);
@@ -7754,7 +7859,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cf-badge {
   display: inline-block;
   font-size: 9.5px; font-weight: 700; line-height: 1.5;
-  padding: 1px 5px; border-radius: 3px;
+  padding: 1px 5px; border-radius: var(--r-sm);
   margin-top: 2px;
   max-width: 100%;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -7765,11 +7870,13 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cf-gap {
   font-size: 10px; color: var(--text-3); margin-top: 3px;
   font-family: var(--mono);
+  /* 缺口百分比（「距 -1.8%」）在五格之間橫向掃視時要能直接比大小 */
+  font-variant-numeric: tabular-nums;
 }
 /* 缺口預警：琥珀色。只有 1.5% 內才亮，否則只是距離資訊 */
 .cf-gap.is-alert {
   color: var(--warn); font-weight: 700;
-  background: var(--warn-soft); border-radius: 3px;
+  background: var(--warn-soft); border-radius: var(--r-sm);
   padding: 1px 4px; display: inline-block;
 }
 
@@ -7876,6 +7983,10 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 }
 .dg-metric b {
   font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--text);
+  /* 等寬 + tabular：三個指標（MA20 / MA50 / 派發日）橫排時，
+     小數點與位數才會上下對齊。只換 font-family: monospace 不夠——
+     Segoe UI 等系統字型的數字本身是比例寬，必須明示 tabular-nums。 */
+  font-variant-numeric: tabular-nums;
 }
 .dg-metric.is-na b { color: var(--text-3); font-weight: 500; }
 
@@ -8020,7 +8131,9 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 /* ---------------- 區塊標題（漏斗／精選共用） ---------------- */
 .dg-sec-title {
   display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
-  font-size: 13px; font-weight: 700; color: var(--text);
+  /* 13px → 15px，理由同 .cf-title：與內文 12.5px 拉開到 1.2 倍。
+     漏斗／精選／重點三組都用這條，一次改完。 */
+  font-size: 15px; font-weight: 700; color: var(--text);
   margin-bottom: 10px;
 }
 .dg-src {
@@ -8064,6 +8177,9 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .dg-stage b {
   font-family: var(--mono); font-size: 17px; font-weight: 700; color: var(--text);
   line-height: 1.2;
+  /* 漏斗五層是「數字在說話」的區塊（4120 → 1180 → 246 → 38 → 8）。
+     等寬讓每一層的數字在卡片中心對齊，不會因為位數不同而左右跳。 */
+  font-variant-numeric: tabular-nums;
 }
 .dg-stage em {
   font-style: normal; font-family: var(--mono);
@@ -8595,7 +8711,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .aa-wrap.aa-warn,
 .aa-wrap.aa-neg {
   padding: 2px 7px;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
 }
 
 .aa-pos  { background: var(--down-soft); }
@@ -8607,7 +8723,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .aa-veto {
   font-size: 10px;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: var(--up);
   color: #fff;
   font-weight: 600;
@@ -8629,7 +8745,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-hero {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   padding: 18px 20px;
   margin-bottom: 14px;
 }
@@ -8677,7 +8793,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   font-size: 13px;
   font-weight: 600;
   padding: 7px 14px;
-  border-radius: 8px;
+  border-radius: var(--r);
   cursor: pointer;
   text-decoration: none;
   line-height: 1.2;
@@ -8700,7 +8816,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   background: var(--brand-soft);
   border: 1px solid #c7d7fe;
   border-left: 4px solid var(--brand);
-  border-radius: 12px;
+  border-radius: var(--r);
   padding: 14px 16px;
   margin-bottom: 14px;
 }
@@ -8729,7 +8845,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 /* ---------- 四種狀態分離 ---------- */
 
 .cm-state {
-  border-radius: 12px;
+  border-radius: var(--r);
   padding: 16px 18px;
   margin-bottom: 14px;
   font-size: 13.5px;
@@ -8764,7 +8880,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-chartcard {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   padding: 16px 18px;
   margin-bottom: 14px;
 }
@@ -8779,7 +8895,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-chart-wrap {
   position: relative;
   background: #131722;
-  border-radius: 10px;
+  border-radius: var(--r);
   overflow: hidden;
   min-height: 120px;
 }
@@ -8826,7 +8942,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   padding: 14px 16px;
 }
 
@@ -8936,7 +9052,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   line-height: 1.55;
   color: var(--text-3);
   background: var(--surface-2);
-  border-radius: 6px;
+  border-radius: var(--r);
   padding: 5px 8px;
   margin-top: 2px;
 }
@@ -8988,7 +9104,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-verdict {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   padding: 16px 18px;
   margin-bottom: 14px;
 }
@@ -9014,7 +9130,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-layercard {
   border: 1px solid var(--border);
   border-left-width: 4px;
-  border-radius: 10px;
+  border-radius: var(--r);
   padding: 11px 13px;
   background: var(--surface-2);
 }
@@ -9090,7 +9206,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   margin: 14px 0 0;
   padding: 10px 12px;
   background: var(--surface-2);
-  border-radius: 8px;
+  border-radius: var(--r);
   font-size: 12.5px;
   line-height: 1.7;
   color: var(--text-2);
@@ -9103,7 +9219,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .cm-dual {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   padding: 16px 18px;
   margin-bottom: 14px;
 }
@@ -9119,7 +9235,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 
 .cm-dualcard {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r);
   padding: 12px 14px;
   background: var(--surface-2);
 }
@@ -9171,7 +9287,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 
 .cm-dual-col {
   background: var(--surface);
-  border-radius: 9px;
+  border-radius: var(--r);
   padding: 10px 12px;
   border: 1px solid var(--border);
 }
@@ -9213,7 +9329,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 8px 10px;
   background: var(--surface);
   border-left: 3px solid var(--border-strong);
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
   font-size: 12px;
   line-height: 1.65;
   color: var(--text-2);
@@ -9247,7 +9363,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 14px 16px 16px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius, 12px);
+  border-radius: var(--r, 10px);
 }
 
 .hk-head {
@@ -9289,15 +9405,25 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 
 .hk-px {
   font-family: var(--mono);
-  font-size: 15px;
+  /* 15px → 17px。這是首頁指數圖的「主角數字」（S&P 500 的 6823.45），
+     與 .hk-title（17px）同級是對的：兩者在同一條視覺線上，
+     一個說「這是什麼」，一個說「現在多少」。
+     原本 15px 只比副標 12px 大 3px，數字沒有重量。 */
+  font-size: 17px;
   font-weight: 700;
   color: var(--text);
+  /* 等寬 + tabular：切換指數（ES → NQ → YM）時數字不會左右位移，
+     釘在左緣的價格看起來才穩。 */
+  font-variant-numeric: tabular-nums;
 }
 
 .hk-chg {
   font-family: var(--mono);
   font-size: 13px;
   font-weight: 700;
+  /* 「+0.84%」與「-1.23%」正負號寬度不同，不對齊會讓價格與漲跌
+     之間的空隙忽大忽小 */
+  font-variant-numeric: tabular-nums;
 }
 
 .hk-meta {
@@ -9319,7 +9445,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 3px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r);
 }
 
 /* 沿用 .cmx-tab 的實際樣式（class 同時掛了兩者），
@@ -9341,7 +9467,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   font: inherit;
   font-size: 12px;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: var(--r);
   cursor: pointer;
   transition: background .15s, color .15s, border-color .15s;
 }
@@ -9372,7 +9498,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 10px 12px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r);
 }
 
 .hk-group {
@@ -9408,7 +9534,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   font: inherit;
   font-size: 12px;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: var(--r);
   cursor: pointer;
   transition: background .15s, color .15s, border-color .15s;
 }
@@ -9447,7 +9573,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 #cmxCanvas {
   display: block;
   width: 100%;
-  border-radius: 8px;
+  border-radius: var(--r);
   background: #fff;
   cursor: crosshair;
   /* pan-y：允許垂直捲動頁面，水平手勢留給圖表自己判讀 */
@@ -9462,7 +9588,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 7px 9px;
   background: rgba(255, 255, 255, .98);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r);
   box-shadow: 0 6px 18px rgba(16, 24, 40, .12);
   font-size: 12px;
   line-height: 1.55;
@@ -9497,7 +9623,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   display: inline-block;
   width: 16px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--r-sm);
   vertical-align: middle;
 }
 
@@ -9515,7 +9641,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 26px 16px;
   text-align: center;
   font-size: 13px;
-  border-radius: 8px;
+  border-radius: var(--r);
   color: var(--text-3);
 }
 

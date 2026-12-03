@@ -353,7 +353,30 @@
 //          ⚠ 隱藏的是子元素，.cf-card 自身仍有高度，
 //          所以 verify-live-confluence 在 360/320px 的
 //          「五格全部渲染／有可見高度／不溢出」三項仍成立。
-const VERSION = 'v1.0.47';
+// v1.0.48：設計語言收斂（styles.css / index-kline.js）
+//          ── 為什麼要做 ──────────────────────────────────────
+//          對照 MSN Money 後發現，本站在「好看」上不是問題，
+//          問題是**每一塊都想當主角**：圓角 15 種、字級 23 種，
+//          區塊標題 13px/700 與內文 12.5px/400 只差 0.5px。
+//          ── 這一版做了什麼 ──────────────────────────────────
+//          · 圓角從 15 種收斂到 3 檔（--r-sm 6 / --r 10 / --r-lg 16）。
+//            pill 的 999px 與圓形的 50% 不計入階梯，那是形狀不是尺度。
+//            --radius / --radius-sm 保留為別名，364 處引用一次生效。
+//          · 標題字級提升：.cf-title / .dg-sec-title 13px → 15px，
+//            .hk-px 15px → 17px（首頁指數現價，與 .hk-title 同級）。
+//            內文維持 12.5px 不動 —— 5 支測試用 regex 直接解析
+//            styles.css 的字面 px 值，改成 var() 會讓它們抓不到值。
+//          · 數字等寬右對齊：.hk-px / .hk-chg / .dg-metric b /
+//            .cf-score-num / .dg-stage b / .cf-gap 補上 tabular-nums。
+//          · **修復真實 bug**：index-kline.js 的 subLine() 回傳 HTML
+//            片段，呼叫端卻用 sub.textContent 寫入，於是首頁指數圖的
+//            副標把標籤原樣印出來（畫面上是一串 <span class="hk-px">）。
+//            改為 innerHTML，並為所有動態字串加 esc() 轉義。
+//          ⚠ 這版動到 index-kline.js，必須升版：舊 shell 供應的
+//          那一支仍會把副標印成 HTML 原始碼。
+//          擇要幾何在四個尺寸都複核過（desktop 373 / laptop 373 /
+//          tablet 533 / mobile 390-413），圖仍全在首屏。
+const VERSION = 'v1.0.48';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

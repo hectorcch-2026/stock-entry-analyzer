@@ -112,6 +112,21 @@
 
   function $(id) { return document.getElementById(id); }
 
+  /* HTML 轉義。
+     subLine() 產生的是 HTML 片段（現價 / 漲跌 / 口徑三段各自帶樣式），
+     但它的呼叫端原本用 sub.textContent = subLine() 寫入，
+     於是標籤被當成純文字印出來，畫面會出現一整行
+     「<span class="hk-px">7420.25</span>...」。
+     改成 innerHTML 之後，所有會進來的外部字串（標的名稱、ticker）
+     都必須先過這一關。 */
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   function fmt(v, d) {
     if (v == null || !isFinite(v)) return '—';
     var n = Number(v);
@@ -409,7 +424,11 @@
 
     draw();
     if (legend) legend.innerHTML = legendHtml();
-    if (sub) sub.textContent = subLine();
+    /* 用 innerHTML 而不是 textContent —— subLine() 回傳的是帶樣式的
+       HTML 片段（.hk-px / .hk-chg / .hk-meta 三段）。用 textContent
+       會把標籤原樣印出來，畫面上就是一串 <span class="hk-px">。
+       這也是為什麼 subLine() 內所有動態字串都包了 esc()。 */
+    if (sub) sub.innerHTML = subLine();
     syncTip();
     if (tip && state.hover < 0) tip.hidden = true;
   }
@@ -429,11 +448,11 @@
     var tint = chg > 0 ? '#d92b2b' : (chg < 0 ? '#0f9d58' : C.text);
     /* 口徑用「資料實際的週期」，不是使用者剛按下的那個 —— 見 render 的 stale 說明 */
     var iv = state.dataIv === '1wk' ? '1wk' : '1d';
-    return '<span class="hk-px">' + fmt(last[4]) + '</span>'
+    return '<span class="hk-px">' + esc(fmt(last[4])) + '</span>'
       + '<span class="hk-chg" style="color:' + tint + '">'
       + (chg > 0 ? '+' : '') + chg.toFixed(2) + '%</span>'
-      + '<span class="hk-meta">' + a.label + '（' + a.ticker + '）· '
-      + (iv === '1wk' ? '週線' : '日線') + ' · 共 ' + a.bars + ' 根'
+      + '<span class="hk-meta">' + esc(a.label) + '（' + esc(a.ticker) + '）· '
+      + (iv === '1wk' ? '週線' : '日線') + ' · 共 ' + esc(a.bars) + ' 根'
       + (state.data && state.data.cached ? ' · 快取' : '') + '</span>';
   }
 
