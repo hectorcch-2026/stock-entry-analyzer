@@ -124,6 +124,7 @@
     "test:cross-market": "node tests/cross-market.cjs",
     "test:cm-tools": "node tests/cm-tools.cjs",
     "test:cm-tools-live": "node tests/verify-live-cm-tools.cjs",
+    "test:cm-upgrade": "node tests/verify-live-cm-upgrade.cjs",
     "test:cross-market-live": "node tests/verify-live-cross-market.cjs"
   },
   "engines": {

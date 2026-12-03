@@ -244,7 +244,18 @@
 //          （overlays 的 key 存在，只是沒有繪製分支會讀它）。
 //          ⚠ lib/cm-tools.js **必須**進 SHELL_ASSETS（它要給瀏覽器），
 //          但 lib/cross-market.js 仍然**不可**進（它會 fetch 上游行情）。
-const VERSION = 'v1.0.42';
+// v1.0.43：互動圖補上觸控滑動（touchmove）
+//          · public/confluence-chart.js 原本只監聽 touchstart ——
+//            手機上點一下能看單一根，但「按住沿著 K 線滑」不會更新，
+//            提示框釘在最初那一根不動，而且 console 完全乾淨。
+//            這是實機才會發現的缺陷（桌機測試全程用 mousemove）。
+//          · 新增 touchmove（單指才生效，兩指縮放不誤觸）與 touchend
+//            （手指離開自動收掉提示框，避免擋住圖）
+//          必須升版：v1.0.42 的 shell 快取裡是舊的 confluence-chart.js，
+//          不升版的話已裝 v1.0.42 的使用者拿不到這個修正。
+//          （stale-while-revalidate 會在背景更新，但要等「下一次」開頁
+//           才生效；升版是立即生效。）
+const VERSION = 'v1.0.43';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

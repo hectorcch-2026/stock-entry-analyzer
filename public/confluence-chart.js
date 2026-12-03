@@ -260,6 +260,18 @@
 
   /* ---------------- 繪製 ---------------- */
 
+  /**
+   * 把幾何資料掛到 canvas 元素上（鍵名 __geom）。
+   *
+   * 與個股頁的 #priceChart 用同一個鍵名 —— 兩張圖畫的是同一套東西
+   * （K 線 + 五均線 + Fib + 通道 + 缺口），驗證腳本可以用同一段程式
+   * 斷言兩邊。鍵名不一致時，測試會「一張圖測得到、另一張測不到」，
+   * 而且測不到的那張不會報錯，只會靜靜地永遠通過。
+   */
+  function wrapCanvasGeom(cv, geom) {
+    if (cv) cv.__geom = geom || null;
+  }
+
   function setupCanvas() {
     var cv = $('cmxCanvas');
     var dpr = global.devicePixelRatio || 1;
@@ -327,6 +339,20 @@
       plotW: plotW, plotH: plotH, n: n, series: series,
       start: start, count: count, total: total, lo: lo, hi: hi,
     };
+
+    /*
+     * 把幾何掛到 canvas 上，鍵名 __geom。
+     *
+     * 這是全站兩張 K 線圖的共同約定（個股頁的 #priceChart 也是這樣）：
+     * 「這張圖畫了幾根、從哪一根開始、每格的 x/y 對應」都掛在
+     * canvas 元素本身。好處是驗證腳本不必知道模組內部怎麼組織狀態，
+     * 只要拿到元素就能斷言——否則就得靠 SA.cmx.state 這種
+     * 半公開的內部結構，模組一改名測試就全紅。
+     *
+     * 這裡也順便讓「關掉圖層重繪」之後 n 仍然正確：
+     * geom 是每次 render 都重算的，不是只在初次載入時算一次。
+     */
+    wrapCanvasGeom($('cmxCanvas'), state.geom);
 
     /* ---- 網格與 Y 軸 ---- */
     ctx.font = '11px ui-monospace, monospace';
@@ -687,9 +713,39 @@
 
     cv.addEventListener('mousemove', onMove);
     cv.addEventListener('mouseleave', onLeave);
-    /* 觸控：點一下就顯示那一根（不支援 pinch，避免與頁面捲動打架） */
+
+    /*
+     * 觸控：點一下顯示那一根，按住滑動則跟著手指走。
+     *
+     * 為什麼一定要有 touchmove（而不是只有 touchstart）：
+     * 手機上「點一下」只能看單一根的價格，要逐根比對就得一根一根點，
+     * 手指一離開再點下一根——完全不是看圖的方式。
+     * 真實使用者的動作是「按住、沿著 K 線滑」，中間會連續觸發
+     * touchmove。少了這個監聽，提示框會釘在最初那一根不動，
+     * 而畫面上不會有任何錯誤訊息，看起來像「手機版壞了」。
+     *
+     * 仍不支援 pinch 縮放：這張圖兩指手勢會與頁面捲動衝突，
+     * 縮放交給上方的區間按鈕（60／120／全部），那在手機上可點。
+     */
     cv.addEventListener('touchstart', function (ev) {
       if (ev.touches && ev.touches.length) onMove(ev.touches[0]);
+    }, { passive: true });
+
+    cv.addEventListener('touchmove', function (ev) {
+      if (!ev.touches || !ev.touches.length) return;
+      /*
+       * 只有「單指」才當作看圖。
+       * 兩指是使用者在縮放頁面，那時不該把手指位置當成選取，
+       * 否則縮放手勢會順手把提示框甩到別根 K 線上。
+       */
+      if (ev.touches.length !== 1) return;
+      onMove(ev.touches[0]);
+    }, { passive: true });
+
+    /* 手指離開後清掉 hover，避免提示框停在手機螢幕上擋住圖 */
+    cv.addEventListener('touchend', function (ev) {
+      if (ev.touches && ev.touches.length) return;
+      onLeave();
     }, { passive: true });
 
     /* 滾輪縮放：以滑鼠所在位置為中心，避免「放大後目標跑掉」 */

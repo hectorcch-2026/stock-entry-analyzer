@@ -84,6 +84,13 @@
     if (code === 'INSUFFICIENT_DATA' || err.status === 422) {
       return { title: '資料不足', message: err.message, hint: err.hint || '此標的歷史資料不足，無法可靠分析。', kind: 'empty' };
     }
+    /*
+     * NO_CANDLES：上游行情暫時取不到（限流／休市／來源換版）。
+     * 與 NETWORK 不同——網路是通的，是上游沒給資料，所以歸在 retry。
+     */
+    if (code === 'NO_CANDLES') {
+      return { title: '上游暫時無行情', message: err.message, hint: err.hint || '請稍後按「重試」。', kind: 'retry' };
+    }
     if (code === 'RATE_LIMITED' || err.status === 429) {
       return { title: '請求過於頻繁', message: '資料來源暫時限制存取頻率。', hint: '請稍候 10–30 秒後再試。', kind: 'retry' };
     }

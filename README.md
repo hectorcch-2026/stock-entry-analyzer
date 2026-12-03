@@ -253,6 +253,23 @@ SMA200 尾值不得為 `null`（移植時真的踩過，YM 因此從 8 分掉到
 
 > 配色差異是刻意的：合成 PNG 沿用 TradingView 深色慣例（**綠漲紅跌**），
 > 互動圖則是頁面的一部分，沿用本站主色系（**紅漲綠跌**）。
+
+**觸控**：手機／平板上「按住沿著 K 線滑」會逐根顯示提示框（`touchmove`），
+手指離開自動收掉。兩指手勢不當作看圖（避免縮放時誤選某一根）；
+縮放仍交給上方的區間按鈕（60／120／全部），不用 pinch。
+
+**幾何契約**：互動圖與個股 K 線圖都把「畫了幾根、從哪根開始、x/y 對應」
+掛在 canvas 元素的 `__geom` 上。兩張圖用同一個鍵名，驗證腳本才能用同一段
+程式斷言兩邊——鍵名不一致時，其中一張會「永遠測不到卻永遠通過」。
+
+**「只有一檔有資料」也要畫**：`/api/confluence/ohlc` 的 `ok` 語意是
+「有任何一檔畫得出來」（`drawable` 陣列列出是哪幾檔），不是共振判斷用的
+`snap.ok`（至少兩檔才有分數）。若沿用後者，某天只有 ES 取到資料時，
+整張圖會被判成失敗、四檔全不畫，而 ES 的 K 線其實是好的。
+
+**全部取不到時給人話**：若五檔都無資料，回應會帶 `error: {code:'NO_CANDLES'}`
+與各檔的 `reason`。沒有這個欄位時，前端 `SA.api` 只能組出
+「請求失敗（HTTP 200）」——狀態碼 200 卻說失敗，使用者無從判斷是限流、休市還是上游掛了。
 | `#/macro/:symbol` | （舊網址） | 保留但**自動轉址**到 `#/detail/:symbol`，不讓舊連結失效 |
 
 後端 `GET /api/macro/:symbol` 未變動，回應結構與欄位完全保留。
@@ -660,6 +677,9 @@ freshPeak → freshBull → peaks.length → freshTrough → troughs.length → 
 | `npm run test:e2e-consensus` | 40 項瀏覽器實測（攔截 API 注入固定回應） |
 | `npm run test:geom-consensus` | 幾何檢測：重疊／裁切／溢位／基線／WCAG 對比度 |
 | `npm run test:e2e-trough` | 20 項見底圖層實測（標記數、統計卡文案、與見頂互不干擾） |
+| `npm run test:cm-tools` | 54 項四工具純函式（數值／均線暖機／Fib 錨點／缺口／內包／通道） |
+| `npm run test:cm-tools-live` | 106 項線上實測（單一來源、逐像素稽核、四檔切換、hover、圖例） |
+| `npm run test:cm-upgrade` | 44 項真實使用者路徑（SW 升級／觸控滑動／視窗縮放／深層連結／手機寬度） |
 
 E2E 有一個必須記住的坑：**Service Worker 會繞過 `page.route`**。
 `chromium.launch()` 之後若用 `browser.newPage()`，攔截永遠不會命中
@@ -667,6 +687,25 @@ E2E 有一個必須記住的坑：**Service Worker 會繞過 `page.route`**。
 必須用 `browser.newContext({ serviceWorkers: 'block' })`，
 並在測試裡斷言 `intercepted >= 1`——否則攔截失效時測試照樣「通過」
 （畫面來自快取），是一個假綠。
+
+另外兩個實測踩過的坑，寫在這裡免得重犯：
+
+**① 想「模擬舊版 Service Worker」不能用 `page.route` 攔 `sw.js`。**
+SW 腳本的請求由瀏覽器的 SW 容器發出，不經過頁面的網路攔截層。
+攔了之後 `getRegistration()` 拿到的仍是新版快取名，代表舊 SW 從未被安裝，
+那條升級路徑等於沒測。正確做法是**直接把舊版快取植入 CacheStorage**
+（`caches.open('shell-v1.0.41')` 然後 `put` 舊的 index.html），
+再 `unregister` + `reload` 觸發一次完整的 `install → activate`，
+這樣才真的驗到「activate 會清掉舊版快取」。
+
+**② CDP 的 `Input.dispatchTouchEvent` 吃 viewport 座標，不是頁面座標。**
+`boundingBox()` 回的是頁面絕對座標；這張圖在長頁面下方（y ≈ 6784），
+viewport 只有 1100 高，座標直接落在視窗外，事件根本不會送達
+（我在 canvas 上掛計數器確認過 ts/tm/te 全是 0）。
+這種情況下「觸控沒反應」是測法錯了，不是程式壞了。
+改用 `getBoundingClientRect()` 算座標、`dispatchEvent(new TouchEvent(...))`，
+而且能精準控制 `touches.length`——`touchend` 必須傳**空的** `touches`
+（傳 1 根等於「還有一根按著」，提示框本來就不該收）。
 
 >
 > 對應測試 `tests/verify-consensus-geometry.cjs` 不看截圖，而是量
