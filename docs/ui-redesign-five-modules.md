@@ -243,7 +243,7 @@ GET /api/quote?symbols=AAPL,MSFT,NVDA
 
 在 CHART 態下：
 
-1. **圖上直接疊加**：沿用 `index-kline.js` 已有的 **5 個**圖層開關（`ma` / `fib` / `chan` / `gaps` / `vol`）。注意個股頁是**另一套 13 個**（見附錄 A.2），兩者不可混用
+1. **圖上直接疊加**：沿用 `index-kline.js` 已有的圖層開關。經本次定案，個股圖層**固定為 10 個**（見 §3.8），首頁指數圖維持 5 個，兩者不可混用
 2. **圖下指標解讀帶**：把 `analyze.snapshot` 的 **15 項**指標（`price` / `mas` / `rsi` / `macd` / `atr` / `atrPct` / `adrPct` / `stage2` / `distMa20Atr` / `ret63` / `vcp` / `convergence` / `boll` / `volume` / `trendSlope`）橫向排列，**點任一指標 → 展開該指標的 `rationale` 段落**
 3. **不重複建模**：指標值與解讀文字全部來自現有 `/api/analyze` 的 `snapshot` + `rationale`，前端只做「指標 ↔ 解讀段落」的對應
 
@@ -294,13 +294,109 @@ const INTERVALS = ['1h', '1d', '1wk'];
 │                                                         │
 │              底部：成交量 + 指標副圖                       │
 ├─────────────────────────────────────────────────────────┤
-│  圖層開關：EMA8 EMA21 SMA50 SMA100 SMA200 Fib 通道 缺口   │
+│  圖層開關：見頂 支撐壓力 見底 布林 量能 籌碼                │
+│            五均線 Fib八階 通道 缺口                        │
 └─────────────────────────────────────────────────────────┘
 ```
 
 - 用 `position:fixed; inset:0; z-index:80`，不改 DOM 樹（把現有 SVG 移進 overlay 再移回）
 - `ResizeObserver` 監聽容器寬度，重算 `viewBox`——**現站已踩過「viewBox 與實際寬度脫鉤會放大字級」的坑，必須保持 viewBox 寬度 ≈ 渲染寬度**
 - 支援 `Esc` 關閉、滾輪縮放時間軸（沿用現有框選手勢的 `svgX()` 換算）
+- 放大後圖層開關沿用 §3.8 的 10 個，**不額外增減**
+
+---
+
+### 3.8 圖層定案：固定 10 個
+
+本節取代先前「13 個圖層」的所有描述。
+
+**定案清單**
+
+| # | 圖層 | `overlays` key | 預設 | 資料來源 | 移除原因 |
+|---|---|---|---|---|---|
+| 1 | 見頂 | `peak` | 關 | `lib/peak-core.js` | — |
+| 2 | 支撐壓力 | `levels` | **開** | `app.js` 內計算 | — |
+| 3 | 見底 | `trough` | 關 | `lib/trough-core.js` | — |
+| 4 | 布林 | `boll` | 關 | `snapshot.boll` | — |
+| 5 | 量能 | `vol` | 關 | `snapshot.volume` | — |
+| 6 | 籌碼分佈 | `vp` | **開** | `app.js` 內計算 | — |
+| 7 | 五均線 | `cmma` | 關 | `lib/cm-tools.js` | — |
+| 8 | Fib 八階 | `fib` | 關 | `lib/cm-tools.js` | — |
+| 9 | 通道 | `chan` | 關 | `lib/cm-tools.js` | — |
+| 10 | 缺口／內包 | `gaps` | 關 | `lib/cm-tools.js` | — |
+
+**刪除的 3 個**
+
+| 圖層 | `overlays` key | 刪除理由 | 是否影響分析模型 |
+|---|---|---|---|
+| 均線 | `ma` | 與「五均線」語義重疊：`ma` 是 MA5/10/20/60 四條短均線，`cmma` 是 EMA8/21 + SMA50/100/200 五條。同時存在就是 9 條線壓在 K 線上 | **不影響**。均線計算仍在 `lib/peak-core.js`（15 處）、`lib/trough-core.js`（15 處）、`lib/cm-tools.js`（18 處）內部執行——刪的是「畫不畫」，不是「算不算」 |
+| 趨勢 | `trend` | 畫 EMA12/26+MA50 與轉折箭頭。轉折定位功能已由「見頂／見底」兩個信號圖層承接，箭頭本身是提示而非決策依據 | **部分影響**：`/api/trend-backtest` 的「歷史準確率」區塊（`#trendStats`）失去對應圖層。建議**保留該區塊**（它是有統計依據的參考資訊），僅不再隨圖層開關顯示 |
+| FVG 缺口 | `fvg` | 與「缺口／內包」（`gaps`）重疊：`fvg` 畫 Fair Value Gap 填色帶，`gaps` 畫未回補缺口虛線框 + Inside Bar 三角。兩者標記同一類價格現象，同時開會互相干擾 | **不影響**。FVG 計算在 `lib/cm-tools.js` 的 `fourTools` 內，`gaps` 圖層仍會用到 |
+
+**預設狀態的連帶調整**
+
+原預設 `ma: true, trend: true, fvg: true` 三個都開，刪除後預設開啟數從 5 降為 **2**（`levels` + `vp`）：
+
+```js
+// 刪除前（13 個 key，5 個預設開啟）
+overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false,
+            trend: true, peak: false, trough: false, cmma: false, fib: false,
+            chan: false, gaps: false }
+
+// 刪除後（10 個 key，2 個預設開啟）
+overlays: { peak: false, levels: true, trough: false, boll: false, vol: false,
+            vp: true, cmma: false, fib: false, chan: false, gaps: false }
+```
+
+> `#chartLayersCount` 的靜態初值目前寫死「5 項開啟」，
+> 必須同步改為「**2 項開啟**」，否則載入瞬間會說錯話（該值由
+> `updateLayersCount()` 在 init 後覆寫，但靜態值仍要對）。
+
+**MODES 預設組合必須重算**
+
+`app.js` 的 `MODES` 三個組合都設定了 `ma`／`trend`／`fvg`，刪除後不重算會出現「切模式時把已刪的 key 寫回 `state.overlays`」的情形——不會報錯，但會讓 `updateLayersCount()` 數到不存在的圖層：
+
+```js
+// 刪除前
+structure: { ma: false, trend: true,  levels: true, vp: true,  fvg: true,  boll: false, vol: false }
+confirm:   { ma: false, trend: false, levels: true, vp: false, fvg: true,  boll: false, vol: true }
+execute:   { ma: false, trend: false, levels: true, vp: false, fvg: true,  boll: false, vol: false }
+tools:     { ma: false, trend: true,  levels: true, vp: false, fvg: false, boll: false, vol: true,
+             cmma: true, fib: true, chan: true, gaps: true }
+
+// 刪除後（只留 10 個 key 內的元素）
+structure: { levels: true,  vp: true,  boll: false, vol: false }
+confirm:   { levels: true,  vp: false, boll: false, vol: true  }
+execute:   { levels: true,  vp: false, boll: false, vol: false }
+tools:     { levels: true,  vp: false, boll: false, vol: true,
+             cmma: true, fib: true, chan: true, gaps: true }
+```
+
+> `applyMode` 只覆寫 preset 裡出現的 key，所以 `peak`／`trough` 仍保留使用者選擇——這個設計不變。
+> 但原本「四工具模式為什麼留著 trend」的那段註解（`app.js:5311`）已失去對象，必須一併刪除，否則註解會描述一個不存在的圖層。
+
+**測試影響（必須同步修正，否則會紅）**
+
+| 測試檔 | 測什麼 | 處理 |
+|---|---|---|
+| `tests/chart-overlays.mjs` | 點 `data-overlay="fvg"` 與 `data-overlay="vp"` | `fvg` 已刪 → 改測 `gaps`；`vp` 保留不動 |
+| `tests/trend-signals.mjs` | 點 `data-overlay="trend"` | 圖層已刪 → 整個檔案改為驗證「見頂／見底信號仍可切換」，或標記為 `test:legacy` 不再進 `test:all` |
+
+**UI 文案要一起改的三處**
+
+1. `index.html:585` 的 `<span id="chartLayersCount">5 項開啟</span>` → `2 項開啟`
+2. `index.html:578` 附近的註解「**不刪除任何一顆**——13 個圖層功能全部保留」→ 改為「10 個圖層」
+3. `app.js:5339` 註解「13 顆圖層移進 `<details>`」→ 改為「10 顆」
+4. `app.js:5296` 四工具模式那段「為什麼留著 trend」的五行說明 → 整段刪除
+
+**驗收**
+
+改完後 `#chartLayers` 內應有 **10 個** `<button data-overlay>`，且不存在 `ma`／`trend`／`fvg` 三個 key：
+
+```bash
+grep -oE 'data-overlay="[a-z]+"' public/index.html | wc -l   # 應為 10
+grep -cE 'data-overlay="(ma|trend|fvg)"' public/index.html   # 應為 0
+```
 
 ---
 
@@ -650,14 +746,17 @@ const INTERVALS = ['1h', '1d', '1wk'];
 | 資產 | 位置 | 為什麼容易在重構中消失 |
 |---|---|---|
 | `#homeKline` 指數 K 線 | `index.html:147` | 只是個空 `<section>`，看起來像殘留容器，實際由 `index-kline.js` 整塊注入 |
-| 13 個個股圖層開關 | `app.js:213` 的 `state.overlays` | 開關按鈕是 JS 動態產生的，HTML 裡搜不到，容易誤判為「沒有這個功能」 |
-| 5 個首頁圖層開關 | `index-kline.js:190` 的 `OV_LABEL` | 同上，且與個股的 13 個是**兩套獨立系統**，不可合併 |
+| 10 個個股圖層開關 | `app.js:212` 的 `state.overlays` | 開關按鈕是 JS 動態產生的，HTML 裡搜不到，容易誤判為「沒有這個功能」（原 13 個，已刪 `ma`／`trend`／`fvg`，見 §3.8） |
+| 5 個首頁圖層開關 | `index-kline.js:190` 的 `OV_LABEL` | 同上，且與個股的 10 個是**兩套獨立系統**，不可合併 |
 
-> 13 個（個股）：`ma / levels / vp / fvg / boll / vol / trend / peak / trough / cmma / fib / chan / gaps`
+> 10 個（個股）：`peak / levels / trough / boll / vol / vp / cmma / fib / chan / gaps`
 > 5 個（首頁）：`ma / fib / chan / gaps / vol`
 >
-> 兩者重疊的只有 4 個。合併會導致首頁憑空長出 8 個按鈕（見頂／見底／籌碼分佈等
-> 在指數層級沒有對應資料），必須維持兩套。
+> 兩者重疊 4 個（`fib` / `chan` / `gaps` / `vol`）。合併會導致首頁憑空長出 6 個按鈕
+> （見頂／見底／籌碼分佈等，在指數層級沒有對應資料），必須維持兩套。
+>
+> ⚠ 首頁的 `ma` 是**五均線**（`OV_LABEL` 標籤寫「五均線」），與個股已刪的 `ma`
+> （四條短均線 MA5/10/20/60）不是同一個東西。個股側對應「五均線」的 key 是 `cmma`。
 
 ---
 
@@ -704,7 +803,7 @@ const INTERVALS = ['1h', '1d', '1wk'];
 | 金融圖表契合度 | K 線／OHLC／成交量／多副圖是否原生支援，而非硬湊 |
 | 體積 | 本專案是 PWA，`sw.js` 有 `SHELL_ASSETS` 預快取，體積直接影響離線首屏 |
 | 授權相容性 | 本專案為 **MIT**，授權衝突是硬性排除條件，不是扣分項 |
-| 自訂圖層能力 | 本專案有 13 個個股圖層 + 5 個首頁圖層，需任意形狀繪製 |
+| 自訂圖層能力 | 本專案有 10 個個股圖層 + 5 個首頁圖層，需任意形狀繪製（原 13 個，2026-12-03 定案刪除 `ma`／`trend`／`fvg`，見 §3.8） |
 | 互動手勢完備度 | 框選、滾輪縮放、Alt 拖曳平移、雙指縮放（現站已實作） |
 | 遷移成本 | 改寫 342 + 145 處 `ctx.` 呼叫的實際代價 |
 
@@ -731,7 +830,7 @@ const INTERVALS = ['1h', '1d', '1wk'];
 | 工具 | 金融契合 | 體積 | 授權 | 自訂圖層 | 手勢 | 遷移成本 | 綜合 |
 |---|---|---|---|---|---|---|---|
 | **A 現有自繪** | 5（就是為此而生） | 5（0 KB） | 5（自有） | 5（無限制） | 5（已實作） | 5（不用動） | **30** |
-| **B Lightweight Charts** | 5 | 3（60.7 KB） | 5（Apache-2.0） | 3（需寫 primitive） | 4 | 2（重寫 13 圖層） | **22** |
+| **B Lightweight Charts** | 5 | 3（60.7 KB） | 5（Apache-2.0） | 3（需寫 primitive） | 4 | 2（重寫 10 圖層） | **22** |
 | **C uPlot** | 4（有 OHLC） | 5（47.9 KB） | 5（MIT） | 2（無原生形狀層） | 3（縮放佳、無平移） | 2 | **21** |
 | **D ECharts** | 3（K 線非主力） | 1（373.6 KB） | 5（Apache-2.0） | 4（custom series） | 5（觸控最佳） | 1（全部重來） | **19** |
 | **E Chart.js** | 2（需 financial 外掛） | 4（68 KB） | 5（MIT） | 2 | 2 | 1 | **16** |
@@ -744,7 +843,7 @@ const INTERVALS = ['1h', '1d', '1wk'];
 
 #### A · 現有自繪 canvas
 
-- **適用場景**：需要完全自訂的圖層語意（本專案 13 個圖層中，見頂／見底／籌碼分佈／FVG／缺口內包等 7 個在通用庫裡沒有對應概念）
+- **適用場景**：需要完全自訂的圖層語意（本專案 10 個圖層中，見頂／見底／籌碼分佈／缺口內包等 5 個在通用庫裡沒有對應概念；原先 13 個圖層時是 7 個，刪掉 `ma`／`trend`／`fvg` 後降為 5 個）
 - **主要功能**：K 線、成交量、均線、Fib 八階、通道、缺口、框選區間、滾輪縮放、雙指縮放、DPR 自適應
 - **優點**：零位元組、零授權風險、圖層可任意加、除錯所見即所得
 - **缺點**：**要自己維護**。這次重構要加「小時線」只是改白名單，但若要加「跨圖游標同步」「多圖佈局」就得自己寫
@@ -755,7 +854,7 @@ const INTERVALS = ['1h', '1d', '1wk'];
 - **適用場景**：需要專業金融圖表但不想付授權費；願意寫 primitive 換取穩定底座
 - **主要功能**：K 線／OHLC／面積／柱狀、多 pane（v5 新增）、內建十字游標、時間軸拖曳縮放、`attachPrimitive` 可畫任意形狀
 - **優點**：Apache-2.0 可商用、TradingView 同源渲染品質、15 萬點級資料流暢、活躍維護（17.4k stars）
-- **缺點**：13 個自訂圖層**全部要改寫成 primitive**（`ISeriesPrimitive` 的 `paneViews` → renderer 模式），這是主要成本
+- **缺點**：10 個自訂圖層**全部要改寫成 primitive**（`ISeriesPrimitive` 的 `paneViews` → renderer 模式），這是主要成本
 - **使用限制**：
   - v5 起**不再支援 CommonJS**，需 ES2020 環境（本專案已是現代瀏覽器，無礙）
   - 系列建立 API 在 v5 有 breaking change，鎖版本前需確認遷移指南
@@ -774,7 +873,7 @@ const INTERVALS = ['1h', '1d', '1wk'];
 - **適用場景**：通用儀表板、地圖、熱力圖、關係圖；**不是** K 線首選
 - **主要功能**：40+ 圖表類型、內建 dataZoom、最佳觸控支援（雙指縮放免設定）、SVG/Canvas 雙渲染器
 - **優點**：功能最全、中文文件最完整、按需註冊可將體積從 373.6 KB 壓到 150–200 KB
-- **缺點**：全量 373.6 KB 是 Chart.js 的 5.5 倍；K 線只是其中一種 type，13 個自訂圖層要靠 `custom series` 硬做
+- **缺點**：全量 373.6 KB 是 Chart.js 的 5.5 倍；K 線只是其中一種 type，10 個自訂圖層要靠 `custom series` 硬做
 - **使用限制**：v6.0 → v6.1 有 breaking change（tooltip callback 索引、軸包含行為），升版需逐頁截圖比對
 
 #### E · Chart.js
@@ -814,7 +913,7 @@ const INTERVALS = ['1h', '1d', '1wk'];
 
 | 部位 | 建議 | 理由 |
 |---|---|---|
-| **主 K 線圖**（13 圖層、框選、手勢） | **維持自繪**（A） | 13 個圖層中 7 個在通用庫無對應；換庫等於把 342 處 `ctx.` 重寫成 primitive，而換來的只是「底座更穩」——目前沒有穩定性問題 |
+| **主 K 線圖**（10 圖層、框選、手勢） | **維持自繪**（A） | 10 個圖層中 5 個在通用庫無對應；換庫等於把 342 處 `ctx.` 重寫成 primitive，而換來的只是「底座更穩」——目前沒有穩定性問題 |
 | **左欄 sparkline**（觀察清單 300px） | **uPlot 或極簡自繪** | 只要一條折線 + 20 點。uPlot 47.9 KB 換 20 點走勢**不划算**（§7 已定「複用 `chart(sym,'1d','5m')` 取 20 點」），建議自繪 30 行程式 |
 | **上欄市場脈動**（5 檔報價） | **純文字，不用圖** | 需求只要漲跌數字，畫圖反而增加視覺噪音 |
 | **版塊熱力圖**（`rrg-treemap.js`） | **維持自繪**（已 1,395 行且運作正常） | treemap 版面演算法已寫好，換庫無收益 |
