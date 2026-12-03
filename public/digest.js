@@ -65,6 +65,19 @@
   var TTL_MS = 12 * 60 * 60 * 1000;
 
   /**
+   * 四大股指共振快照的快取 key 與壽命。
+   *
+   * TTL 用 10 分鐘（與伺服器端快取一致）。
+   * 為什麼比 digest 短這麼多：共振講的是「今天大盤的力氣」，
+   * 盤中會變；而 digest 是一天一份的清單。
+   * 兩者用不同 key，才不會互相把對方的 TTL 蓋掉。
+   */
+  var CONF_KEY = (window.SA && SA.swr && SA.swr.key)
+    ? SA.swr.key('confluence', 'latest')
+    : 'confluence:LATEST';
+  var CONF_TTL_MS = 10 * 60 * 1000;
+
+  /**
    * 「今日新進」「動能升溫」的判定基準。
    *
    * 這兩個標記需要**上一份** digest 才能算，所以 render() 有兩種模式：
@@ -76,6 +89,9 @@
 
   /** 目前畫在畫面上的 digest（避免重複重繪） */
   var current = null;
+
+  /** 目前畫面上的共振快照（獨立於 digest，因為兩者 TTL 不同） */
+  var currentConfluence = null;
 
   /* ==================== 格式化小工具 ==================== */
 
@@ -139,6 +155,22 @@
     var o = opt || {};
     var html = [];
 
+    /*
+     * ---------- 指數共振（必須是 #daily-digest 的**第一個**子節點）----------
+     *
+     * 放在「今日擇要」抬頭**之前**，是刻意的版面決定：
+     * 大盤共振是「要不要看下去」的前置判斷，比日期與快取狀態重要。
+     * 使用者打開頁面第一眼該看到的是「四大股指現在幾分之幾」，
+     * 而不是「這份清單是幾點抓的」。快取狀態由 cf-wrap 內的
+     * summary 與下方 dg-cache 徽章各自交代，不會漏。
+     *
+     * 這也是 paintConfluence() 用 insertAdjacentHTML('afterbegin')
+     * 補畫時的同一位置——兩條路徑（render 一次畫完 / 先畫後補）
+     * 必須落在同一個 DOM 位置，否則版面會隨載入速度而跳動。
+     */
+    html.push(renderConfluence(currentConfluence || d.confluence || null));
+    if (d.confluence) currentConfluence = d.confluence;
+
     /* ---------- 抬頭：日期 + 快取狀態 ---------- */
     html.push('<div class="dg-head">');
     html.push('<div class="dg-head-l">');
@@ -185,6 +217,39 @@
       html.push('</div>');
     }
 
+    /* ---------- 四大股指共振（五格） ---------- */
+    /*
+     * 放在燈號之前。
+     *
+     * 燈號（regime）是「能不能開新倉」的閘門，共振是「哪個市場有力氣」。
+     * 先粗後細，細的會被跳過——而半導體投資人真正需要的正是那一格。
+     * 兩者都缺席時（例如 API 失敗），這一段回空字串，不會留白塊。
+     *
+     * ── 為什麼用 currentConfluence 而不是 d.confluence ────────
+     *
+     * 這裡有一個時間競態，第一版寫錯而且症狀很隱蔽：
+     *
+     *   /api/index-confluence 命中快取只要 16ms
+     *   /api/picks 要跑完整個選股（數秒到數十秒）
+     *
+     * 於是 loadConfluence() 常常**先**完成並把卡片畫進 box，
+     * 接著 render() 執行 `box.innerHTML = html.join('')` ——
+     * 整批覆寫，剛畫好的五格連同 .cf-wrap 一起被清掉。
+     * 而且第一版這行寫 `currentConfluence = d.confluence || null`，
+     * 由於 d.confluence（digest 的欄位）本來就不存在，會把
+     * 「已經取到的快照」直接清成 null，連補畫的機會都沒有。
+     *
+     * 症狀：API 完全正常、Console 零錯誤、畫面就是沒有那五格。
+     * 這正是「錯了不會報錯」的典型，只有真的開瀏覽器看才發現。
+     *
+     * 正確做法：render() 只讀 currentConfluence（它才是唯一可信來源），
+     * 且在 digest 本身沒有共振資料時，保留已經取到的那一份。
+     *
+     * 實際位置見本函式**最前面**（html.push(renderConfluence(...))）。
+     * 那一行必須維持在 html.push('<div class="dg-head">') 之前，
+     * 五格才會是 #daily-digest 的 firstElementChild。
+     */
+
     /* ---------- 大盤燈號 ---------- */
     html.push(renderRegime(d.regime, d));
 
@@ -201,6 +266,143 @@
     box.hidden = false;
 
     bindRefresh(box);
+  }
+
+  /* ==================== 四大股指共振（五格卡片） ==================== */
+
+  /**
+   * 共振分 → 視覺類名。
+   *
+   * ── 為什麼用三階而不是連續色階 ────────────────────────────
+   * 分數是 0–11，若給連續漸層，使用者會以為 7 分與 8 分有實質差別。
+   * 實際上它是「幾個條件成立」的計數，本來就不連續。
+   * 三階（強／中／弱）對應「大盤有幫你／沒表態／擋你」，
+   * 那才是使用者要判斷的事。
+   */
+  function confClass(score, max) {
+    if (score == null || !isFinite(score)) return 'cf-na';
+    var m = isFinite(max) && max > 0 ? max : 11;
+    var pct = score / m;
+    if (pct >= 0.72) return 'cf-strong';   /* >= 8/11 */
+    if (pct >= 0.36) return 'cf-mid';      /* >= 4/11 */
+    return 'cf-weak';
+  }
+
+  /** 訊號徽章：見頂警示優先於見底修復（危險必須先被看到） */
+  function confBadge(score) {
+    if (!score || !score.flags || !score.flags.length) return '';
+    var flags = score.flags;
+    var isWarn = false;
+    for (var i = 0; i < flags.length; i++) {
+      if (flags[i].indexOf('⚠️') >= 0) isWarn = true;
+    }
+    /* 只顯示第一個徽章：五格橫排，塞兩個會擠成兩行，
+       反而讓「⚠️ 見頂」被推到看不到的位置。 */
+    var f = flags[0];
+    return '<span class="cf-badge' + (isWarn ? ' is-warn' : ' is-good') + '">'
+      + esc(f) + '</span>';
+  }
+
+  /**
+   * 渲染五格股指共振卡片。
+   *
+   * ── 為什麼放在 digest 最上面 ──────────────────────────────
+   *
+   * 大盤燈號（regime）回答的是「現在能不能開新倉」——它是個閘門。
+   * 共振卡片回答的是另一個問題：「如果要做，哪個市場有力氣？」
+   *
+   * 兩者的差別在半導體股上最明顯：regime 可能顯示 UPTREND（SPY 在
+   * 200MA 上），但 SOX 只有 3 分——那時買半導體就是逆勢，
+   * 而只看 regime 完全看不出來。所以它必須在燈號之前，
+   * 因為它是「更細一層」的判斷，先粗後細會讓細的被跳過。
+   *
+   * @param {object} cf  { ok, avgConfluenceScore, assets, scores, gapAlerts, ... }
+   * @returns {string}
+   */
+  function renderConfluence(cf) {
+    if (!cf) return '';
+
+    var out = [];
+    var cards = ['VIX', 'ES', 'NQ', 'YM', 'SOX'];
+    var labels = {
+      VIX: 'VIX 恐慌',
+      ES: 'ES 標普',
+      NQ: 'NQ 納指',
+      YM: 'YM 道瓊',
+      SOX: 'SOX 費半',
+    };
+
+    out.push('<div class="cf-wrap">');
+    out.push('<div class="cf-head">');
+    out.push('<span class="cf-title">四大股指共振</span>');
+    if (cf.avgConfluenceScore != null) {
+      out.push('<span class="cf-avg">平均 '
+        + n(cf.avgConfluenceScore, 1) + '/11</span>');
+    }
+    if (cf.vixCooling === true) {
+      out.push('<span class="cf-vix-cool">VIX 退潮</span>');
+    } else if (cf.vixCooling === false) {
+      out.push('<span class="cf-vix-hot">VIX 未退</span>');
+    }
+    /* 缺資料要說，不能讓五格裡有兩格空白就當沒事 */
+    if (cf.missing && cf.missing.length) {
+      out.push('<span class="cf-missing">缺 ' + esc(cf.missing.join('、')) + '</span>');
+    }
+    out.push('</div>');
+
+    out.push('<div class="cf-grid">');
+    for (var i = 0; i < cards.length; i++) {
+      var k = cards[i];
+      var sc = cf.scores ? cf.scores[k] : null;
+      var a = cf.assets ? cf.assets[k] : null;
+
+      out.push('<div class="cf-card ' + confClass(sc ? sc.score : null, sc ? sc.maxScore : null) + '">');
+      out.push('<div class="cf-card-top">');
+      out.push('<span class="cf-card-name">' + esc(labels[k] || k) + '</span>');
+      if (a && a.isFallback) {
+        /* 備援必須標明：使用者看到 SPY 的價格卻以為在看 ES 期貨，
+           會拿去做完全不同的判斷 */
+        out.push('<span class="cf-fb" title="主源不可用，改用備援代碼">備援</span>');
+      }
+      out.push('</div>');
+
+      /* 現價：全部五位小數沒有意義，整數即可 */
+      out.push('<div class="cf-price">' + (a && a.classic && a.classic.close != null
+        ? n(a.classic.close, a.classic.close >= 1000 ? 0 : 2) : '—') + '</div>');
+
+      /* 評分：顯示「自己的上限」而不是固定 /11，
+         VIX 沒有 vixCooling 項，寫 /11 會讓它永遠看起來很弱 */
+      out.push('<div class="cf-score">');
+      out.push('<span class="cf-score-num">' + (sc ? sc.score : '—') + '</span>');
+      out.push('<span class="cf-score-max">/' + (sc ? sc.maxScore : '—') + '</span>');
+      out.push('<span class="cf-grade">' + esc(sc ? sc.grade : '無資料') + '</span>');
+      out.push('</div>');
+
+      out.push(confBadge(sc));
+
+      /* 缺口預警：只有 1.5% 內才亮燈，否則只顯示距離 */
+      var gap = null;
+      if (cf.gapAlerts) {
+        for (var j = 0; j < cf.gapAlerts.length; j++) {
+          if (cf.gapAlerts[j].key === k) { gap = cf.gapAlerts[j]; break; }
+        }
+      }
+      if (gap && gap.alert) {
+        out.push('<div class="cf-gap is-alert">▲ 上方缺口 '
+          + n(gap.distancePct, 1) + '%</div>');
+      } else if (gap) {
+        out.push('<div class="cf-gap">▲ 缺口 ' + n(gap.distancePct, 1) + '%</div>');
+      }
+
+      out.push('</div>');
+    }
+    out.push('</div>');
+
+    if (cf.summary) {
+      out.push('<div class="cf-summary">' + esc(cf.summary) + '</div>');
+    }
+    out.push('</div>');
+    return out.join('');
   }
 
   /** 大盤燈號區塊 */
@@ -561,6 +763,112 @@
   }
 
   /**
+   * 載入共振快照並補畫那一塊。
+   *
+   * 步驟與 load() 同構（先快取、後網路），但**不重繪整頁**——
+   * 只替換 .cf-wrap 那一塊。重繪整頁會讓使用者捲到一半的位置跳掉，
+   * 而共振只是頁面上的一個小區塊，不值得為它賠上捲動位置。
+   */
+  function loadConfluence() {
+    /* 先畫快取 */
+    if (window.SA && SA.swr) {
+      var cached = SA.swr.get(CONF_KEY, CONF_TTL_MS);
+      if (cached && cached.data) {
+        currentConfluence = cached.data;
+        paintConfluence();
+      }
+    }
+
+    SA.api('/api/index-confluence')
+      .then(function (res) {
+        if (!res) return;
+        /*
+         * ok:false 也存快取嗎？不存。
+         *
+         * 取數失敗是一個「當下的事實」，不是可重用的資料。
+         * 若把它存起來，使用者重新整理後仍是那張「取數失敗」的卡片，
+         * 即使上游早就恢復了 —— 而且他不會知道那是快取。
+         */
+        if (res.ok !== true) {
+          currentConfluence = res;
+          paintConfluence();
+          return;
+        }
+        currentConfluence = res;
+        if (window.SA && SA.swr) {
+          SA.swr.put(CONF_KEY, res, { key: res.generatedAt || null });
+        }
+        paintConfluence();
+      })
+      .catch(function () {
+        /*
+         * 失敗時保留現有畫面（若有）。不清空的理由與 digest 相同：
+         * 十分鐘前的共振仍然比一片空白有資訊量，只要標明。
+         */
+      });
+  }
+
+  /**
+   * 只重畫共振區塊。
+   *
+   * ── 兩種情境，必須分開處理 ────────────────────────────────
+   *
+   * ① 已經有 .cf-wrap（digest 先渲染、共振後到）
+   *    → 就地替換那一塊。這是最常見的路徑。
+   *
+   * ② 還沒有 .cf-wrap（共振先到、digest 還沒渲染）
+   *    → **不要插進去**，等 render() 重畫。
+   *      第一版在這裡 insertAdjacentHTML('afterbegin')，
+   *      結果是「插進去的卡片被 render() 的 innerHTML 覆寫掉」，
+   *      看起來像功能沒做完。詳見 render() 裡那段競態說明。
+   *
+   * 判斷方式：看 box 裡有沒有 dg-head（digest 的抬頭）。
+   * 有 → digest 已渲染，可以插；沒有 → 等 render。
+   */
+  function paintConfluence() {
+    var box = $('daily-digest');
+    if (!box || !currentConfluence) return;
+
+    var html = renderConfluence(currentConfluence);
+    if (!html) return;
+
+    var wrap = box.querySelector('.cf-wrap');
+    if (wrap) {
+      var tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      var fresh = tmp.firstChild;
+      if (!fresh) return;
+      wrap.parentNode.replaceChild(fresh, wrap);
+      /*
+       * 就地替換只保證「內容是新的」，不保證「位置是對的」。
+       * 如果那一塊不在最前面（例如舊版曾插在 dg-head 之後，
+       * 或使用者切回分頁時 DOM 被別的模組搬動過），
+       * 這裡把它挪回第一位——否則規格要求的「置頂」會靜默失效。
+       */
+      if (box.firstElementChild !== fresh) {
+        box.insertBefore(fresh, box.firstElementChild);
+      }
+      return;
+    }
+
+    /*
+     * digest 還沒渲染（沒有 dg-head）：什麼都不做。
+     * render() 會讀 currentConfluence 把五格一起畫出來。
+     */
+    if (!box.querySelector('.dg-head')) return;
+
+    /*
+     * digest 已渲染但沒有共振塊（例如那份 digest 是舊快取、
+     * 當時還沒有 confluence 欄位）：插到最前面。
+     *
+     * ⚠ 用 insertAdjacentHTML 而不是 box.innerHTML = html + box.innerHTML。
+     * 後者會讓整個 digest 重新解析，所有已綁定的事件監聽器
+     *（重新整理鈕）都會失效——而那顆鈕是使用者唯一的更新手段。
+     */
+    box.insertAdjacentHTML('afterbegin', html);
+  }
+
+  /**
    * 載入並渲染。
    *
    * @param {object} [opt] { force:boolean }
@@ -595,6 +903,22 @@
 
     /* ── 第二步：背景拿最新的 ──────────────────────────────── */
     var path = o.force ? '/api/picks?run=1' : '/api/picks';
+
+    /*
+     * 共振快照：獨立拉取，不與 /api/picks 綁在一起。
+     *
+     * ── 為什麼不從 digest 拿 ──────────────────────────────
+     * /api/picks 的 digest 是「今天這一輪選股」的產物，可能來自
+     * 早上 09:46 的快照（甚至隔天）。而共振是「此刻」的，
+     * 兩者的新鮮度語意完全不同。硬綁在一起會讓使用者看到
+     * 「今日擇要：12/02」卻配著「VIX 退潮」這種昨天的判斷。
+     *
+     * ── 為什麼不 await ────────────────────────────────────
+     * digest 的內容（燈號、漏斗、名單）不依賴共振。
+     * 若在這裡 await，一個慢 4 秒的指數端點會讓整個今日擇要空白 4 秒。
+     * 所以並行發出，先到的先畫，共振到了再補那一塊。
+     */
+    loadConfluence();
 
     return SA.api(path)
       .then(function (res) {

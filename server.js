@@ -86,6 +86,18 @@ const troughCore = require('./lib/trough-core');
 const signalBundle = require('./lib/signal-bundle');
 
 /*
+ * 四大股指共振 × K 線引擎（2026-12 新增）。
+ *
+ * 這一支把「指數共振」與「K 線引擎」接在一起，讓兩者互相賦能：
+ *   · 方向一（大盤濾網）：用指數結論約束個股訊號
+ *   · 方向二（轉折診斷）：把指數序列餵進現有 signal-bundle
+ *
+ * 它不進 public/ 的 SHELL_ASSETS，因為內部 require('./datasource')
+ * 會抓資料——那是伺服器端的事，瀏覽器不該拿到一個會打上游的模組。
+ */
+const indexConfluence = require('./lib/index-confluence');
+
+/*
  * 環境溫度計的記憶體快取。
  *
  * 只有一個槽位（不是 Map）：溫度計描述的是「全市場環境」，
@@ -835,6 +847,94 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    /*
+     * ══════════════════════════════════════════════════════════
+     *  GET /api/index-confluence
+     * ══════════════════════════════════════════════════════════
+     *
+     * 四大股指（ES / NQ / YM / SOX）＋ VIX 的共振快照。
+     *
+     * 回傳兩層：
+     *   assets  —— 逐檔的完整分析（classic / engine / gap），方向二用
+     *   scores  —— 逐檔共振評分（0–11）與 flags，方向一與前端用
+     *   gapAlerts —— 跨資產彙總的上方缺口阻力清單
+     *
+     * ── 快取策略 ─────────────────────────────────────────
+     *   10 分鐘記憶體快取，由 index-confluence 自己管（它同時做了
+     *   併發去重）。這裡不再包一層，否則會有兩個 TTL 要同步。
+     *   ?refresh=1 略過快取——但只在明確要求時，因為這個端點會
+     *   一次打 5 個上游代碼（含 VIX 與 4 檔期貨）。
+     *
+     * ── 為什麼失敗也回 200 ────────────────────────────────
+     *   這是「大盤環境」的資訊。它取不到不該讓個股分析跟著失敗，
+     *   所以回 200 + ok:false + 逐檔的 note，讓前端能顯示
+     *   「本次無法判定大盤」而不是整頁錯誤。
+     */
+    if (pathname === '/api/index-confluence' && req.method === 'GET') {
+      const force = q.refresh === '1';
+      try {
+        const snap = await indexConfluence.readIndexConfluence({
+          datasource,
+          refresh: force,
+        });
+        return sendJSON(res, 200, {
+          ok: snap.ok === true,
+          vixCooling: snap.vixCooling,
+          avgConfluenceScore: snap.avgConfluenceScore,
+          scoredCount: snap.scoredCount,
+          gapAlertCount: snap.gapAlertCount,
+          gapAlerts: snap.gapAlerts,
+          missing: snap.missing,
+          usingFallback: snap.usingFallback,
+          summary: snap.summary,
+          generatedAt: snap.generatedAt,
+          elapsedMs: snap.elapsedMs,
+          sources: snap.sources,
+          cached: snap.cached === true,
+          cacheAgeMs: snap.cacheAgeMs,
+          /*
+           * assets 與 scores 逐檔原樣輸出。不裁剪欄位：
+           * 前端要做「五格卡片」與「個股詳情頁對照」用的是不同子集，
+           * 在這裡裁剪等於要維護兩份白名單。
+           */
+          assets: snap.assets,
+          scores: snap.scores,
+          /* 設定一併輸出，讓前端能顯示「門檻是 4 分」而不是寫死 */
+          thresholds: {
+            filterWeakScore: indexConfluence.DEFAULTS.filterWeakScore,
+            filterStrongScore: indexConfluence.DEFAULTS.filterStrongScore,
+            gapApproachPct: indexConfluence.DEFAULTS.gapApproachPct,
+            downgradeSizeMult: indexConfluence.DEFAULTS.downgradeSizeMult,
+          },
+          labels: Object.keys(indexConfluence.ASSETS).reduce((acc, k) => {
+            acc[k] = {
+              label: indexConfluence.ASSETS[k].label,
+              labelZh: indexConfluence.ASSETS[k].labelZh,
+              primary: indexConfluence.ASSETS[k].primary,
+              fallback: indexConfluence.ASSETS[k].fallback,
+              step: indexConfluence.ASSETS[k].step,
+              minGap: indexConfluence.ASSETS[k].minGap,
+            };
+            return acc;
+          }, {}),
+        });
+      } catch (e) {
+        return sendJSON(res, 200, {
+          ok: false,
+          error: e.message,
+          avgConfluenceScore: null,
+          scoredCount: 0,
+          assets: {},
+          scores: {},
+          gapAlerts: [],
+          gapAlertCount: 0,
+          missing: indexConfluence.ASSET_KEYS.slice(),
+          usingFallback: [],
+          summary: '四大股指共振取數失敗，本次無法判定大盤環境',
+        });
+      }
+    }
+
     if (pathname === '/api/diag') {
       const targets = [
         ['yahoo', 'https://query1.finance.yahoo.com/v8/finance/chart/AAPL?range=5d&interval=1d'],
@@ -1196,6 +1296,129 @@ const server = http.createServer(async (req, res) => {
         : null;
       data.actionPlan = buildActionPlan(data, thermoCache);
 
+      /*
+       * ── 主導指數共振（2026-12 新增）───────────────────────────
+       *
+       * 與溫度計同一個原則：**只用快取，不發請求**。
+       *
+       * 為什麼：個股頁要回答的是「這檔怎麼做」。指數共振是把它放到
+       * 大盤背景裡看，那是補充資訊。若為了它去抓 5 個上游代碼
+       * （且要等它們回來才能回應），單檔分析會從 3 秒變 8 秒，
+       * 而使用者當下根本沒在等這件事。
+       *
+       * 快取怎麼會有：使用者開過選股頁（/api/picks 或 /api/screen
+       * 都會觸發共振計算）之後就有了。這與溫度計的設計完全一致——
+       * 「先看過大盤，個股頁才有大盤可對照」是合理的動線。
+       *
+       * 沒有快取時給 null，前端不顯示那一行（不做「暫無資料」的假區塊）。
+       */
+      data.indexConfluence = null;
+      try {
+        /*
+         * indexConfluence.cached 是 { data, at } 的包裝（模組內部槽位），
+         * 不是快照本身。取 .data 才是快照——若直接當快照用，
+         * cachedSnap.ok 會是 undefined，整段靜默跳過，
+         * 症狀是「個股頁永遠沒有共振資訊」而且沒有任何錯誤。
+         */
+        const slot = indexConfluence.cached;
+        const cachedSnap = slot && slot.data ? slot.data : null;
+        /*
+         * ⚠ cacheAgeMs 本身**就是「距今幾毫秒」**，不是時間戳。
+         * 不能再寫 Date.now() - cacheAgeMs —— 那會得到一個巨大的負數，
+         * 於是「小於 TTL」永遠不成立，整段靜默跳過。
+         * 症狀是「個股頁永遠沒有共振資訊」，而且沒有任何錯誤訊息。
+         * （這個坑與 isFinite(null) 同類：看起來像在比時間，其實量綱錯了。）
+         */
+        const ageMs = indexConfluence.cacheAgeMs;
+        if (cachedSnap && ageMs !== null && ageMs < indexConfluence.DEFAULTS.cacheTtlMs) {
+          const IC = indexConfluence;
+
+          /*
+           * ── 產業從 pool 查，不從 analysis.meta ────────────────
+           *
+           * analyzer 完全不產 sector（它只做技術面），meta 裡沒有那個欄位。
+           * 若硬用 `data.meta.sector`，永遠是 undefined →
+           * pickPrimaryIndex 一律回 ES → 半導體股也會去對照標普。
+           * 那不會報錯，只會讓「半導體該看 SOX」這件事靜默失效。
+           *
+           * 資料來源與 screener 完全一致（lib/pool 的快照），
+           * 所以個股頁與選股表對同一檔股票會指向同一個指數。
+           * 查不到（不在母體、港股、使用者自訂代碼）就退回 ES，
+           * 那是誠實的預設而不是猜測——一般股的主要指數本來就是 ES。
+           */
+          let poolRow = null;
+          try {
+            const poolMod = require('./lib/pool');
+            const sym = data.meta && data.meta.symbol;
+            poolRow = sym && typeof poolMod.get === 'function' ? poolMod.get(sym) : null;
+          } catch (_) { poolRow = null; }
+
+          const gicsMod = require('./lib/gics');
+          const sectorRaw = poolRow ? poolRow.sector : null;
+          const subRaw = poolRow ? poolRow.subIndustry : null;
+          const secMeta = sectorRaw ? gicsMod.sectorByGics(sectorRaw) : null;
+
+          const stockInfo = {
+            symbol: data.meta && data.meta.symbol,
+            sector: sectorRaw,
+            sectorLabel: secMeta ? secMeta.label : sectorRaw,
+            subIndustry: subRaw ? gicsMod.subIndustryZh(subRaw) : null,
+            subIndustryEn: subRaw,
+            subIndustryKey: subRaw ? gicsMod.subKey(subRaw) : null,
+          };
+
+          const primary = IC.pickPrimaryIndex(stockInfo);
+
+          /*
+           * bias / risk 從 actionPlan.inputs 取。
+           *
+           * 為什麼不是 actionPlan.bundleBias：那個欄位不存在（我第一版
+           * 寫錯，`x || 'neutral'` 於是永遠得到 neutral，整段濾網
+           * 靜默失效——所有股票都會被判成「無方向，不套用大盤濾網」）。
+           * 合成層把輸入值留在 inputs 裡，那才是唯一可信的來源。
+           */
+          const planInputs = (data.actionPlan && data.actionPlan.inputs) || {};
+          const filtered = IC.applyFilter({
+            symbol: data.meta && data.meta.symbol,
+            bias: planInputs.bundleBias || 'neutral',
+            risk: planInputs.bundleRisk || 'none',
+            score: typeof data.score === 'number' ? data.score : null,
+            sector: stockInfo.sector,
+            subIndustry: stockInfo.subIndustry,
+            subIndustryEn: stockInfo.subIndustryEn,
+            subIndustryKey: stockInfo.subIndustryKey,
+            sectorLabel: stockInfo.sectorLabel,
+          }, cachedSnap);
+
+          data.indexConfluence = {
+            avgConfluenceScore: cachedSnap.avgConfluenceScore,
+            scoredCount: cachedSnap.scoredCount,
+            vixCooling: cachedSnap.vixCooling,
+            gapAlertCount: cachedSnap.gapAlertCount,
+            summary: cachedSnap.summary,
+            /* 主導指數：這檔該看哪一檔（半導體→SOX、科技→NQ、其餘→ES） */
+            primaryIndex: filtered.primaryIndex,
+            primaryWhy: primary.why,
+            verdict: filtered.verdict,
+            verdictLabel: filtered.label,
+            tag: filtered.tag,
+            indexScore: filtered.index ? filtered.index.score : null,
+            indexMaxScore: filtered.index ? filtered.index.maxScore : null,
+            indexBias: filtered.index ? filtered.index.bias : null,
+            indexRisk: filtered.index ? filtered.index.risk : null,
+            reasons: filtered.reasons,
+            sizeMultiplier: filtered.sizeMultiplier,
+            /* 快取年齡要揭露：這是「N 分鐘前的大盤」，不是此刻的 */
+            cacheAgeMs: ageMs,
+            stale: false,
+          };
+        }
+      } catch (e) {
+        /* 共振只是補充資訊，任何失敗都不該影響個股分析的回應 */
+        console.warn('[analyze] 共振對照失敗：' + (e && e.message ? e.message : String(e)));
+        data.indexConfluence = null;
+      }
+
       data.ok = true;
       return sendJSON(res, 200, data);
     }
@@ -1403,8 +1626,34 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      /*
+       * 大盤共振快照：與溫度計一起準備，因為兩者都是「全市場屬性」。
+       *
+       * 這裡**不新增等待時間**——溫度計那段已經有 3.5 秒上限，
+       * 共振快照有自己的 10 分鐘快取，且與溫度計平行發出。
+       * 若快照拿不到就傳 null，screener 會整段跳過共振標註，
+       * 選股照常產出（不該讓一個裝飾性標籤拖垮主流程）。
+       *
+       * 為什麼優先用快取、不主動 refresh：
+       *   一次會打 5 個上游代碼。使用者按「重新篩選」時
+       *   期待的是新的選股結果，不是新的指數快照——
+       *   指數快照 10 分鐘內不會有實質變化。
+       */
+      let confluenceForScreen = null;
+      try {
+        const p = indexConfluence.readIndexConfluence({ datasource });
+        const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 4000));
+        confluenceForScreen = await Promise.race([p, timeout]);
+      } catch (_) {
+        confluenceForScreen = null;
+      }
+
       const out = await screener.screen(
-        { analyzer, forecast, datasource, symbols, thermometer: thermoForScreen },
+        {
+          analyzer, forecast, datasource, symbols,
+          thermometer: thermoForScreen,
+          indexConfluence: confluenceForScreen,
+        },
         q,
         {
           concurrency: Number(process.env.SCREEN_CONCURRENCY) || screener.DEFAULT_CONCURRENCY,
@@ -1414,7 +1663,22 @@ const server = http.createServer(async (req, res) => {
       if (!out.ok) {
         return sendError(res, 400, out.error.code, out.error.message);
       }
-      return sendJSON(res, 200, { ...out, poolSummary: p });
+      return sendJSON(res, 200, {
+        ...out,
+        poolSummary: p,
+        /* 快照摘要一併回傳，讓前端能顯示「本次大盤共振 7/11」
+           而不必再打一次 /api/index-confluence */
+        indexConfluence: confluenceForScreen ? {
+          ok: confluenceForScreen.ok === true,
+          avgConfluenceScore: confluenceForScreen.avgConfluenceScore,
+          scoredCount: confluenceForScreen.scoredCount,
+          vixCooling: confluenceForScreen.vixCooling,
+          gapAlertCount: confluenceForScreen.gapAlertCount,
+          missing: confluenceForScreen.missing,
+          summary: confluenceForScreen.summary,
+          cached: confluenceForScreen.cached === true,
+        } : null,
+      });
     }
 
     /*

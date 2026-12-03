@@ -7576,6 +7576,141 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   min-width: 0;
 }
 
+/* ================================================================
+   四大股指共振（五格卡片）
+   ================================================================
+
+   ── 為什麼是五格並排而不是一張表 ──────────────────────────
+   使用者要回答的是「哪個市場有力氣」，那是**比較**。
+   比較用橫排最快：眼睛掃過去就知道哪一格顏色不同。
+   表格要靠讀數字才有結論，而這裡的數字（6/11）本身不直觀。
+
+   ── 顏色語義 ──────────────────────────────────────────────
+   這五格**不沿用紅漲綠跌**。原因：這裡比的不是「漲跌」，
+   而是「條件成立了幾項」。所以用藍（強）／灰（中）／紅（弱），
+   與價格方向脫鉤，避免「VIX 2/8 顯示紅色」被讀成「VIX 跌了」。
+*/
+.cf-wrap {
+  margin: 0 0 16px;
+  padding: 12px 13px 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+
+.cf-head {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.cf-title {
+  font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: .2px;
+}
+.cf-avg {
+  font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--brand);
+}
+.cf-vix-cool, .cf-vix-hot, .cf-missing {
+  font-size: 11px; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--border); white-space: nowrap;
+}
+.cf-vix-cool { background: var(--down-soft); color: var(--down); border-color: transparent; }
+.cf-vix-hot  { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.cf-missing  { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+
+/* 五格：窄螢幕自動折行，但不低於 3 格一列（2 格會讓比較失去意義） */
+.cf-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .cf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .cf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.cf-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 10px 8px;
+  min-width: 0;
+  /* 左側色條：用 inset box-shadow 而不是 border-left，
+     這樣圓角與邊框寬度完全不受影響（既有 action-card 的同一手法） */
+  box-shadow: inset 3px 0 0 var(--cf-accent, var(--border-strong));
+}
+.cf-card.cf-strong { --cf-accent: var(--brand); }
+.cf-card.cf-mid    { --cf-accent: var(--text-3); }
+.cf-card.cf-weak   { --cf-accent: var(--up); }
+.cf-card.cf-na     { --cf-accent: var(--border); }
+
+.cf-card-top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 5px; margin-bottom: 3px;
+}
+.cf-card-name {
+  font-size: 11.5px; font-weight: 600; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cf-fb {
+  font-size: 9.5px; font-weight: 700; padding: 1px 4px; border-radius: 3px;
+  background: var(--warn-soft); color: var(--warn); flex: none;
+}
+
+.cf-price {
+  font-family: var(--mono); font-size: 14px; font-weight: 700;
+  color: var(--text); line-height: 1.2;
+  margin-bottom: 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.cf-score {
+  display: flex; align-items: baseline; gap: 3px; flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.cf-score-num {
+  font-family: var(--mono); font-size: 16px; font-weight: 800;
+  color: var(--cf-accent, var(--text));
+  line-height: 1.1;
+}
+.cf-score-max {
+  font-family: var(--mono); font-size: 10.5px; color: var(--text-3);
+}
+.cf-grade {
+  font-size: 10.5px; font-weight: 600; color: var(--text-2);
+  margin-left: 2px;
+}
+
+.cf-badge {
+  display: inline-block;
+  font-size: 9.5px; font-weight: 700; line-height: 1.5;
+  padding: 1px 5px; border-radius: 3px;
+  margin-top: 2px;
+  max-width: 100%;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cf-badge.is-warn { background: var(--up-soft); color: var(--up); }
+.cf-badge.is-good { background: var(--down-soft); color: var(--down); }
+
+.cf-gap {
+  font-size: 10px; color: var(--text-3); margin-top: 3px;
+  font-family: var(--mono);
+}
+/* 缺口預警：琥珀色。只有 1.5% 內才亮，否則只是距離資訊 */
+.cf-gap.is-alert {
+  color: var(--warn); font-weight: 700;
+  background: var(--warn-soft); border-radius: 3px;
+  padding: 1px 4px; display: inline-block;
+}
+
+.cf-summary {
+  margin-top: 9px; padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 11.5px; color: var(--text-2); line-height: 1.55;
+}
+
 /* ---------------- 抬頭 ---------------- */
 .dg-head {
   display: flex; align-items: center; justify-content: space-between;
@@ -8180,6 +8315,24 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   content: "ⓘ";
   left: 0;
   font-size: 10px;
+}
+
+/*
+ * 指數見頂警示：這一行與 is-info 的差別是「必須被看到」。
+ *
+ * 用 is-warn 而不是 is-info，因為它是決策卡上唯一會說
+ * 「你現在不該買」的行（大盤濾網的 block）。若與一般說明同色，
+ * 使用者的視線會直接滑過——而那正是最不該滑過的一句。
+ */
+.acv.is-warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+.acv.is-warn::before {
+  content: "⚠";
+  left: 0;
+  font-size: 10px;
+  color: var(--warn);
 }
 
 .action-note {

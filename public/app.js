@@ -1179,6 +1179,34 @@
     if (a.scoreConsistency && a.scoreConsistency.gap) {
       items.push({ cls: 'is-info', text: a.scoreConsistency.note });
     }
+
+    /*
+     * 主導指數共振（2026-12 新增）。
+     *
+     * ── 為什麼放在「揭露」而不是「數字格」 ────────────────────
+     * 數字格是「這筆交易的四個數字」（進場、停損、目標、股數），
+     * 格局是「同一件事的四個面向」。共振分是**另一個座標系**的資訊
+     * （大盤 vs 個股），混進數字格會讓那四個數字失去一致性。
+     *
+     * ── 為什麼一定要寫出是哪一檔指數 ──────────────────────────
+     * 「大盤 7 分」沒有意義，因為半導體該看的是 SOX 而非 ES。
+     * 若只寫分數不寫來源，半導體投資人會拿標普的共振去判斷費半，
+     * 那是錯的對照，而且他不會知道自己對照錯了。
+     */
+    var ic = d.indexConfluence;
+    if (ic && ic.verdict) {
+      var idxName = ic.primaryIndex || '指數';
+      var line = '大盤對照：' + idxName + ' 共振 '
+        + (ic.indexScore == null ? '?' : ic.indexScore)
+        + '/' + (ic.indexMaxScore == null ? '?' : ic.indexMaxScore)
+        + ' 分（' + (ic.verdictLabel || '') + '）';
+      if (ic.tag) line += ' ' + ic.tag;
+      items.push({
+        cls: ic.verdict === 'block' ? 'is-warn' : 'is-info',
+        text: line,
+      });
+    }
+
     for (var i = 0; i < caveats.length; i++) {
       items.push({ cls: '', text: caveats[i] });
     }

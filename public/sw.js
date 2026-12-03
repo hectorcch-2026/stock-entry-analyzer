@@ -207,7 +207,13 @@
 //          /lib/ 靜態白名單（含評分權重）。把它送進瀏覽器只會得到
 //          一個半殘的模組（sizing.applicable 永遠 false），
 //          卻讓人以為「前端也會算行動建議」。所有合成都在伺服器完成。
-const VERSION = 'v1.0.39';
+//
+//          ⚠ lib/index-confluence.js 同樣**刻意不進 SHELL_ASSETS**。
+//          它 require('./datasource')，那會 fetch 上游行情。
+//          送到瀏覽器只會得到一個「看似能算、實際打不到資料」的模組，
+//          而使用者會看到五格全部空白且沒有錯誤訊息。
+//          指數共振一律走 /api/index-confluence（伺服器算完再送）。
+const VERSION = 'v1.0.40';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
