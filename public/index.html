@@ -512,6 +512,24 @@
       <button class="sub-tab" id="tab-news" role="tab" aria-selected="false" aria-controls="panel-news" data-tab="news" tabindex="-1" type="button"><span class="sub-tab-t">新聞</span><span class="sub-tab-s">AI 解讀與多空</span></button>
     </div>
 
+    <!--
+      ── 標籤內二級錨點列（規格 §4.3 的唯一改動）──────────────────
+
+      「決策」4 張卡、「技術」9 張卡，長度都超過一屏。使用者在滾到
+      中段時，沒有任何東西告訴他「這個標籤一共幾張卡、我現在在第幾張」。
+
+      ⚠ 這是 <nav> + <button>，不是 h2/h3：
+        scripts/verify-blocks.js 以 <h2>/<h3> 的數量作為「不得刪功能」的
+        驗收基準（H2 ≥ 43、H2+H3 ≥ 63）。錨點若用標題標籤，這些「導覽
+        用的標籤」會被算成全新区塊，基準立刻虛胖，原本用來防刪功能的
+        閘門就失效了。錨點是導覽，不是內容。
+
+      ⚠ 為什麼由 app.js 執行期生成、而不是寫死在 HTML：
+        卡片標題改了、或某張卡在降級路徑被隱藏，寫死的錨點就會指向
+        不存在的東西。執行期從當前面板掃 <h2> 生成，永遠對得上。
+    -->
+    <nav class="sub-anchors" id="subAnchors" aria-label="本頁區塊導覽" hidden></nav>
+
     <!-- tabpanel: 決策 -->
     <div class="tab-panel" id="panel-decision" role="tabpanel" aria-labelledby="tab-decision">
     <!-- 買入區間 + 機率 -->

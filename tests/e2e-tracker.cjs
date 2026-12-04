@@ -432,9 +432,12 @@ function ok(name, cond, detail) {
     ok('每一筆損益與 API 一致', mismatches.length === 0,
       mismatches.length ? mismatches.join('; ') : `${dom.rows.length} 筆全部相符`);
 
-    // 筆數
+    /* 筆數：只取「N 筆」裡的 N，不能把整段文字的非數字全串起來。
+       tracker.js 寫的是「7 筆（已結案 1）」，舊寫法 replace(/[^0-9]/g,'')
+       會得到 "71"（7 接上 1），於是 API 7 vs DOM 7 明明相同卻判失敗。
+       這種錯會隨資料出現：只要當天有已結案交易，括號裡的數字就被併進來。 */
     const expectTotalCount = (sum.counts && sum.counts.total) || 0;
-    const gotCount = parseInt(String(dom.counts).replace(/[^0-9]/g, ''), 10);
+    const gotCount = parseInt((String(dom.counts).match(/\d+/) || [])[0], 10);
     ok('交易筆數與 API 一致', gotCount === expectTotalCount,
       `API ${expectTotalCount} vs DOM ${dom.counts}`);
 

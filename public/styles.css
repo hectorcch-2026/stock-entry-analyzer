@@ -11231,3 +11231,65 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   .hm-conf-row { grid-template-columns: 40px minmax(0, 1fr) 62px; }
   .hw-row { gap: 8px; }
 }
+
+/* ── 標籤內二級錨點列（規格 §4.3） ─────────────────────────────
+   分頁列（sticky, top:62px，高約 58px）之下再掛一列錨點。
+   它是「這個標籤有幾張卡」的目錄，只在該標籤有 ≥2 張卡時出現
+   （見 app.js buildAnchors 的說明）。
+
+   ⚠ 為何用 nav + button 而非 h3：
+     scripts/verify-blocks.js 以 h2/h3 數量當「不得刪功能」的閘門。
+     錨點是導覽，不是內容；用了標題標籤會讓基準虛胖，
+     那個閘門就失去意義。 */
+.sub-anchors {
+  display: flex; gap: 6px; margin-top: 8px;
+  padding: 5px 6px; overflow-x: auto;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  background: transparent; border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  /* 貼在分頁列下面。62px 是頂部 pulse 列高、58px 是分頁列高，
+     但分頁列高度會隨字級與換行變動，所以用「跟著上一列」的
+     相對定位比疊兩個常數可靠：這裡改成 sticky 後只留 4px 視覺間隙。 */
+  position: sticky; top: 124px; z-index: 29;
+  margin-bottom: 2px;
+}
+.sub-anchors::-webkit-scrollbar { display: none; }
+.sub-anchors[hidden] { display: none; }
+
+.sub-anchor {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border: 1px solid transparent;
+  border-radius: 999px; background: var(--surface-2);
+  font-family: inherit; font-size: 12.5px; font-weight: 600;
+  color: var(--text-2); cursor: pointer; white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.sub-anchor:hover { background: var(--surface); color: var(--text); }
+.sub-anchor:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* 序號：讓「共幾張、現在第幾張」一眼可讀 */
+.sub-anchor .sa-n {
+  font-family: var(--num-font); font-size: 11px; font-weight: 700;
+  color: var(--text-3); font-variant-numeric: tabular-nums;
+}
+.sub-anchor.is-active {
+  background: var(--surface); color: var(--text);
+  border-color: var(--border-strong); box-shadow: var(--shadow);
+}
+.sub-anchor.is-active .sa-t { color: var(--brand); }
+.sub-anchor.is-active .sa-n { color: var(--brand); }
+/* 選中狀態不只靠顏色：左側再加一條實線，色弱使用者也分得出來 */
+.sub-anchor.is-active { box-shadow: inset 2px 0 0 var(--brand), var(--shadow); }
+
+/* 錨點目標要留出 sticky 列的高度，否則 scrollIntoView 會把標題
+   送到 sticky 列底下——使用者看到「跳過去了，但標題不見了」。
+   124px 對應上方 .sub-anchors 的 sticky 位置 + 一點呼吸空間。 */
+.tab-panel h2[id^="sec-"] { scroll-margin-top: 136px; }
+
+@media (max-width: 640px) {
+  /* 手機版：錨點列改成不 sticky，把垂直空間讓給內容。
+     62 + 58 + 34 = 154px 的固定列在 844px 高的螢幕上佔掉 18%。 */
+  .sub-anchors { position: static; margin-top: 6px; }
+  .sub-anchor { font-size: 12.5px; padding: 6px 10px; }
+  .tab-panel h2[id^="sec-"] { scroll-margin-top: 124px; }
+}

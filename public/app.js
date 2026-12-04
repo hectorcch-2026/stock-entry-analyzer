@@ -7015,6 +7015,137 @@
     try { window.localStorage.setItem(SUB_TAB_KEY, name); } catch (e) { /* 忽略 */ }
   }
 
+  /* ============================================================
+     標籤內二級錨點列（規格 §4.3）
+     ------------------------------------------------------------
+     「決策」4 卡、「技術」9 卡，都超過一屏。原本使用者只能一路往下滾，
+     不知道這個標籤到底有幾張卡、還剩幾張。錨點列把當前面板的 <h2>
+     攤成一排，點了就跳過去。
+
+     ── 為什麼是從 DOM 掃 <h2>，不是寫死一份清單 ──────────────────
+     卡片會因降級路徑被隱藏（模組不可用時整張卡收起來），標題也會改。
+     寫死清單就會出現「點了錨點卻跳到空白」。掃當下可見的 <h2> 才誠實。
+
+     ── 為什麼要過濾掉不可見的 <h2> ─────────────────────────────
+     面板用 hidden 切換，切走的面板裡 <h2> 仍在 DOM 裡且 offsetParent
+     為 null。不過濾就會把「技術」的 9 個錨點也塞進「決策」的錨點列。
+
+     ── 為什麼用 scroll-margin-top 而不是自己算位移 ───────────────
+     頂部 pulse 列與子分頁列都是 sticky（top:62px），直接 scrollIntoView
+     會把標題送到 sticky 列底下，使用者看到的是「跳過去但標題不見了」。
+     scroll-margin-top 由 CSS 宣告，元素被捲到時自動留出那段高度，
+     不必在 JS 裡硬減一個寫死的常數（那個常數一定會隨版面改動而過時）。
+     ============================================================ */
+  var ANCHOR_ATTR = 'data-anchor-for';
+
+  function anchorItems(panel) {
+    if (!panel) return [];
+    var heads = panel.querySelectorAll('h2');
+    var out = [];
+    var i;
+    for (i = 0; i < heads.length; i++) {
+      var h = heads[i];
+      // offsetParent 為 null = 祖先有 display:none 或被 hidden 收起來
+      if (!h.offsetParent) continue;
+      var text = (h.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || text === '—' || text === '-') continue;
+      out.push({ el: h, text: text });
+    }
+    return out;
+  }
+
+  function buildAnchors(tabName) {
+    var nav = $('subAnchors');
+    if (!nav) return;
+    var panel = $('panel-' + tabName);
+    var items = anchorItems(panel);
+
+    /* 只有一張卡的標籤不需要錨點列：那一排只會有一個按鈕，
+       既不能導覽也佔掉一列高度（「基本面」就是這種情況）。 */
+    if (items.length < 2) {
+      nav.hidden = true;
+      nav.innerHTML = '';
+      return;
+    }
+
+    var html = '';
+    var i;
+    for (i = 0; i < items.length; i++) {
+      var id = 'sec-' + tabName + '-' + i;
+      items[i].el.id = id;
+      /* 每個錨點附上序號，讓使用者知道「共幾張、現在第幾張」。
+         aria-label 補上完整語意，因為按鈕上只顯示標題。 */
+      html += '<button type="button" class="sub-anchor" ' + ANCHOR_ATTR + '="' + id + '"'
+        + ' aria-label="跳到第 ' + (i + 1) + ' 張卡：' + esc(items[i].text) + '">'
+        + '<span class="sa-n">' + (i + 1) + '</span>'
+        + '<span class="sa-t">' + esc(items[i].text) + '</span>'
+        + '</button>';
+    }
+    nav.innerHTML = html;
+    nav.hidden = false;
+    syncAnchorActive(tabName);
+  }
+
+  /* 捲動時把「目前離頂部最近的那張卡」標為 active。
+     用 IntersectionObserver 而非 scroll 事件：後者每次捲動都觸發，
+     在長頁面上會一直 reflow 量位置。 */
+  var anchorObserver = null;
+
+  function syncAnchorActive(tabName) {
+    var nav = $('subAnchors');
+    if (!nav || nav.hidden) return;
+    if (anchorObserver) { anchorObserver.disconnect(); anchorObserver = null; }
+
+    var btns = nav.querySelectorAll('.sub-anchor');
+    if (!btns.length) return;
+
+    if (typeof IntersectionObserver !== 'function') return; // 舊瀏覽器：不做高亮，但不報錯
+
+    var byId = {};
+    var i;
+    for (i = 0; i < btns.length; i++) {
+      byId[btns[i].getAttribute(ANCHOR_ATTR)] = btns[i];
+    }
+
+    anchorObserver = new IntersectionObserver(function (entries) {
+      var j;
+      for (j = 0; j < entries.length; j++) {
+        var e = entries[j];
+        if (!e.isIntersecting) continue;
+        var btn = byId[e.target.id];
+        if (!btn) continue;
+        var k;
+        for (k = 0; k < btns.length; k++) btns[k].classList.remove('is-active');
+        btn.classList.add('is-active');
+      }
+    }, {
+      /* 頂部 sticky 列吃掉約 110px，底部留 40% 視野：
+         這樣「剛捲到一張卡」就會亮，而不是等我滑到畫面正中央。 */
+      rootMargin: '-110px 0px -40% 0px',
+      threshold: 0,
+    });
+
+    for (i = 0; i < btns.length; i++) {
+      var el = $(btns[i].getAttribute(ANCHOR_ATTR));
+      if (el) anchorObserver.observe(el);
+    }
+  }
+
+  function initSubAnchors() {
+    var nav = $('subAnchors');
+    if (!nav) return;
+    nav.addEventListener('click', function (ev) {
+      var btn = ev.target;
+      while (btn && btn !== nav && !btn.getAttribute(ANCHOR_ATTR)) btn = btn.parentNode;
+      if (!btn || btn === nav) return;
+      var el = $(btn.getAttribute(ANCHOR_ATTR));
+      if (!el) return;
+      /* behavior:'smooth' 在 prefers-reduced-motion 下由瀏覽器自動退化，
+         不需要自己判斷——自己判斷反而容易漏掉系統設定。 */
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
   function activateTab(name, opts) {
     var o = opts || {};
     var target = SUB_TABS.indexOf(name) >= 0 ? name : 'decision';
@@ -7038,6 +7169,14 @@
     }
 
     if (!o.silent) saveTab(target);
+
+    /* 重建二級錨點列。必須在 hidden 切換**之後**做：
+       anchorItems() 靠 offsetParent 過濾不可見的 <h2>，
+       若先建再切，掃到的會是上一個面板的標題。
+       requestAnimationFrame 是為了等 hidden 造成的 layout 生效。 */
+    if (!o.noAnchors) {
+      requestAnimationFrame(function () { buildAnchors(target); });
+    }
 
     /* 技術頁藏了 Canvas 圖表。它若在隱藏狀態被繪製，寬高會是 0，
        切回來必須重畫一次。同理，新聞頁的雙欄高度也依賴實際版面。 */
@@ -7097,6 +7236,7 @@
     registerServiceWorker();
     maybeShowIOSTip();
     initSubTabs();
+    initSubAnchors();
 
     /**
      * 回測統計的取得。
