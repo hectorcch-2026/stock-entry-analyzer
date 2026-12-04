@@ -622,10 +622,17 @@
     if (!block || !box) return;
 
     /* 只有標題與摘要、其他全空 → 視為沒有匯報，整塊隱藏。
-       判準用 viewpoints/sources，因為那兩塊是這份匯報的主體。 */
+       判準用 viewpoints/sources/concepts，因為那三塊是這份匯報的主體。
+       為什麼要把 concepts 也算進來：實測有些個股的新聞全部是
+       產業消息，LLM 找不到可支撐的觀點（viewpoints 為空）、
+       也沒有引用來源，但概念分組與相關個股卻有內容。
+       若只認 viewpoints/sources，那段內容會被整塊 hidden 吃掉，
+       使用者完全看不到——明明算出來了卻不顯示，比算錯更難察覺。 */
     var hasVp = rep && rep.viewpoints && (rep.viewpoints.items || []).length;
     var hasSrc = rep && (rep.sources || []).length;
-    if (!hasVp && !hasSrc) {
+    var hasCc = rep && rep.concepts
+      && ((rep.concepts.concepts || []).length || (rep.concepts.keywordStocks || []).length);
+    if (!hasVp && !hasSrc && !hasCc) {
       block.hidden = true;
       return;
     }
@@ -707,11 +714,25 @@
       h += '</ol></div>';
     }
 
-    /* 五、限制說明 */
+    /* 五、限制說明（先算好內容，編號在下面依實際顯示的段數決定） */
     var cavs = rep.caveats || [];
+
+    /* 五、相關個股與概念 — 需求：關鍵字→股票、概念分組、逐檔關聯
+       ────────────────────────────────────────────────────────
+       這一段排在「資料來源」之後、「限制說明」之前：
+         · 放在來源之後，是因為它引用的是「上面那些新聞講到的東西」，
+           先有出處再談標的，讀起來才是推論而不是爆料。
+         · 放在限制之前，是因為限制說明是整份報告的收尾（免責），
+           任何內容都不該排在免責聲明後面。
+       ──────────────────────────────────────────────────────── */
+    h += conceptsHtml(rep.concepts, conceptSectionNo(rep));
+
+    /* 限制說明（編號依前面實際出現的段落數決定，
+       否則概念段有內容時會出現兩個「五」） */
     if (cavs.length) {
+      var secNo = numeral(countReportSections(rep));
       h += '<div class="news-ai-rep-sec">'
-        + '<h4 class="news-ai-rep-h"><span class="news-ai-rep-num">五</span>限制說明</h4>'
+        + '<h4 class="news-ai-rep-h"><span class="news-ai-rep-num">' + secNo + '</span>限制說明</h4>'
         + '<ul class="news-ai-rep-cav">';
       for (var c = 0; c < cavs.length; c++) {
         h += '<li>' + esc(cavs[c]) + '</li>';
@@ -756,8 +777,239 @@
     }
   }
 
-  function newsItemHtml(it) {
-    /* 欄位名必須與 lib/news-hub.js 的實際輸出對齊（實測 keys）：
+  /* ============================================================
+     相關個股與概念
+     ============================================================
+     資料來自後端 report.concepts（由 lib/news-concepts.js 產生）。
+     本段只負責呈現，不做任何判斷——漲跌、門檻、關聯強弱
+     全部在後端算好，避免前後端各有一套門檻而說法不一致。
+     ============================================================ */
+
+  var REP_NUMERALS = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+  function numeral(n) {
+    return REP_NUMERALS[n - 1] || String(n);
+  }
+
+  /**
+   * 數「這份報告實際會顯示幾個段落」，用來決定「限制說明」的編號。
+   *
+   * 順序：摘要 → 關鍵字 → 觀點 → 來源 → 個股概念 → 限制
+   * 概念段有內容時，限制說明就該是「六」而不是「五」。
+   * 初版把「五」寫死，加入概念段後畫面上會出現兩個「五」——
+   * 這種錯在截圖裡特別刺眼，但不會有任何錯誤訊息。
+   */
+  function countReportSections(rep) {
+    var r = rep || {};
+    var n = 0;
+    if (r.summary && r.summary.line) n += 1;
+    if (r.keywords && (r.keywords.items || []).length) n += 1;
+    if (r.viewpoints && (r.viewpoints.items || []).length) n += 1;
+    if ((r.sources || []).length) n += 1;
+    var c = r.concepts;
+    if (c && ((c.keywordStocks || []).length || (c.concepts || []).length
+      || c.note)) n += 1;
+    return n + 1;   /* 限制說明本身 */
+  }
+
+  /** 漲跌顏色：沿用專案既有語義（紅漲綠跌），與 K 線圖一致。 */
+  function pctClass(p) {
+    if (p === null || p === undefined) return 'flat';
+    if (p > 0) return 'up';
+    if (p < 0) return 'down';
+    return 'flat';
+  }
+
+  function pctText(p) {
+    if (p === null || p === undefined) return '—';
+    return (p > 0 ? '+' : '') + p.toFixed(2) + '%';
+  }
+
+  /**
+   * 組出「相關個股與概念」整段。
+   *
+   * @param {object} c       report.concepts
+   * @param {number} secNo   這一段的序號（由呼叫端算好，不在此推導）
+   *
+   * 為什麼序號要由外部傳入：
+   *   這一版初稿讓函式自己去讀一個「當前報告」的全域變數來推序號，
+   *   結果那個變數根本不存在（undefined），序號全部變成 NaN 之前
+   *   先變成「undefined」。序號本來就是呼叫端才知道的事
+   *   ——它知道前面排了哪幾段——就讓呼叫端給，函式保持純粹。
+   */
+  function conceptsHtml(c, secNo) {
+    if (!c) return '';
+    var num = numeral(secNo || 5);
+    var groups = c.concepts || [];
+    var kws = c.keywordStocks || [];
+    if (!groups.length && !kws.length) {
+      if (!c.note) return '';
+      return '<div class="news-ai-rep-sec">'
+        + '<h4 class="news-ai-rep-h"><span class="news-ai-rep-num">' + num + '</span>相關個股</h4>'
+        + '<p class="news-ai-rep-p na-muted">' + esc(c.note) + '</p>'
+        + '</div>';
+    }
+
+    var h = '<div class="news-ai-rep-sec">'
+      + '<h4 class="news-ai-rep-h"><span class="news-ai-rep-num">' + num + '</span>相關個股與概念</h4>';
+
+    /* ---- 一、關鍵字 → 股票代碼（需求一的直接呈現） ---- */
+    if (kws.length) {
+      var kcov = c.keywordCoverage;
+      h += '<div class="na-sub-h">關鍵字對應股票';
+      if (kcov && Number.isFinite(kcov.total) && kcov.total > 0) {
+        h += '<span class="na-sub-note">' + kcov.mapped + '／' + kcov.total
+          + ' 個關鍵字可對應到個股</span>';
+      }
+      h += '</div>';
+
+      /* 先列有對應的，再列沒對應的 —— 沒對應的不是錯誤，
+         是「這個關鍵字本身不指向公司」，混在一起會讓人以為資料缺失。 */
+      var hitKws = [];
+      var missKws = [];
+      for (var mi = 0; mi < kws.length; mi++) {
+        var kk = kws[mi];
+        if (kk.mapped === false || !(kk.symbols || []).length) missKws.push(kk);
+        else hitKws.push(kk);
+      }
+
+      h += '<ul class="na-kwmap">';
+      for (var i = 0; i < hitKws.length; i++) {
+        var k = hitKws[i];
+        var syms = k.symbols || [];
+        h += '<li><b class="na-kwmap-k">' + esc(k.label) + '</b>'
+          + '<span class="na-kwmap-arrow">→</span>'
+          + '<span class="na-kwmap-syms">';
+        /* 被新聞直接點名的排前面（後端已排序），並用品色標記，
+           讓「新聞提到它」與「它只是同概念」一眼可分 */
+        for (var j = 0; j < syms.length && j < 14; j++) {
+          var s = syms[j];
+          h += '<span class="na-tick' + (s.via === 'direct' ? ' na-tick-direct' : '') + '"'
+            + ' title="' + esc((s.name || '') + (s.role ? '｜' + s.role : '')
+              + (s.via === 'direct' ? '｜新聞直接點名' : '｜同概念成員')) + '">'
+            + esc(s.symbol) + '</span>';
+        }
+        if (syms.length > 14) {
+          h += '<span class="na-tick na-tick-more">+' + (syms.length - 14) + '</span>';
+        }
+        h += '</span>';
+        /* 只從概念推得的，標一下來源，避免被誤讀成「新聞提到這些公司」 */
+        if (k.concepts && k.concepts.length && (k.directCount || 0) === 0) {
+          h += '<span class="na-kwmap-via">經「' + esc(k.concepts.join('、')) + '」推得</span>';
+        }
+        h += '</li>';
+      }
+
+      /* 無對應的關鍵字：淡化顯示，附上原因 */
+      for (var ni = 0; ni < missKws.length; ni++) {
+        var nk = missKws[ni];
+        h += '<li class="na-kwmap-none">'
+          + '<b class="na-kwmap-k">' + esc(nk.label) + '</b>'
+          + '<span class="na-kwmap-arrow">→</span>'
+          + '<span class="na-kwmap-syms na-muted">無對應個股'
+          + (nk.reason ? '（' + esc(nk.reason) + '）' : '')
+          + '</span></li>';
+      }
+      h += '</ul>';
+    }
+
+    /* ---- 二、概念分組與逐檔關聯（需求三） ---- */
+    if (groups.length) {
+      h += '<div class="na-sub-h">概念分組'
+        + '<span class="na-sub-note">依當日漲幅中位數判定是否發動</span></div>';
+
+      for (var g = 0; g < groups.length; g++) {
+        var G = groups[g];
+        var st = G.stats || {};
+        h += '<div class="na-concept' + (G.isHot ? ' na-concept-hot' : '') + '"'
+          + ' style="--nc:' + esc(G.themeColor || '#64748b') + '">';
+
+        /* 標題列：概念名 + 熱度徽章 + 統計 */
+        h += '<div class="na-concept-head">'
+          + '<span class="na-concept-name">' + esc(G.label) + '</span>';
+        if (G.isHot) {
+          h += '<span class="na-badge-hot">當日發動</span>';
+        }
+        h += '<span class="na-concept-theme">' + esc(G.themeLabel || '') + '</span>'
+          + '<span class="na-concept-stat">'
+          + '中位數 <b class="' + pctClass(st.medianPct) + '">' + pctText(st.medianPct) + '</b>'
+          + ' · ' + (st.upCount || 0) + '/' + (st.quotedCount || 0) + ' 檔上漲'
+          + '</span></div>';
+
+        /* 概念論點：這個概念在賭什麼（讓讀者知道為什麼要看它） */
+        if (G.thesis) {
+          h += '<p class="na-concept-thesis">' + esc(G.thesis) + '</p>';
+        }
+
+        /* 判定說明：解釋「為什麼說它發動／沒發動」 */
+        if (G.verdict) {
+          h += '<p class="na-verdict">' + esc(G.verdict) + '</p>';
+        }
+
+        /* 逐檔：代碼、漲跌、標籤、角色、關聯說明 */
+        var rows = G.stocks || [];
+        if (rows.length) {
+          h += '<ul class="na-stocks">';
+          for (var r2 = 0; r2 < rows.length; r2++) {
+            var R = rows[r2];
+            var lk = R.link || {};
+            h += '<li class="na-stock">'
+              + '<div class="na-stock-row">'
+              + '<span class="na-stock-sym">' + esc(R.symbol) + '</span>'
+              + '<span class="na-stock-name">' + esc(R.name || '') + '</span>'
+              + '<span class="na-stock-pct ' + pctClass(R.changePct) + '">'
+              + pctText(R.changePct) + '</span>'
+              + '<span class="na-stock-tag na-tag-' + esc(lk.kind || 'na') + '">'
+              + esc(lk.tag || '') + '</span>'
+              + '</div>'
+              + '<div class="na-stock-role">' + esc(R.role || '') + '</div>'
+              /* 關聯說明：這是「具體關聯與邏輯」，不是靜態角色描述 */
+              + (lk.text ? '<div class="na-stock-link">' + esc(lk.text) + '</div>' : '')
+              + (R.logic ? '<div class="na-stock-logic">' + esc(R.logic) + '</div>' : '')
+              + '</li>';
+          }
+          h += '</ul>';
+        }
+
+        /* 未取得報價的成員：明講是抓不到，不是不存在 */
+        if (st.missingCount > 0) {
+          h += '<p class="na-missing">未取得報價：'
+            + esc((st.missing || []).join('、'))
+            + '（這些股票仍屬此概念，只是本次未能取得當日行情）</p>';
+        }
+
+        /* 來源新聞編號：讓概念可回查 */
+        if (G.newsIndexes && G.newsIndexes.length) {
+          h += '<p class="na-concept-src">出自 '
+            + G.newsIndexes.map(function (x) { return '#' + x; }).join('、')
+            + (G.matchedTerms && G.matchedTerms.length
+              ? '｜命中詞：' + esc(G.matchedTerms.join('、')) : '')
+            + '</p>';
+        }
+
+        h += '</div>';
+      }
+    }
+
+    h += '</div>';
+    return h;
+  }
+
+  /**
+   * 概念段的序號 = 前面已顯示的段數 + 1。
+   * 這段邏輯放在呼叫端（renderReport），因為只有它知道前面排了哪幾段。
+   */
+  function conceptSectionNo(rep) {
+    var r = rep || {};
+    var before = 0;
+    if (r.summary && r.summary.line) before += 1;
+    if (r.keywords && (r.keywords.items || []).length) before += 1;
+    if (r.viewpoints && (r.viewpoints.items || []).length) before += 1;
+    if ((r.sources || []).length) before += 1;
+    return before + 1;
+  }
+
+  function newsItemHtml(it) {    /* 欄位名必須與 lib/news-hub.js 的實際輸出對齊（實測 keys）：
          tier / tierShort / tierLabel、time（毫秒）、ageText、
          excerpt、linkKind、alsoReportedBy
        早期的寫法是按契約文件的想像欄位（publisherTier / publishedAt /

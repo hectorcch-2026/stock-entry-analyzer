@@ -57,6 +57,7 @@ const aiAnalyst = require('./lib/ai-analyst');
 const articleFetch = require('./lib/article-fetch');
 const newsSides = require('./lib/news-sides');
 const newsKeywords = require('./lib/news-keywords');
+const newsConcepts = require('./lib/news-concepts');
 const newsViewpoints = require('./lib/news-viewpoints');
 const sectorMacroAi = require('./lib/sector-macro-ai');
 const research = require('./lib/agents/orchestrator');
@@ -66,6 +67,17 @@ const picksTracker = require('./lib/picks-tracker');
 const trackerJobMod = require('./lib/tracker-job');
 const trackerNotify = require('./lib/tracker-notify');
 const watchlist = require('./lib/watchlist');
+/*
+ * 批次報價（左欄常駐觀察清單）與全市場新聞敘事（主頁）。
+ *
+ * 兩者都是規格 §8 新增的端點，刻意各自獨立成一個 lib 模組：
+ *   quote-batch  只做「多檔並行取價 + sparkline + 60 秒快取」
+ *   news-digest  只做「全市場新聞 → 關鍵字/概念 → 敘事」
+ * 不塞進 yahoo.js / news-hub.js，是因為那兩支已經很長，且它們的
+ * 既有語意是「單檔」，混進批次邏輯會讓「一個 symbol」的前提鬆動。
+ */
+const quoteBatch = require('./lib/quote-batch');
+const newsDigest = require('./lib/news-digest');
 const candleChart = require('./lib/candle-chart');
 const vcpStore = require('./lib/vcp-store');
 const vcpPoolFormat = require('./lib/vcp-pool-format');
@@ -550,6 +562,21 @@ const LIB_STATIC_ALLOW = new Set([
    * 純算術，不含密鑰也不含評分權重，公開沒有風險。
    */
   '/lib/range-metrics.js',
+  /*
+   * 框選分析用的進場型態核心（VCP／高緊旗形／回踩吞沒／威科夫震倉）。
+   *
+   * 與 peak-core / trough-core 同級，但**理由不同**：
+   * 那兩支是「轉折偵測」，這支是「進場訊號」——它要回答
+   * 「現在能不能扣扳機」，而這個答案會直接影響使用者的下單決策。
+   *
+   * 因此它比前兩者更需要「單一來源」：若前端與伺服器各寫一份，
+   * 同一根 K 線在圖上被標成 VCP 突破、在 AI 敘述裡卻不是，
+   * 使用者會看著兩個互相矛盾的結論下單。
+   *
+   * 純幾何與統計計算，不含密鑰、不含評分權重、不含任何內部閾值
+   * 的商業邏輯（門檻值本身就寫在檔案裡，是公開的形態定義）。
+   */
+  '/lib/pattern-core.js',
 ]);
 const LIB_DIR = path.join(__dirname, 'lib');
 
@@ -1016,6 +1043,139 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    /* ==========================================================
+       上欄市場脈動（常駐報價條）
+       ----------------------------------------------------------
+       GET /api/pulse
+
+       為什麼要獨立一支，而不是讓前端每頁打 /api/confluence/ohlc：
+         OHLC 那支回的是整包 K 線（每檔 160 根 × 6 欄），單次就上百 KB。
+         上欄只需要「現價 / 漲跌 / 共振分數」五個數字，全站每一頁都要
+         顯示。若每頁都拉整包 K 線，等於為了五個數字傳一整張圖。
+
+       為什麼不會多打上游：
+         這裡直接複用 readDashboard 的日線快照（快取 10 分鐘）。
+         同一份快取被首頁 K 線圖與這支共用，所以脈動條的「多出來
+         的成本」只是把已算好的 close 挑出來，沒有額外請求。
+
+       為什麼漲跌要用「最近兩根」計算而不是 meta：
+         snapshot 的 d 只有 close / open / high / low（最後一根）與
+         window（首尾日期），沒有 prevClose。上欄要顯示「今日漲跌」，
+         所以用倒數第二根收盤當基準。這與個股頁 quote() 用
+         chartPreviousClose 的語意一致：都是「相對前一交易日」。
+       ========================================================== */
+    if (pathname === '/api/pulse' && req.method === 'GET') {
+      try {
+        const snap = await crossMarket.readDashboard({
+          datasource,
+          refresh: q.refresh === '1',
+          range: '1y',
+          interval: '1d',
+        });
+        const assets = (snap && snap.assets) ? snap.assets : {};
+        const out = { ok: !!(snap && snap.ok), generatedAt: snap && snap.generatedAt, items: [] };
+
+        for (const key of crossMarket.ORDER) {
+          const d = assets[key];
+          const label = (crossMarket.ASSETS[key] && crossMarket.ASSETS[key].titleZh) || key;
+          if (!d || !d.ok) {
+            out.items.push({ key, label, ok: false, reason: (d && d.reason) || '無資料' });
+            continue;
+          }
+          /*
+           * 前一交易日收盤：倒數第二根。只有一根時退回 open，
+           * 再沒有就 null（前端顯示「缺」，不留白假裝 0）。
+           */
+          const candles = Array.isArray(d.candles) ? d.candles : [];
+          const prev = candles.length >= 2 ? Number(candles[candles.length - 2].c) : null;
+          const close = Number(d.close);
+          const change = Number.isFinite(close) && Number.isFinite(prev) ? close - prev : null;
+          out.items.push({
+            key,
+            label,
+            ok: true,
+            ticker: d.cfg && d.cfg.ticker,
+            price: Number.isFinite(close) ? Number(close.toFixed(2)) : null,
+            change: change === null ? null : Number(change.toFixed(2)),
+            changePct: change === null || !prev ? null : Number(((change / prev) * 100).toFixed(2)),
+            score: Number.isFinite(d.score) ? d.score : null,
+            vixCooling: key === 'VIX' ? snap.vixCooling : undefined,
+          });
+        }
+
+        out.avgScore = Number.isFinite(snap && snap.avgScore) ? snap.avgScore : null;
+        out.scoredCount = (snap && snap.scoredCount) || 0;
+        out.grade = (snap && snap.avgScore !== null && snap.avgScore !== undefined)
+          ? crossMarket.gradeOf(snap.avgScore, 10).grade
+          : null;
+        out.dataDate = (snap && snap.dataDate) || crossMarket.latestDataDate(snap);
+        return sendJSON(res, 200, out);
+      } catch (e) {
+        return sendJSON(res, 200, { ok: false, error: e.message, items: [] });
+      }
+    }
+
+    /* ==========================================================
+       批次報價（規格 §3.4 / §8）—— 左欄常駐觀察清單的唯一資料源
+       ----------------------------------------------------------
+         GET /api/quote?symbols=AAPL,MSFT,NVDA[&refresh=1]
+
+       為什麼要用逗號串而不是 symbols[]= 陣列：
+         本專案所有端點都走簡單 query 字串，前端 SA.api 也是純字串拼。
+         引入陣列序列化會讓「同一個代碼清單」出現兩種合法寫法，
+         測試與快取鍵都得處理兩者。單一寫法較不容易漂移。
+
+       為什麼要限制 40 檔：
+         觀察清單典型 10–20 檔；40 是「有人把整個母體貼進來」的
+         防呆線。超過就截斷而不是報錯——報錯會讓左欄整個空掉。
+
+       回傳統一信封 {ok, asOf, quotes[], cached}。
+       單檔失敗在該筆帶 error，**不讓整批失敗**（見 quote-batch 註解）。
+       ========================================================== */
+    if (pathname === '/api/quote' && req.method === 'GET') {
+      try {
+        const raw = String(q.symbols || q.s || '').trim();
+        if (!raw) {
+          return sendError(res, 400, 'EMPTY', '請提供股票代碼',
+            '例如 /api/quote?symbols=AAPL,MSFT');
+        }
+        const symbols = raw.split(',').map((s) => s.trim()).filter(Boolean);
+        const out = await quoteBatch.getQuotes(symbols, { force: q.refresh === '1' });
+        return sendJSON(res, 200, out);
+      } catch (e) {
+        return sendJSON(res, 200, {
+          ok: false, asOf: Date.now(), quotes: [],
+          error: { code: 'QUOTE_FAILED', message: e.message },
+        });
+      }
+    }
+
+    /* ==========================================================
+       全市場新聞敘事（規格 §3.2 / §8）—— 主頁新聞標籤的資料源
+       ----------------------------------------------------------
+         GET /api/news/digest?market=us&limit=20[&refresh=1]
+
+       與 /api/stock-news-ai 的差別：那支是**單股**粒度（一檔股票的新聞），
+       這支是**全市場**粒度（今天這批新聞共同指向什麼）。
+       首頁若搬入單股新聞卡，會出現「首頁卻在講某一檔」的粒度錯位
+       （規格附錄 A.1 已明列此點），所以兩支必須分開，不能共用。
+       ========================================================== */
+    if (pathname === '/api/news/digest' && req.method === 'GET') {
+      try {
+        const out = await newsDigest.getDigest({
+          market: q.market || 'us',
+          limit: q.limit != null && q.limit !== '' ? Number(q.limit) : 20,
+          force: q.refresh === '1',
+        });
+        return sendJSON(res, 200, out);
+      } catch (e) {
+        return sendJSON(res, 200, {
+          ok: false, count: 0, topStories: [], narrative: '',
+          error: { code: 'DIGEST_FAILED', message: e.message },
+        });
+      }
+    }
+
     /*
      * 指數 OHLC 序列：首頁互動 K 線圖的唯一資料來源。
      *
@@ -1055,9 +1215,27 @@ const server = http.createServer(async (req, res) => {
          * 伺服器端對應宣告。
          */
         const RANGES = ['3mo', '6mo', '1y', '2y', '5y'];
-        const INTERVALS = ['1d', '1wk'];
-        const range = RANGES.indexOf(q.range) >= 0 ? q.range : '1y';
+        /*
+         * 小時線（1h）也走同一個端點。
+         *
+         * ── 為什麼小時線的 range 是另一組值 ──────────────────────
+         * 同一個字面區間在不同週期下的根數差一個數量級：
+         * 日線「3 個月」≈ 63 根，小時線「3 個月」≈ 438 根。
+         * 而 Yahoo 對 interval=1h 只支援到 2y（實測 5y/10y 回 422）。
+         * 所以小時線用 5d / 1mo / 3mo 這一組，全部在上游支援範圍內，
+         * 且最接近規格要求的「最多 250 根」。
+         *
+         * 白名單合併成一個清單而不是依 interval 分兩張表：
+         * 這裡的職責只是「擋掉任意字串」（見上方後門說明），
+         * 真正的區間／週期對應由 cross-market 決定，避免兩處各有一份
+         * 會漂移的對照表。不匹配的值會落到預設值，不會傳進上游 URL。
+         */
+        const HRANGES = ['5d', '1mo', '3mo'];
+        const INTERVALS = ['1d', '1wk', '1h'];
         const interval = INTERVALS.indexOf(q.interval) >= 0 ? q.interval : '1d';
+        const allowed = interval === '1h' ? HRANGES : RANGES;
+        const fallbackRange = interval === '1h' ? '1mo' : '1y';
+        const range = allowed.indexOf(q.range) >= 0 ? q.range : fallbackRange;
 
         const snap = await crossMarket.readDashboard({
           datasource,
@@ -1586,12 +1764,27 @@ const server = http.createServer(async (req, res) => {
       const raw = (q.symbol || '').trim();
       if (!raw) return sendError(res, 400, 'EMPTY', '請提供股票代碼', '例如 AAPL、0700.HK');
 
+      /*
+       * 週期白名單。與 /api/confluence/ohlc 一致。
+       *
+       * 這裡同樣不能轉發任意字串：interval 會一路拼進上游 URL。
+       * 非法值一律退回 '1d'，不報錯 —— 那是「舊前端沒帶這個參數」
+       * 的正常情況，不該讓它變成 400。
+       *
+       * 1wk 於 2026-12 加入（規格 §3.6 的 1H/1D/1W 三檔週期）。
+       * 它本來就會被 datasource 直接透傳給上游，只是在這裡被白名單
+       * 攔成 '1d' —— 也就是「選了週線卻拿到日線」，而且**不會報錯**，
+       * 圖上只是看起來「週線怎麼這麼多根」。
+       */
+      const KIV = ['1d', '1h', '1wk'];
+      const interval = KIV.indexOf(q.interval) >= 0 ? q.interval : '1d';
+
       // range 先驗證，避免為了「非法區間」白跑一次上游取數
-      const norm = kline.normalizeRange(q.range);
+      const norm = kline.normalizeRange(q.range, interval);
       if (!norm.ok) return sendError(res, 400, norm.code, norm.message, norm.hint);
 
       const resolved = await resolveSymbol(raw);
-      const res1 = await kline.getSeries(datasource, resolved.symbol, q.range || null, null);
+      const res1 = await kline.getSeries(datasource, resolved.symbol, q.range || null, null, interval);
       if (!res1.ok) return sendError(res, 404, res1.code, res1.message, res1.hint);
 
       return sendJSON(res, 200, { ok: true, ...res1, requestedSymbol: raw });
@@ -1617,15 +1810,51 @@ const server = http.createServer(async (req, res) => {
      *           因為使用者可能指定很久以前的區間，視窗太短會抓不到。
      *   ai      1 = 嘗試 LLM 敘述；其他值（預設）只回規則型
      *
+     *   ── POST body（v1.0.51 新增，選填） ─────────────────────
+     *   { layers: [{key,label,meaning}], drawn: {key: 文字} }
+     *   前端的「已選圖層」與「目前排圖結果」。
+     *
+     *   為什麼用 POST 而不是繼續塞 query string：
+     *   十個圖層各自的排列結果（八階 Fib 的八個價位、通道三軌、
+     *   缺口清單…）加起來輕鬆超過 2 KB，而查詢字串在部分代理與
+     *   CDN 上會被截斷。截斷後伺服器收到的是一段不完整的 JSON，
+     *   解析失敗就變成「500 / 格式錯誤」——使用者完全無從得知
+     *   真正原因是「他的圖層開太多」。GET 路徑完全保留，既有呼叫端
+     *   一行都不必改。
+     *
+     *   ⚠ 圖層資訊只影響「AI 那一段怎麼講」，不影響任何數字計算。
+     *   這是刻意的：若讓前端送來的圖層影響 range-analysis 的計算，
+     *   同一個區間就會因為「開了什麼圖層」而得出不同的支撐壓力，
+     *   那些數字就再也不能核對了。
+     *
      * ── 為什麼 ai 預設關閉 ───────────────────────────────────
      * LLM 一次要 5–15 秒。使用者在圖上框選區間時期待「立即」看到
      * 數字結論，AI 敘述是第二步。預設關閉讓第一次請求穩定在 1 秒內，
      * 使用者想聽白話說明再按一次。
      */
-    if (pathname === '/api/range-analysis' && req.method === 'GET') {
+    if (pathname === '/api/range-analysis' && (req.method === 'GET' || req.method === 'POST')) {
       const rawSymbol = (q.symbol || '').trim();
       if (!rawSymbol) {
         return sendError(res, 400, 'EMPTY', '請提供股票代碼', '例如 AAPL、0700.HK');
+      }
+
+      /* POST body：只取圖層資訊。
+       *
+       * 解析失敗**不中斷請求** —— 圖層是加分項，不是必要條件。
+       * 若因為一段壞 JSON 就讓整個分析回 400，使用者會失去
+       * 他本來就拿得到的計量參數，代價遠大於少了一層解讀。
+       * 失敗時 layerCtx 保持 null，narrate 會退回「純數字解讀」。 */
+      let layerCtx = null;
+      if (req.method === 'POST') {
+        try {
+          const bodyRaw = await readBody(req, 5e5);
+          const j = JSON.parse(bodyRaw || '{}');
+          if (j && (Array.isArray(j.layers) || j.drawn)) {
+            layerCtx = { layers: Array.isArray(j.layers) ? j.layers : [], drawn: j.drawn || {} };
+          }
+        } catch (e) {
+          layerCtx = null;
+        }
       }
 
       /* 日期格式先驗證：格式錯就別去打上游，省一次往返也省一次配額。 */
@@ -1745,11 +1974,44 @@ const server = http.createServer(async (req, res) => {
         const wantAi = String(q.ai || '') === '1';
         let narrative = null;
         if (wantAi) {
-          narrative = await rangeAi.narrate(result);
+          /* 把圖層資訊一起交給 narrate。
+           *
+           * narrate 內部會把它接在 facts 之後送給模型，並且
+           * **只允許模型引用這些已列出的價位** —— 圖層文字同樣
+           * 進白名單，所以模型不能拿圖層裡沒有的價位講故事。
+           * 這一點比「多給模型一些上下文」更重要：
+           * 多給上下文會提高流暢度，多給白名單才會降低幻覺。 */
+          narrative = await rangeAi.narrate(result, { layerContext: layerCtx });
         } else {
-          narrative = rangeAi.buildRuleNarrative(result);
+          narrative = rangeAi.buildRuleNarrative(result, { layerContext: layerCtx });
           narrative.note = '未啟用 AI（ai=1 可取得白話敘述）';
         }
+
+        /* 回傳給前端的圖層摘要。
+         *
+         * 只回「有沒有產出」與「幾個有產出」，不回整包 drawn ——
+         * 前端已經有那份資料（就是它自己送出去的），再回一次
+         * 只是讓回應變大。但 note 必須回：那是「某層算不出來」
+         * 的唯一線索，少了它使用者會以為 AI 忽略了那層。 */
+        const layerSummary = (function () {
+          if (!layerCtx) return null;
+          const ls = Array.isArray(layerCtx.layers) ? layerCtx.layers : [];
+          const dr = layerCtx.drawn || {};
+          const drawnKeys = Object.keys(dr).filter((k) => {
+            const v = dr[k];
+            return typeof v === 'string' && v.length > 0;
+          });
+          const emptyLayers = ls
+            .filter((l) => l && l.key && !dr[l.key])
+            .map((l) => l.label || l.key);
+          return {
+            layers: ls,
+            drawnCount: drawnKeys.length,
+            note: emptyLayers.length
+              ? `以下圖層在這一幀沒有產出可引用的價位：${emptyLayers.join('、')}`
+              : null,
+          };
+        })();
 
         /* 注意 spread 的順序：
          *
@@ -1771,6 +2033,7 @@ const server = http.createServer(async (req, res) => {
           httpOk: true,
           analyzeOk: result.ok === true,
           narrative,
+          layerContext: layerSummary,
         });
       } catch (e) {
         return sendJSON(res, 200, {
@@ -1907,7 +2170,7 @@ const server = http.createServer(async (req, res) => {
          */
         return sendError(res, 400, norm.code, norm.message,
           `可用參數：market（all/us/hk）、minScore、maxDistAtr、minPrice、minAvgVol、maxAtrPct、`
-          + `requirePred、vcp（1/0，標記 VCP 突破）、limit（1-200）、`
+          + `requirePred、vcp（1/0，標記跳空突破）、limit（1-200）、`
           + `requireTroughQuality（1/0，見底品質硬性三條件）、minTroughScore（0-100，見底分數下限）、`
           + `sortBy（${[...screener.SORTABLE].join('/')}）、sortDir（asc/desc）`);
       }
@@ -2020,7 +2283,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     /*
-     * VCP 跳空突破候選池
+     * 跳空突破候選池
      * ----------------------------------------------------------
      * 輸出是【候選清單】，不是買進訊號。4 條硬門檻只做資格篩選，
      * 排序分只做池內先後。詳見 docs/VCP候選池-使用說明與權重依據。
@@ -3581,6 +3844,135 @@ const server = http.createServer(async (req, res) => {
         reportText = '';
       }
 
+      /* ------------------------------------------------------------
+         概念分組與相關個股（需求：關鍵字 → 股票 → 概念 → 逐檔關聯）
+         ------------------------------------------------------------
+         為什麼要獨立一個 try/catch，而不是併進上面那塊：
+           上面那塊是純計算（毫秒級），這塊要**打十幾檔報價**。
+           報價是外部 I/O，會逾時、會被限流、會回 429。
+           若混在一起，一次報價失敗就會把已經算好的
+           關鍵字與觀點一起推進 catch，變成「什麼都沒有」。
+
+         為什麼報價用 chart 而不是 quote：
+           quote() 的 previousClose 取自 chartPreviousClose，
+           而那是 **5 日前的收盤**，不是昨日收盤。
+           實測 IONQ 用 quote 算出 +47%，用最後兩根 K 線算是 +3.23%——
+           差了一個數量級，會把「小漲」報成「暴漲」。
+           所以這裡自己取 candles 的最後兩根算當日漲跌。
+
+         為什麼要限流（concurrency 6）：
+           概念可能有 10 檔成員，全開 Promise.all 會同時打 10 個請求。
+           Yahoo 對突發併發會回 429，且會連帶影響同一進程的其他請求。
+           6 是實測的安全值：8 檔量子股在 ~160ms 內完成。
+         ------------------------------------------------------------ */
+      let concepts = {
+        concepts: [], hot: [], stats: { conceptCount: 0, hotCount: 0, symbolCount: 0 },
+        keywordStocks: [], keywordCoverage: null, available: false, note: null,
+      };
+
+      /* ------------------------------------------------------------
+         需求一：關鍵字 → 股票。
+         ------------------------------------------------------------
+         這一段刻意放在概念探測之外，不與 probe.symbols 綁在一起。
+         原因：關鍵字映射比對的是「關鍵字標籤本身」（是不是某概念的別名、
+         是不是某成員公司的名字），與「這批新聞命中哪些概念」是兩件事。
+         若綁在一起，新聞沒命中概念庫時連「新聞直接點名 Rigetti」都會丟掉。
+         ------------------------------------------------------------ */
+      try {
+        const full = newsConcepts.mapKeywordsToStocksFull(keywords.keywords, newsItems);
+        concepts.keywordStocks = full.items;
+        concepts.keywordCoverage = {
+          mapped: full.mappedCount,
+          total: full.totalCount,
+          ratio: full.coverage,
+        };
+      } catch (e) {
+        concepts.keywordStocks = [];
+        concepts.keywordCoverage = null;
+      }
+
+      try {
+        const probe = newsConcepts.collectSymbols(newsItems, { maxConcepts: 4 });
+        if (probe.symbols.length) {
+          const quotes = {};
+
+          /* 限流並行抓報價。單檔失敗只標記該檔，不讓整個概念失敗。 */
+          const CONC = 6;
+          let cursor = 0;
+          const workers = new Array(Math.min(CONC, probe.symbols.length))
+            .fill(0)
+            .map(async () => {
+              for (;;) {
+                const i = cursor++;
+                if (i >= probe.symbols.length) return;
+                const sym = probe.symbols[i];
+                try {
+                  const { meta, candles } = await yahoo.chart(sym, '5d', '1d');
+                  const n = candles ? candles.length : 0;
+                  if (n < 2) {
+                    quotes[sym] = { ok: false, error: 'K 線不足 2 根' };
+                    continue;
+                  }
+                  const prev = candles[n - 2].c;
+                  const last = candles[n - 1].c;
+                  if (!(prev > 0) || !Number.isFinite(last)) {
+                    quotes[sym] = { ok: false, error: '收盤價異常' };
+                    continue;
+                  }
+                  quotes[sym] = {
+                    ok: true,
+                    price: (meta && meta.regularMarketPrice) ?? last,
+                    changePct: ((last - prev) / prev) * 100,
+                  };
+                } catch (e) {
+                  quotes[sym] = { ok: false, error: e.message || '抓取失敗' };
+                }
+              }
+            });
+          await Promise.all(workers);
+
+          const groups = newsConcepts.buildConceptGroups(newsItems, quotes, { maxConcepts: 4 });
+
+          concepts = {
+            ...concepts,
+            ...groups,
+            available: groups.stats.conceptCount > 0,
+            note: groups.stats.conceptCount
+              ? null
+              : '這批新聞未命中已知概念庫，因此沒有概念分組。'
+                + '（概念庫目前涵蓋：量子、AI 算力、電力核能、減肥藥、資安、國防、電動車。）',
+          };
+        } else {
+          concepts.note = '這批新聞未命中已知概念庫，因此沒有概念分組。';
+        }
+      } catch (e) {
+        /* 概念層失敗不影響既有五段，但要留下原因。
+           注意：keywordStocks 已先算好，這裡不能一起清掉。 */
+        concepts = {
+          ...concepts,
+          concepts: [], hot: [], stats: { conceptCount: 0, hotCount: 0, symbolCount: 0 },
+          available: false,
+          note: `概念分析失敗：${e.message}`,
+        };
+      }
+
+      /* ------------------------------------------------------------
+         重算純文字，讓「複製全文」包含概念段
+         ------------------------------------------------------------
+         順序很重要：reportToText 讀的是 report.concepts，
+         但 concepts 是在 report 建好之後才算出來的（它要報價）。
+         若只把 concepts 掛在回傳物件上而不重算 text，
+         畫面會有概念段、複製全文卻只有舊的五段——
+         使用者貼出去給人看的版本會缺掉最重要的部分。
+         ------------------------------------------------------------ */
+      if (report && concepts && concepts.concepts && concepts.concepts.length) {
+        try {
+          reportText = newsViewpoints.reportToText({ ...report, concepts });
+        } catch (e) {
+          /* 純文字失敗不影響結構化資料，保留舊的 text */
+        }
+      }
+
       return sendJSON(res, 200, {
         ...out,
         /* 明確標示「價格脈絡是否可用」：AI 的研判若沒有價格數字支撐，
@@ -3602,7 +3994,7 @@ const server = http.createServer(async (req, res) => {
         /* 需求 2：關鍵字 → 觀點 → 支撐該觀點的新聞依據 */
         viewpoints,
         /* 需求 3：繁體中文結構化匯報（含 summary／keywords／viewpoints／sources） */
-        report: { ...report, text: reportText },
+        report: { ...report, text: reportText, concepts },
       });
     }
 

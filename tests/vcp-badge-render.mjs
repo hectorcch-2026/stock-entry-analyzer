@@ -62,7 +62,7 @@ const ROWS = [
     atrPct: 3.1, rrRatio: 2.4, avgVol: 210000000, rvol: 2.1,
     adtvUsd: 38000000000, ret63: 0.21, rsPct: 96,
     vcpState: 'hit', vcpHit: true, vcpNear: false, vcpScore: 88.6,
-    vcpLabel: 'VCP 突破', vcpConditionsMet: 4,
+    vcpLabel: '跳空突破', vcpConditionsMet: 4,
     vcpBreakdown: [
       { key: 'gapPct', value: 0.041, threshold: 0.025, state: 'pass', score: 46, display: '4.10%' },
       { key: 'rvol', value: 2.9, threshold: 1.8, state: 'pass', score: 92, display: '2.90x' },
@@ -77,7 +77,7 @@ const ROWS = [
     atrPct: 3.5, rrRatio: 1.9, avgVol: 55000000, rvol: 1.4,
     adtvUsd: 9300000000, ret63: 0.08, rsPct: 71,
     vcpState: 'near', vcpHit: false, vcpNear: true, vcpScore: 61.2,
-    vcpLabel: 'VCP 接近', vcpConditionsMet: 3,
+    vcpLabel: '跳空接近', vcpConditionsMet: 3,
     vcpBreakdown: [
       { key: 'gapPct', value: 0.018, threshold: 0.025, state: 'fail', score: 0, display: '1.80%' },
       { key: 'rvol', value: 2.2, threshold: 1.8, state: 'pass', score: 33, display: '2.20x' },

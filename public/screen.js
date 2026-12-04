@@ -122,7 +122,20 @@
     return numFixed(v, 2) + unit(': 1');
   }
 
-  /* ==================== VCP 突破標記 ====================
+  /* ==================== 跳空突破標記 ====================
+   *
+   * ⚠ 命名消歧義（2026-12）：這個徽章過去叫「VCP」，現在叫「跳空」。
+   *
+   *   為什麼必須改名：同一張表上還有一個來自 v3.0 的「VCP」徽章
+   *   （見下方 patternCell）。兩者是完全不同的策略——
+   *     跳空突破（本徽章）＝ 跳空 ≥2.5% + RVOL ≥1.8x + CLV ≥0.80 + BBW 分位 <15%
+   *       VCP（patternCell）＝ ATR/箱體收縮 + 樞軸突破 + 量能枯竭
+   *   它們過去都印出「VCP」兩個字，於是同一列可能出現兩個「VCP」，
+   *   使用者無法分辨哪個是哪個。改名後一眼可辨。
+   *
+   *   ⚠ 但底層欄位名（vcpState / vcpScore / vcpBreakdown）**刻意不動**：
+   *     它們已進 action-synthesis 的訊號合成與歷史帳本，改動會破壞
+   *     既有資料的相容性。改名只發生在顯示層。
    *
    * ── 為什麼標記放在「代碼 / 名稱」欄，而不是新增一欄 ────────────
    *
@@ -130,9 +143,9 @@
    *
    * ① 它描述的是「這檔是什麼」，不是「它的某個數值」。表格右側全是
    *    可排序的數值欄，把一個狀態標籤塞進去會破壞那條視覺基準線
-   *    （使用者會下意識以為「VCP」那一欄可以按數值排序）。
+   *    （使用者會下意識以為「跳空」那一欄可以按數值排序）。
    *
-   * ② 它必須在**每一列**都看得到。新增一欄的話，VCP 命中率只有
+   * ② 它必須在**每一列**都看得到。新增一欄的話，命中率只有
    *    0.014%（5 年 74 次），99.99% 的儲存格是空的——那會變成一條
    *    幾乎全空的視覺噪音欄，而且會擠壓真正有資訊的數值欄。
    *
@@ -161,19 +174,19 @@
 
     if (st === 'hit') {
       return '<span class="vcpbadge is-hit" title="' + esc(title) + '">'
-        + '<span class="vcpbadge-mark">VCP</span>'
+        + '<span class="vcpbadge-mark">跳空</span>'
         + '<span class="vcpbadge-score">' + scoreTxt + '</span>'
         + '</span>';
     }
     return '<span class="vcpbadge is-near" title="' + esc(title) + '">'
-      + '<span class="vcpbadge-mark">VCP 接近</span>'
+      + '<span class="vcpbadge-mark">跳空·接近</span>'
       + '</span>';
   }
 
   /**
    * 徽章的懸停說明。
    *
-   * 為什麼要花力氣組這段文字：一個只有「VCP 88」的徽章，使用者
+   * 為什麼要花力氣組這段文字：一個只有「跳空 88」的徽章，使用者
    * 無法判斷它是怎麼來的。而這個分數是四條門檻的加權符合度，
    * 拆開來給他看是唯一能讓他不誤解的方式。
    *
@@ -183,12 +196,12 @@
   function vcpTitle(r) {
     var parts = [];
     if (r.vcpState === 'hit') {
-      parts.push('VCP 突破：4 條門檻全數成立');
+      parts.push('跳空突破：4 條門檻全數成立');
       if (r.vcpScore != null) {
         parts.push('型態符合度 ' + num1(r.vcpScore) + '/100（不是預測報酬，也不是勝率）');
       }
     } else {
-      parts.push('VCP 接近：僅差 1 條未達標');
+      parts.push('跳空突破接近：僅差 1 條未達標');
     }
     if (Array.isArray(r.vcpBreakdown)) {
       r.vcpBreakdown.forEach(function (b) {
@@ -201,6 +214,7 @@
     if (r._vcpExempt === 'distAtr') {
       parts.push('※ 本列未套用「距買區」上限：突破當日價格必然遠離下方買區，那是型態定義，不是缺陷');
     }
+    parts.push('此為「跳空 + 放量 + 收盤位置 + 布林寬度」判定，與型態欄的 VCP 不同');
     parts.push('僅為型態標記，進場決策仍須經風控層');
     return parts.join('\n');
   }
@@ -215,6 +229,24 @@
     clv: '收盤位置',
     bbwPct: '布林寬度分位',
   };
+
+  /**
+   * 四型態的強度優先序（2026-12，規格 v3.0）。
+   *
+   * 必須與後端 lib/screener.js 的 PATTERN_RANK **完全一致**。
+   *
+   * ── 為什麼前端也要一份，不能只靠後端排好 ────────────────────
+   *
+   * 點欄頭排序時，前端會在本地重排（不重跑 8–15 秒的篩選）。
+   * 若前端沒有這張表，`pattern` 這個排序鍵在本地就排不動 ——
+   * 而它不會報錯：av/bv 都是 undefined，sortRows 判定「兩邊都是
+   * null」直接回 0，於是**順序完全不變**。使用者連點五次欄頭，
+   * 箭頭有轉、資料不動。
+   *
+   * 這是「後端有、前端沒有」的典型縫隙，所以兩邊都要有，
+   * 而且值必須相同。若日後調整強度順序，兩處都要改。
+   */
+  var PATTERN_RANK = { HTF: 0, VCP: 1, ENGULF: 2, SPRING: 3 };
 
   /* ============================================================
      見底品質（2026-12 新增）
@@ -455,6 +487,157 @@
     return html;
   }
 
+  /* ==================== 進場型態 v3.0（2026-12） ==================== */
+
+  /**
+   * 進場型態徽章：一檔可能同日命中多種型態，所以回傳一整排。
+   *
+   * ── 為什麼用「型態自己的顏色」而不是統一的品牌色 ──────────────
+   *
+   * 四型態的操作方式差很多（高緊旗形是動能延續、威科夫震倉要等
+   * 後續確認），而圖表圖層（candle-chart）已經用 pattern-core 的
+   * PATTERN_TYPES.color 標記它們。表格若用別的顏色，同一檔股票在
+   * 表格與圖上會是兩種顏色 —— 使用者分不出「這是同一種型態」。
+   *
+   * 顏色值由後端 patternMarks[].color 帶過來（單一來源），
+   * 前端不自己維護對照表，避免兩邊漂移。
+   *
+   * ── 為什麼無型態時輸出破折號而不是空白 ─────────────────────
+   *
+   * 與 troughCell 一致：空白會被讀成「還沒算」，破折號才是
+   * 「算了，今天沒有」。這個差別在「今天有沒有訊號」這種
+   * 二元問題上尤其重要。
+   */
+  function patternBadges(r) {
+    r = r || {};
+    var marks = Array.isArray(r.patternMarks) ? r.patternMarks : [];
+    if (!marks.length) return '';
+    return marks.map(function (m) {
+      var color = m.color || '#64748b';
+      return '<span class="patbadge" style="--pat-color:' + esc(color) + '"'
+        + ' title="' + esc(patternMarkTitle(m, r)) + '">'
+        + '<span class="patbadge-mark">' + esc(m.short || m.label || m.type) + '</span>'
+        + '</span>';
+    }).join('');
+  }
+
+  /**
+   * 單一型態標記的懸停說明。
+   *
+   * ⚠ 與 vcpTitle 同一個原則：**不出現「買進」「進場」「機會」**。
+   *    型態成立 ≠ 該買。用詞一鬆，徽章就會被當成訊號。
+   */
+  function patternMarkTitle(m, r) {
+    var parts = [];
+    parts.push((m.label || m.type) + '：今日成立');
+    if (m.price != null) {
+      parts.push('觸發價 ' + numFixed(m.price, 2)
+        + (m.stopLoss != null ? '，停損參考 ' + numFixed(m.stopLoss, 2) : ''));
+    }
+    if (m.riskPct != null) {
+      parts.push('初始風險 ' + numFixed(Math.abs(m.riskPct), 1) + '%（v3.0 護欄上限 8%）');
+    }
+    if (m.volRatio != null) {
+      parts.push('量能 ' + numFixed(m.volRatio, 2) + '× 均量');
+    }
+    if (r.patternToday) parts.push('評估日 ' + r.patternToday);
+    parts.push('僅為型態標記，進場決策仍須經風控層');
+    return parts.join('\n');
+  }
+
+  /**
+   * 準命中的懸停說明。
+   *
+   * ⚠ 措辭必須明確表示「尚未成立」。這是整個功能最容易造成誤導的
+   *    一處：使用者看到「VCP 5/8」很可能讀成「快買」，但實際上是
+   *    「8 條門檻只過 5 條」。所以每一行都要帶「差」與「尚未成立」。
+   */
+  function patternNearTitle(n, r) {
+    var parts = [];
+    parts.push((n.label || n.type) + '：尚未成立（' + n.met + '/' + n.total + '，差 '
+      + n.remaining + ' 條）');
+    if (Array.isArray(n.missingLabels) && n.missingLabels.length) {
+      parts.push('未通過：' + n.missingLabels.join('、'));
+    }
+    if (r.patternToday) parts.push('評估日 ' + r.patternToday);
+    parts.push('這是「準備中」的觀察名單，不是買進訊號');
+    return parts.join('\n');
+  }
+
+  /** 準命中徽章：虛線框 + 分數，與命中的實線徽章在視覺上明確區隔 */
+  function patternNearBadges(r) {
+    r = r || {};
+    var near = Array.isArray(r.patternNear) ? r.patternNear : [];
+    if (!near.length) return '';
+    return near.map(function (n) {
+      var color = n.color || '#64748b';
+      return '<span class="patbadge patbadge-near" style="--pat-color:' + esc(color) + '"'
+        + ' title="' + esc(patternNearTitle(n, r)) + '">'
+        + '<span class="patbadge-mark">' + esc(n.short || n.label || n.type) + '</span>'
+        + '<span class="patbadge-score">' + n.met + '/' + n.total + '</span>'
+        + '</span>';
+    }).join('');
+  }
+
+  /**
+   * 型態格：徽章排 + 風險% + 無訊號原因。
+   *
+   * 三種狀態要分開呈現，因為使用者要採取的行動完全不同：
+   *   · 無進場型態訊號     → 這檔今天沒有買點，屬常態
+   *   · 不符合流動性門檻   → 這檔太小／太便宜，篩掉它
+   *   · K 線不足／有斷層   → 資料問題，換一檔或等資料補齊
+   * 全部壓成一句「無訊號」會讓使用者去查錯的方向。
+   *
+   * 命中與準命中是第四、第五種狀態：命中＝今日成立，準命中＝差幾條。
+   * 兩者絕不能長得一樣——命中的徽章是實線，準命中是虛線 + 分數，
+   * 且準命中一定標「差 N 條」。
+   */
+  function patternCell(r) {
+    r = r || {};
+    if (r.patternHit === true) {
+      var badges = patternBadges(r);
+      var riskTxt = r.patternRiskPct == null ? '' : numFixed(Math.abs(r.patternRiskPct), 1) + '%';
+      var html = '<div class="pat-cell">';
+      html += '<div class="pat-line1">' + badges + '</div>';
+      if (riskTxt) {
+        /*
+         * 風險 > 5% 上警示色：v3.0 門檻是 8%，但兩個都「合格」的訊號，
+         * 5% 與 7.9% 的操作價值差很多。5% 是一個實務上的分界。
+         */
+        var warn = Math.abs(r.patternRiskPct) > 5;
+        html += '<div class="pat-line2"><span class="pat-risk' + (warn ? ' is-warn' : '') + '">'
+          + '風險 ' + riskTxt + '</span></div>';
+      }
+      html += '</div>';
+      return html;
+    }
+
+    /*
+     * 未命中但有準命中：列出「差幾條」。
+     *
+     * 這一段是 2026-12 補的。在那之前，未命中一律只顯示「—」，
+     * 於是使用者看到整張表都是「—」，無法分辨那是「市場沒有」
+     * 還是「門檻永遠不會成立」。
+     */
+    var near = Array.isArray(r.patternNear) ? r.patternNear : [];
+    if (near.length) {
+      var minRemain = near[0].remaining;
+      var nh = '<div class="pat-cell">';
+      nh += '<div class="pat-line1">' + patternNearBadges(r) + '</div>';
+      nh += '<div class="pat-line2"><span class="pat-near-hint">差 '
+        + minRemain + ' 條</span></div>';
+      nh += '</div>';
+      return nh;
+    }
+
+    /* 沒命中：把原因寫出來（可能是資料不足、被門檻擋、或純粹今天沒訊號） */
+    var why = r.patternReason || r.patternNote;
+    if (why) {
+      return '<span class="pat-empty" title="' + esc(why) + '">—</span>';
+    }
+    return '<span class="pat-empty">—</span>';
+  }
+
   /**
    * 交易計畫格：建議股數（主）+ 目標價（次）。
    *
@@ -639,7 +822,7 @@
       equity: num('fEquity', 100000),
       riskPct: num('fRiskPct', 1),
       /*
-       * VCP 突破標記。只送 'vcp=1' 或不送，預設不送（後端預設 false）。
+       * 跳空突破標記。只送 'vcp=1' 或不送，預設不送（後端預設 false）。
        *
        * 注意它**不影響排序**——後端的 vcpScore 沒有被加進 SORTABLE。
        * 這點很重要：若 VCP 分數能排序，使用者會把它讀成「VCP 分數高
@@ -664,9 +847,68 @@
       requireTroughQuality: $('fTrough') ? $('fTrough').checked : false,
       minTroughScore: ($('fTrough') && $('fTrough').checked)
         ? num('fTroughMin', 0) : 0,
+      /*
+       * 進場型態篩選（2026-12，規格 v3.0）。
+       *
+       * 與 vcp / requireTroughQuality 同一個送法：只在開啟時送，關閉時
+       * 完全不送（「不送」= 沒意見、用預設；「送 0」= 明確要求關閉）。
+       *
+       * ── patternTypes 只在主開關開啟時才送 ─────────────────────
+       *
+       * 後端會讓 patternTypes 自動成立 requirePattern=true（這是修語意，
+       * 不是放寬）。所以若主開關關閉卻仍送 patternTypes，會出現
+       * 「我明明關掉了型態篩選，結果卻被它篩」——正是 minTroughScore
+       * 那段註解要避免的意外。這裡在主開關關閉時不送，
+       * 意圖才會是單一的。
+       */
+      requirePattern: $('fPattern') ? $('fPattern').checked : false,
+      patternTypes: ($('fPattern') && $('fPattern').checked)
+        ? readPatternTypes() : [],
+      /*
+       * includeNear：連準命中（差 ≤3 條）一起收。
+       *
+       * 只在主開關開啟時才送——與 patternTypes 同一個理由：
+       * 後端會讓 includeNear 自動成立 requirePattern，若主開關關閉
+       * 卻仍送它，等於「我關掉了型態篩選，結果它還是生效了」。
+       */
+      includeNear: ($('fPattern') && $('fPattern').checked && $('fPatternNear'))
+        ? $('fPatternNear').checked : false,
       sortBy: state.sortBy,
       sortDir: state.sortDir,
     };
+  }
+
+  /**
+   * 讀出勾選的型態種類。全部未勾 = 空陣列 = 不限型態（只要「有型態」）。
+   *
+   * 「全部不勾」與「全勾」在後端語意不同：
+   *   全不勾 → patternTypes=[] → 只要求「今天有任一型態」
+   *   全勾   → patternTypes=HTF,VCP,ENGULF,SPRING → 理論上等於前者，
+   *            但會多送一個參數。所以這裡刻意讓「全勾」也回空陣列，
+   *            避免 URL 上出現四個其實等於「不限」的值。
+   */
+  function readPatternTypes() {
+    var boxes = document.querySelectorAll('input[name="fPatternType"]');
+    var all = [];
+    var picked = [];
+    Array.prototype.forEach.call(boxes, function (b) {
+      all.push(b.value);
+      if (b.checked) picked.push(b.value);
+    });
+    if (!all.length) return [];
+    /* 全勾或全不勾 → 不限型態（不送 patternTypes） */
+    if (picked.length === 0 || picked.length === all.length) return [];
+    return picked;
+  }
+
+  /** 把型態種類勾選狀態寫回表單（供「恢復預設」與「放寬條件」使用）。 */
+  function writePatternTypes(list) {
+    var want = Array.isArray(list) ? list : [];
+    /* 空清單代表「不限」→ 全部取消勾選，與 readPatternTypes 的約定一致 */
+    Array.prototype.forEach.call(
+      document.querySelectorAll('input[name="fPatternType"]'),
+      function (b) { b.checked = want.indexOf(b.value) >= 0; }
+    );
   }
 
   function writeForm(o) {
@@ -683,6 +925,10 @@
     if ($('fVcp')) $('fVcp').checked = !!o.vcp;
     if ($('fTrough')) $('fTrough').checked = !!o.requireTroughQuality;
     if ($('fTroughMin')) $('fTroughMin').value = o.minTroughScore != null ? o.minTroughScore : 0;
+    if ($('fPattern')) $('fPattern').checked = !!o.requirePattern;
+    writePatternTypes(o.patternTypes);
+    /* includeNear 沒帶時維持不勾（預設 false），不要被 undefined 洗掉 */
+    if ($('fPatternNear')) $('fPatternNear').checked = o.includeNear === true;
   }
 
   function toQuery(o) {
@@ -724,6 +970,36 @@
       }
       if (k === 'minTroughScore') {
         if (v) q.push('minTroughScore=' + encodeURIComponent(v));
+        return;
+      }
+      /*
+       * 進場型態開關：與 vcp / requireTroughQuality 完全同一個規則
+       * （開才送、關不送），理由見上面那段。
+       */
+      if (k === 'requirePattern') {
+        if (v) q.push('requirePattern=1');
+        return;
+      }
+      /*
+       * includeNear：與 requirePattern 同一規則（開才送、關不送）。
+       *
+       * 特別注意：這裡**不能**走下面的通用分支 q.push('includeNear=false')。
+       * 通用分支會把布林 false 序列化成字串 "false" 送出去，而後端
+       * boolOf('false') 會解成 false —— 結果雖然一樣，但 URL 上多了一個
+       * 使用者從沒設定過的參數，而且日後若預設改成 true，這條 URL
+       * 會一直把它壓在 false。所以明確地在 true 時才送。
+       */
+      if (k === 'includeNear') {
+        if (v) q.push('includeNear=1');
+        return;
+      }
+      /*
+       * patternTypes：只在意圖明確（主開關已開、且不是「全勾等於不限」）
+       * 時才送。空陣列已在 readPatternTypes 收斂成「不限」，這裡只需
+       * 跳過空值；陣列要轉成後端認得的逗號字串。
+       */
+      if (k === 'patternTypes') {
+        if (Array.isArray(v) && v.length) q.push('patternTypes=' + encodeURIComponent(v.join(',')));
         return;
       }
       q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
@@ -1613,6 +1889,7 @@
         + '<td class="num">' + fixedWithUnit(r.atrPct, 1, '%') + '</td>'
         + '<td class="num">' + ratioCell(r.rrRatio) + '</td>'
         + '<td class="num st-trough">' + troughCell(r) + '</td>'
+        + '<td class="num st-pattern">' + patternCell(r) + '</td>'
         /*
          * ── 交易計畫欄（部位 + 目標）────────────────────────────
          *
@@ -1750,6 +2027,21 @@
       atrPct: { label: '波動上限放寬到 20%', apply: { maxAtrPct: 20 } },
       avgVol: { label: '移除均量下限', apply: { minAvgVol: 0 } },
       pred: { label: '不要求區間預測', apply: { requirePred: false } },
+      /*
+       * 型態兩條（2026-12）。
+       *
+       * 為什麼一定要有：四型態任一命中在 500 檔母體只有「個位數」，
+       * 所以「開了型態篩選、結果 0 檔」是最常見的結局。那時若只給
+       * 「評分放寬／距買區放寬」這些與型態無關的按鈕，使用者會照著
+       * 按、結果還是 0 檔——按鈕等於在誤導他。
+       *
+       * 這兩條按鈕直接把型態條件拆掉：
+       *   pattern      → 關掉 requirePattern（= 不再要求今天有型態）
+       *   patternTypes → 只清空型態種類，保留「今天要有型態」
+       *                  （「不限型態種類」比「完全不要型態」更可能是他要的）
+       */
+      pattern: { label: '不限定今天要有型態', apply: { requirePattern: false, patternTypes: [] } },
+      patternTypes: { label: '型態種類改為不限', apply: { patternTypes: [] } },
     };
     var acts = [];
     if (top && byCode[top]) acts.push(byCode[top]);
@@ -1857,8 +2149,41 @@
 
   function sortRows(rows, key, dir) {
     var d = dir === 'asc' ? 1 : -1;
+
+    /*
+     * ── 派生排序鍵（2026-12）────────────────────────────────
+     *
+     * `pattern` 與 `patternRisk` 都不是 row 上現成的數字欄位，要從
+     * patternTypes / patternRiskPct 派生。這與後端 sortRows 的 keyOf
+     * 是同一套規則，兩邊必須一致 —— 否則「先在前端點一次欄頭」與
+     * 「送 sortBy 給後端重跑」會得到不同順序，而使用者只會覺得
+     * 排序壞掉、時好時壞。
+     *
+     * pattern：取命中的最強型態名次（PATTERN_RANK 越小越強）。
+     *          無型態回 null → 由下方 null 規則排到最後。
+     * patternRisk：止損空間絕對值，asc = 風險小的在前。
+     */
+    function keyOf(r) {
+      if (key === 'pattern') {
+        var types = r.patternTypes;
+        if (r.patternHit !== true || !Array.isArray(types) || !types.length) return null;
+        var best = null;
+        for (var i = 0; i < types.length; i++) {
+          var rk = PATTERN_RANK[types[i]];
+          if (rk == null) continue;
+          if (best === null || rk < best) best = rk;
+        }
+        return best;
+      }
+      if (key === 'patternRisk') {
+        if (r.patternRiskPct == null) return null;
+        return Math.abs(r.patternRiskPct);
+      }
+      return r[key];
+    }
+
     return rows.slice().sort(function (a, b) {
-      var av = a[key], bv = b[key];
+      var av = keyOf(a), bv = keyOf(b);
       var an = av == null || !isFinite(av);
       var bn = bv == null || !isFinite(bv);
       if (an && bn) return 0;
@@ -1986,6 +2311,15 @@
        */
       requireTroughQuality: false,
       minTroughScore: 0,
+      /*
+       * 進場型態同樣必須被重置，理由與上面見底那段完全相同：
+       * writeForm 的 `!!o.requirePattern` 是隱式行為，明確寫出來，
+       * 「恢復預設」的意圖才可讀，也不會因日後 writeForm 加防護而失效。
+       * patternTypes 傳空陣列 = 不限型態（全部取消勾選）。
+       */
+      requirePattern: false,
+      patternTypes: [],
+      includeNear: false,
     });
     state.sortBy = 'aiScore';
     state.sortDir = 'desc';

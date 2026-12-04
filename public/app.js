@@ -209,7 +209,7 @@
      *
      * 預設 true：需求要求「疊加三條線」是這張圖的預設樣貌。
      */
-    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false },
+    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false },
     hoverIndex: null,
     chartGeom: null,
     /**
@@ -249,6 +249,18 @@
      * 「兩個功能都沒了」。
      */
     troughs: null,
+    /**
+     * 進場型態快取（四種：VCP／高緊旗形／回踩吞沒／威科夫震倉）。
+     *
+     * 獨立存放的理由與 peaks / troughs 相同，但多一層：
+     * 這支的計算量比前兩者都大（四種型態 × 每根 K 線的多次視窗掃描）。
+     * 實測 1250 根約 9ms，看似不大，但 drawChart 一次 hover 就可能被
+     * 呼叫一次——不快取的話滑鼠移動會明顯掉格。
+     *
+     * 失效條件見 patternCacheKey()：序列長度、首尾日期、標的、
+     * 週期（日/週線）、以及全部門檻參數任一改變就重算。
+     */
+    patterns: null,
     /**
      * 時間區間切換的額外序列。
      *
@@ -647,6 +659,16 @@
     /* 換標的必須回到日線。
        週線序列是「上一檔的」，留著會畫錯股價——這與上面清 kline 同一個理由。 */
     setTimeframe('day', { silent: true });
+    /*
+     * 時間區間那一組按鈕要跟著「現在是日線」重建。
+     *
+     * 上一檔若停在小時線，那組按鈕是 h5d/h1mo/h3mo；換標的後
+     * 週期已重置為日線，按鈕卻還留著小時線的三顆 ——
+     * 使用者點「1 個月」會拿到日線資料，按鈕則停在一個
+     * 語意完全不同的區間上。silent 的 setTimeframe 不會重建按鈕
+     * （它刻意不重繪），所以要在這裡補一次。
+     */
+    renderRangeButtons();
     if (data.assumedMarket === 'HK') {
       $('symbolInput').value = data.meta.symbol;
     }
@@ -2073,22 +2095,33 @@
     if (!d) return;
 
     /**
-     * 序列來源，三個層次（優先序由高到低）：
-     *   ① 週線模式 → `d.series.weekly`（120 根，analyze 已附帶）
-     *   ② 使用者切了時間區間 → `state.kline.candles`（更長的日線）
-     *   ③ 預設 → `d.series.daily`（250 根，既有行為）
+     * 序列來源，四個層次（優先序由高到低）：
+     *   ① 小時模式 → `state.kline.candles`（interval==='1h'，≤250 根）
+     *   ② 週線模式 → `d.series.weekly`（120 根，analyze 已附帶）
+     *   ③ 使用者切了時間區間 → `state.kline.candles`（更長的日線）
+     *   ④ 預設 → `d.series.daily`（250 根，既有行為）
      *
-     * 三者欄位結構相同（t/o/h/l/c/v），因此下游完全不必分支。
+     * 四者欄位結構相同（t/o/h/l/c/v），因此下游完全不必分支。
      *
-     * 為什麼週線優先於 kline：kline 是「日線的另一個長度」，
-     * 而週線是不同的週期。使用者切到週線時期待看到週 K，
-     * 若此時還因為 klineRange=5y 而畫出日 K，那就是看錯了圖。
+     * ── 為什麼小時線排在週線**之前** ─────────────────────────
+     * state.kline 同時被「時間區間」與「小時線」使用，差別在
+     * kline.interval。兩者都以 state.tf 為準決定要不要用：
+     * 若 tf='hour' 而 kline 是日線（例如使用者先點 5y 再點小時、
+     * 小時線還在路上），就**不能**拿那份日線來畫 —— 否則會出現
+     * 「按鈕說小時、圖是日線」。所以 ① 除了 tf 還要檢查 interval。
+     *
+     * 週線優先於 kline（③）的理由不變：kline 是「日線的另一個長度」，
+     * 而週線是不同的週期。使用者切到週線時期待看到週 K。
      */
     var full;
-    if (state.tf === 'week') {
+    var kl = state.kline;
+    if (state.tf === 'hour') {
+      /* 只有當 kline 真的是小時線時才用；否則寧可空著讓上方顯示載入中 */
+      full = (kl && kl.interval === '1h' && kl.candles) ? kl.candles : null;
+    } else if (state.tf === 'week') {
       full = d.series && d.series.weekly;
-    } else if (state.kline && state.kline.candles && state.kline.candles.length) {
-      full = state.kline.candles;
+    } else if (kl && kl.candles && kl.candles.length && kl.interval !== '1h') {
+      full = kl.candles;
     } else {
       full = d.series.daily;
     }
@@ -2301,6 +2334,14 @@
        */
       peaks: [],
       /**
+       * 本幀實際畫出的進場型態標記。理由同上：必須每幀重置。
+       *
+       * 這一條同樣不能沿用上一幀的值——型態圖層預設關閉，
+       * 若沿用，關閉後 geom 裡仍留著舊標記，測試會誤判成「還開著」，
+       * 而實際畫面已經沒有菱形了。
+       */
+      patterns: [],
+      /**
        * 本幀的四工具結果（五均線／Fib／通道／缺口）。
        *
        * 掛在 geom 上而不是另外開一個全域，理由與 trend/peaks 相同：
@@ -2338,7 +2379,16 @@
     var stepX = Math.max(1, Math.round(n / 5));
     for (var i = 0; i < n; i += stepX) {
       var dt = new Date(series[i].t);
-      ctx.fillText((dt.getMonth() + 1) + '/' + dt.getDate(), xOf(i), H - padB / 2);
+      /*
+       * 小時線的時間軸必須帶時刻。
+       *
+       * 一天有 6.5~24 根小時 K，只印「12/4」的話，X 軸上連續的
+       * 標籤會是同一串「12/4」——使用者看到的是「軸壞了」，
+       * 而不是「這幾根是同一天的不同時段」。
+       */
+      ctx.fillText(state.tf === 'hour'
+        ? axisTimeLabel(dt)
+        : (dt.getMonth() + 1) + '/' + dt.getDate(), xOf(i), H - padB / 2);
     }
 
     // --- 買入區間帶（L4 背景，最底層） ---
@@ -2535,6 +2585,38 @@
       : null;
     if (trough && trough.ok && trough.troughs && trough.troughs.length) {
       drawTroughMarkers(ctx, trough.troughs, {
+        xOf: xOf, yOf: yOf,
+        padL: padL, padT: padT, plotW: plotW, plotH: plotH,
+        viewStart: viewStart, viewCount: viewCount,
+        lo: lo, hi: hi,
+      });
+    }
+
+    /**
+     * ==================== 進場型態（◆） ====================
+     *
+     * 四種型態：VCP 突破、高緊旗形、回踩吞沒、威科夫震倉。
+     *
+     * ── 為什麼畫在見頂／見底「之後」 ─────────────────────────
+     * canvas 後畫的在上層。型態標記貼在 K 線實體上（收盤價），
+     * 而見頂／見底的箭頭在價格外側 2%——正常情況下不會重疊。
+     * 真的重疊時（例如「高緊旗形突破」當天同時被標成見頂），
+     * 讓型態蓋在上面是對的：型態是「今天發生的事」，
+     * 見頂箭頭是「事後確認的轉折」，前者的時效性更強。
+     *
+     * ── 為什麼不與 peak / trough 共用圖層開關 ─────────────────
+     * 三者回答的問題不同：
+     *   · 見頂 = 「哪裡該減碼」
+     *   · 見底 = 「哪裡止跌」
+     *   · 型態 = 「哪裡可以進場」
+     * 合併會讓「只想看進場機會」的人被迫連減碼訊號一起看，
+     * 那是兩種相反的操作意圖，混在一起會互相干擾。
+     */
+    var pat = state.overlays.pattern
+      ? computePatterns(full, d.meta && d.meta.symbol)
+      : null;
+    if (pat && pat.ok && pat.marks && pat.marks.length) {
+      drawPatternMarkers(ctx, pat.marks, {
         xOf: xOf, yOf: yOf,
         padL: padL, padT: padT, plotW: plotW, plotH: plotH,
         viewStart: viewStart, viewCount: viewCount,
@@ -3876,6 +3958,31 @@
         items.push('<span style="color:' + peakColor(st) + '"><b>▼</b>' + label + '</span>');
       });
     }
+    /**
+     * 進場型態圖例。
+     *
+     * 只在「圖層開著 + 真的有命中」時才列。理由與見頂圖例相同：
+     * 列了卻沒半個菱形，使用者會以為圖壞了。
+     *
+     * 四種型態各一項，順序照 PATTERN_ORDER（VCP → 高緊旗形 →
+     * 回踩吞沒 → 威科夫震倉），也就是由「突破型」到「反轉型」。
+     * 這個順序不是隨意的：它對應「訊號出現時趨勢的強度」，
+     * 左邊最強、右邊最弱，讓圖例本身就是一張強度尺。
+     */
+    if (state.overlays.pattern && state.patterns && state.patterns.ok
+        && state.patterns.marks && state.patterns.marks.length) {
+      var ptCore = (typeof window !== 'undefined') ? window.PatternCore : null;
+      var ptOrder = (ptCore && ptCore.PATTERN_ORDER) ? ptCore.PATTERN_ORDER : ['VCP', 'HTF', 'ENGULF', 'SPRING'];
+      var ptTypes = (ptCore && ptCore.PATTERN_TYPES) ? ptCore.PATTERN_TYPES : {};
+      var hitTypes = {};
+      state.patterns.marks.forEach(function (m) { hitTypes[m.type] = true; });
+      ptOrder.forEach(function (code) {
+        if (!hitTypes[code]) return;
+        var def = ptTypes[code] || {};
+        items.push('<span style="color:' + (def.color || '#64748b') + '"><b>◆</b>'
+          + (def.label || code) + '</span>');
+      });
+    }
     // 五級層級說明（規格書 B1）：以線寬／線型區分，不再用顏色承載語義
     items.push('<span class="lg-tier"><i class="lg-line" style="background:' + COLORS.l0 + ';height:2px"></i>現價（L0）</span>');
     if (state.overlays.levels) {
@@ -4756,6 +4863,95 @@
     return res;
   }
 
+  /**
+   * 進場型態的快取鍵。
+   *
+   * 與 peakCacheKey 同構，但參數集合完全不同（四種型態各有自己的門檻）。
+   * 不給兩者加 side 參數合併，理由與見頂／見底那對相同：
+   * 合併後每個參數都要 if 判斷屬於哪一邊，而下一次改參數時
+   * 很容易只改到一邊的鍵、另一邊繼續用舊快取——那種 bug 的症狀是
+   * 「改了門檻但圖沒變」，而且只有在「同一個標的、同一個區間」下
+   * 才重現，非常難查。
+   *
+   * 週期（tf）也放進鍵：日線與週線是不同的序列，共用快取會讓
+   * 切到週線時看到日線的標記。
+   */
+  function patternCacheKey(full, symbol) {
+    var a = full[0] || {}, b = full[full.length - 1] || {};
+    var d = (typeof window !== 'undefined' && window.PatternCore)
+      ? window.PatternCore.PATTERN_DEFAULTS : {};
+    return [
+      'pattern', symbol || '', state.tf || 'day', full.length, a.t, b.t,
+      d.vcpAtrPctMax, d.vcpRangePctMax, d.vcpDryUpCount, d.vcpVolExpansion,
+      d.htfPoleGain, d.htfRetraceMax, d.htfBreakVol,
+      d.pullbackEmaTouch, d.pullbackVolExpansion,
+      d.springSupportPct, d.springBreakPct, d.springClosePosMin, d.springVolExpansion,
+      d.cooldownBars, d.maxMarks,
+    ].join('|');
+  }
+
+  /**
+   * 計算進場型態（在完整序列上算，一次算完存在快取）。
+   *
+   * 回傳形狀刻意與 computePeaks / computeTroughs 一致：
+   *   { ok, key, marks, note, cfg }
+   *
+   * 為什麼是 marks 而不是 patterns：四種型態在畫面上共用同一種標記
+   * （菱形 + 標籤），把它們合成一個依索引排序的陣列，繪製端只需
+   * 一個迴圈，也讓「同一天命中兩種型態」自然被表達出來。
+   *
+   * ── 為什麼不做「只算可見區間」的最佳化 ────────────────────
+   * 型態判定需要往回看 40~252 根（旗桿、252 日新高、箱體）。
+   * 只算可見區間就必須為每個可見點往前抓那些歷史，反而更慢，
+   * 而且會出現「同一根 K 線在縮放前後判定不同」的矛盾。
+   * 全序列算一次 + 快取是唯一能同時保證正確與效能的作法。
+   */
+  function computePatterns(full, symbol) {
+    var key = patternCacheKey(full, symbol);
+    if (state.patterns && state.patterns.key === key) return state.patterns;
+
+    var core = typeof window !== 'undefined' ? window.PatternCore : null;
+    if (!core || typeof core.scanPatterns !== 'function') {
+      var missing = {
+        ok: false, key: key, marks: [],
+        note: '型態核心未載入（請重新整理以取得最新版前端）',
+      };
+      state.patterns = missing;
+      return missing;
+    }
+
+    var r;
+    try {
+      r = core.scanPatterns(full, null);
+    } catch (e) {
+      /**
+       * 掃描失敗不能讓整張圖畫不出來。
+       *
+       * 這裡刻意吞掉例外而不是往外丟：呼叫端是 drawChart，
+       * 一個型態模組的問題不該讓 K 線、均線、決策線全部消失。
+       * 但也不能安靜吞掉——note 會顯示在圖例上，使用者看得到
+       * 「型態計算失敗」，而不是「這檔沒有任何型態」。
+       */
+      var bad = {
+        ok: false, key: key, marks: [],
+        note: '型態計算失敗（' + (e && e.message ? e.message : '未知錯誤') + '）',
+      };
+      state.patterns = bad;
+      return bad;
+    }
+
+    var res = {
+      ok: r.ok,
+      key: key,
+      marks: r.marks || [],
+      counts: r.counts || null,
+      note: r.note || '',
+      cfg: r.cfg,
+    };
+    state.patterns = res;
+    return res;
+  }
+
   /** 序列用的固定格式日期（YYYY-MM-DD），供 tooltip 比對而不是靠索引硬猜 */
   function isoDate(t) {
     var dt = new Date(t);
@@ -5008,6 +5204,157 @@
     ctx.restore();
 
     if (state.chartGeom) state.chartGeom.troughs = drawn;
+  }
+
+  /**
+   * 畫進場型態標記（◆ + 型態簡稱）。
+   *
+   * ── 與見頂／見底標記的三個關鍵差異 ────────────────────────
+   *
+   * ① 位置在 K 線**實體中心**，不是上/下方。
+   *    見頂箭頭畫在高點上方（往外），見底箭頭畫在低點下方（往外）——
+   *    那是「標出一個轉折」的語意。
+   *    型態標記指的是「這一天發生了值得注意的進場訊號」，
+   *    它與那天 K 線是同一件事，所以貼在 K 線上、用半透明菱形
+   *    蓋住實體，比釘在價格外更有「這裡」的感覺。
+   *
+   * ② 標記永遠畫在 idx（觸發日），沒有 peakIdx/troughIdx 那種雙軸。
+   *    原因：型態的定義就是「觸發條件在今天成立」。VCP 突破是今天
+   *    收盤突破、吞沒是今天吞了昨天。沒有「事後才確認」的延遲，
+   *    所以不需要兩軸。
+   *
+   * ③ 菱形而非三角形。三角形在這個圖上已經被見頂（▼）、
+   *    見底（▲）、趨勢（▲▼）三個圖層佔滿了。再用形狀會撞語意，
+   *    所以型態改用菱形（rotate 45° 的方框），並搭配虛線外框，
+   *    讓它一眼看得出來是「不同種類的資訊」。
+   *
+   * opts 全由 drawChart 傳入，理由與其他 draw*Markers 相同：
+   * 不重算座標，避免與 drawChart 的區域變數各算一次而不同步。
+   */
+  function drawPatternMarkers(ctx, marks, opts) {
+    if (!marks || !marks.length) return;
+
+    var xOf = opts.xOf, yOf = opts.yOf;
+    var padL = opts.padL, plotW = opts.plotW, padT = opts.padT, plotH = opts.plotH;
+    var viewStart = opts.viewStart, viewCount = opts.viewCount;
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    var lastLabelRight = -Infinity;
+    var drawn = [];
+
+    for (var i = 0; i < marks.length; i++) {
+      var mk = marks[i];
+      var vi = mk.idx - viewStart;
+      if (vi < 0 || vi >= viewCount) continue;
+
+      var x = xOf(vi);
+      /**
+       * 菱形的中心價：用該根 K 線的收盤價。
+       *
+       * 為什麼不用 (h+l)/2：收盤是型態判定實際使用的價位
+       * （VCP 的「收盤 > 前 10 日最高」、吞沒的「收盤包覆」），
+       * 畫在收盤上，使用者對照 tooltip 的數字時位置一致。
+       */
+      var y = yOf(mk.price);
+      if (!isFinite(y) || y < padT - 2 || y > padT + plotH + 2) continue;
+
+      var col = mk.color || '#64748b';
+
+      /* --- 菱形（旋轉 45° 的方框） --- */
+      var r = 7;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r, y);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r, y);
+      ctx.closePath();
+
+      /**
+       * 半透明填充 + 實線描邊。
+       *
+       * 透明度的取捨：太透（.10）在白底與紅綠 K 線上幾乎看不見；
+       * 太濃（.30 以上）會蓋住那天的實體顏色——而「那天是陽線還是
+       * 陰線」對型態判讀是有意義的（吞沒本身就是陽線）。
+       * .18 是實測能同時看到菱形與 K 線的折衷值。
+       */
+      ctx.fillStyle = hexToRgba(col, 0.18);
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      /* --- 文字膠囊：只放簡稱，完整名稱留給 tooltip --- */
+      var text = mk.short || mk.type;
+      ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      var tw = ctx.measureText(text).width;
+      var pillW = tw + 10;
+      var pillLeft = x - pillW / 2;
+      var pillRight = x + pillW / 2;
+
+      /* 放在菱形上方，與見頂的膠囊方向一致（避免與下方成交量區重疊） */
+      var py = y - r - 10;
+
+      var fitsLeft = pillLeft > padL && pillRight < padL + plotW;
+      var fitsTop = py - 7.5 > padT;
+      var noOverlap = pillLeft >= lastLabelRight + 6;
+      var labeled = fitsLeft && fitsTop && noOverlap;
+
+      if (labeled) {
+        ctx.fillStyle = 'rgba(255,255,255,.94)';
+        roundRect(ctx, pillLeft, py - 7.5, pillW, 15, 4);
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.fillText(text, x, py);
+
+        lastLabelRight = pillRight;
+      }
+
+      drawn.push({
+        type: mk.type,
+        idx: mk.idx,
+        date: mk.date,
+        price: mk.price,
+        stopLoss: mk.stopLoss,
+        volRatio: mk.volRatio,
+        x: Math.round(x), y: Math.round(y),
+        labeled: !!labeled,
+      });
+    }
+
+    ctx.restore();
+
+    if (state.chartGeom) state.chartGeom.patterns = drawn;
+  }
+
+  /**
+   * 把 #rrggbb 轉成 rgba() 字串。
+   *
+   * 為什麼需要：型態的填充色要「同一個色相的半透明版」。
+   * 直接寫死 rgba 會讓「改主色」變成要改兩處（描邊與填充），
+   * 而兩處一旦不同步，菱形看起來就像壞掉的漸層。
+   *
+   * 只支援 3/6 位 hex（本專案色票全部是這兩種），
+   * 遇到不認識的格式回傳原字串——寧可失去透明效果，
+   * 也不要讓整段繪製因為解析失敗而丟例外。
+   */
+  function hexToRgba(hex, alpha) {
+    var h = String(hex || '').trim();
+    if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(h)) return hex;
+    if (h.length === 4) {
+      h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+    }
+    var r = parseInt(h.slice(1, 3), 16);
+    var g = parseInt(h.slice(3, 5), 16);
+    var b = parseInt(h.slice(5, 7), 16);
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
   }
 
   /**
@@ -5277,6 +5624,52 @@
     return lines;
   }
 
+  /**
+   * hover 時說明「這根 K 線上有哪些進場型態」。
+   *
+   * ── 與見頂／見底 tooltip 的關鍵差異 ────────────────────────
+   * 那兩者要處理「箭頭畫在 peakIdx 但文字寫在觸發日」的雙軸問題，
+   * 所以得比對兩個日期欄位。型態只有單一觸發日，比對一個就夠。
+   *
+   * ── 同一天可能有多個型態 ──────────────────────────────────
+   * 實測會發生：VCP 突破當天同時符合「回踩吞沒」（放量陽線包覆
+   * 前一天陰線，而那天的低點剛好碰到 EMA20）。這不是 bug，
+   * 是兩個獨立規則同時成立——那天的訊號強度其實更高。
+   * 所以這裡用迴圈收集全部，不是找到第一個就 break。
+   */
+  function hoverPatternLines(bar) {
+    if (!bar || !state.overlays.pattern) return '';
+    var pt = state.patterns;
+    if (!pt || !pt.ok || !pt.marks || !pt.marks.length) return '';
+
+    var key = isoDate(bar.t);
+    var hits = [];
+    for (var i = 0; i < pt.marks.length; i++) {
+      if (pt.marks[i].date === key) hits.push(pt.marks[i]);
+    }
+    if (!hits.length) return '';
+
+    var out = '';
+    hits.forEach(function (h) {
+      out += '<br><span style="color:' + h.color + ';font-weight:600">◆ '
+        + h.label + '</span>';
+      out += '<br><span style="opacity:.75">依據：</span>'
+        + '<span style="font-size:11px">' + h.reason + '</span>';
+      /* 止損參考：型態的實用價值一半在這裡，不能只說「有訊號」 */
+      if (h.stopLoss != null && isFinite(h.stopLoss)) {
+        out += '<br><span style="opacity:.75">止損參考：</span>' + fmtPrice(h.stopLoss);
+        if (h.riskPct != null && isFinite(h.riskPct)) {
+          out += '<span style="opacity:.55">（' + h.riskPct.toFixed(1) + '%）</span>';
+        }
+      }
+      if (h.ref) {
+        out += '<br><span style="opacity:.5;font-size:10px">' + h.ref + '</span>';
+      }
+    });
+    out += '<br><span style="opacity:.55;font-size:10px">未經回測，僅為規則觸發</span>';
+    return out;
+  }
+
   /* ---- 滑鼠互動 ---- */
   /**
    * A1：三種模式對應框架的三層濾網。
@@ -5353,8 +5746,14 @@
     if (!preset) return;
     Object.keys(preset).forEach(function (k) { state.overlays[k] = preset[k]; });
     // 同步 tab 按鈕的高亮狀態
+    // 只同步「資料圖層」鈕：`#raToolBtn` 雖然也是 .tab，但它代表的是
+    // 互動工具而非圖層，其 active 狀態由 range-analysis.js 的 paintToolBtn()
+    // 管理。在這裡一起 toggle 會讓切模式把 AI 工具悄悄關掉（或打開），
+    // 而使用者在那之前才剛按過它 —— 那是一次沒有任何理由的越權改動。
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
-      b.classList.toggle('active', !!state.overlays[b.dataset.overlay]);
+      var key = b.dataset.overlay;
+      if (!key || !Object.prototype.hasOwnProperty.call(state.overlays, key)) return;
+      b.classList.toggle('active', !!state.overlays[key]);
     });
     Array.prototype.forEach.call(document.querySelectorAll('.mode-btn'), function (b) {
       b.classList.toggle('active', b.dataset.mode === name);
@@ -5378,6 +5777,48 @@
    */
   var RANGE_LABEL = { '3m': '3 個月', '6m': '6 個月', '1y': '1 年', '2y': '2 年', '5y': '5 年' };
 
+  /*
+   * 小時線的區間。與日線**不是同一組**，理由見 lib/kline.js 的
+   * HOUR_RANGES 長註解：同一個字面區間在兩種週期下根數差一個數量級，
+   * 而 Yahoo 對 interval=1h 只支援到 2y（5y/10y 回 422）。
+   *
+   * 若沿用日線那五顆按鈕，使用者在小時線下點「5 年」→ 後端白名單
+   * 不認得 5y（小時線只收 5d/1mo/3mo）→ 退回預設值 → 畫面顯示
+   * 「1 個月的小時線」，但按鈕停在「5 年」。這是最典型的一種
+   * 「按鈕與資料不一致」，而且不報錯。
+   */
+  var HOUR_RANGE_LABEL = { 'h5d': '5 天', 'h1mo': '1 個月', 'h3mo': '3 個月' };
+  var HOUR_DEFAULT_RANGE = 'h1mo';
+
+  /**
+   * 依週期決定「時間區間」那一組按鈕要顯示什麼。
+   *
+   * ── 為什麼用「換按鈕」而不是「把兩組合併」 ──────────────────
+   * 合併會出現八顆按鈕，其中三顆在日線下無效、五顆在小時線下無效，
+   * 使用者在按之前不可能知道。換一組等於讓 UI 自己說明
+   * 「小時線的區間就是這三種」。
+   *
+   * 原地重建而非隱藏／顯示兩組 DOM：隱藏的那組仍會被
+   * setRangeActive 的 querySelectorAll 選到，容易出現兩組同時高亮。
+   */
+  function renderRangeButtons() {
+    var host = $('rangeGroup');
+    if (!host) return;
+    var isHour = state.tf === 'hour';
+    var table = isHour ? HOUR_RANGE_LABEL : RANGE_LABEL;
+    var cur = isHour
+      ? ((state.kline && state.kline.interval === '1h' && state.klineRange) || HOUR_DEFAULT_RANGE)
+      : (state.klineRange || '1y');
+
+    host.setAttribute('aria-label', isHour ? '小時線時間區間' : '時間區間');
+    var html = '';
+    Object.keys(table).forEach(function (k) {
+      html += '<button class="range-btn' + (k === cur ? ' active' : '') + '" '
+        + 'data-range="' + k + '">' + table[k] + '</button>';
+    });
+    host.innerHTML = html;
+  }
+
   function setRangeActive(key) {
     Array.prototype.forEach.call(document.querySelectorAll('.range-btn'), function (b) {
       b.classList.toggle('active', b.dataset.range === (key || '1y'));
@@ -5385,13 +5826,21 @@
   }
 
   /**
-   * 切換 K 線週期（日線／週線）。
+   * 切換 K 線週期（日線／週線／小時）。
    *
-   * ── 為什麼不需要額外請求 ────────────────────────────────
+   * ── 為什麼日線與週線不需要額外請求 ────────────────────────
    *
    * analyze 的回應本來就同時帶 `series.daily`（250 根）與
    * `series.weekly`（120 根）。先前沒有任何入口用到週線，
    * 等於每檔股票白傳約 30% 的資料。切週線只是換一個陣列來源。
+   *
+   * ── 為什麼小時線需要額外請求 ──────────────────────────────
+   *
+   * analyze 是「日線口徑的完整分析」：它的買區、回測、FP 預測
+   * 全部建立在日線上。把盤中序列塞進 analyze 會讓回應膨脹，
+   * 且會動到既有 14 項 AC-01 對 250 根日線的斷言。
+   * 所以小時線與「3m/6m/2y/5y 區間」走同一條路：/api/kline。
+   * 那條路徑本來就支援換週期取數（見 applyRange）。
    *
    * ── 為什麼要清掉視窗與趨勢快取 ──────────────────────────
    *
@@ -5402,11 +5851,19 @@
    * 趨勢／見頂／見底快取同理：那些是「以日線為輸入」算出來的訊號，
    * 疊到週線上會出現價位對不上的標記。
    *
-   * @param {'day'|'week'} tf
+   * @param {'day'|'week'|'hour'} tf
    * @param {{silent?:boolean}} [opts] silent=true 時不重繪（由呼叫端負責）
    */
   function setTimeframe(tf, opts) {
-    var want = tf === 'week' ? 'week' : 'day';
+    /*
+     * ⚠ 這裡原本是 `tf === 'week' ? 'week' : 'day'`。
+     *
+     * 加上第三個值之後，那行程式會把 'hour' 靜默吃掉變成 'day' ——
+     * 按鈕高亮在「小時」（因為 class 是照 dataset 設的），
+     * 但畫的是日線，而且 rangeStatus 說「日線」。三者互相矛盾，
+     * 卻沒有任何一處拋錯。這就是為什麼要明確列舉而不是 else 兜底。
+     */
+    var want = (tf === 'week' || tf === 'hour') ? tf : 'day';
     var changed = state.tf !== want;
     state.tf = want;
 
@@ -5426,6 +5883,23 @@
     }
 
     var d = state.data;
+
+    if (want === 'hour') {
+      /*
+       * 小時線：向 /api/kline 取數。
+       *
+       * 已有同週期資料（state.kline.interval === '1h'）就直接重繪，
+       * 不重複打上游 —— 與 applyRange 的來回切換邏輯一致。
+       */
+      renderRangeButtons();
+      setRangeStatus('正在載入小時線…');
+      loadHourly();
+      return;
+    }
+
+    /* 離開小時線：把時間區間那組按鈕換回日線的五顆 */
+    renderRangeButtons();
+
     if (want === 'week') {
       var w = d && d.series && d.series.weekly;
       if (!w || w.length < 2) {
@@ -5467,8 +5941,117 @@
     el.hidden = !text;
   }
 
+  /**
+   * 載入小時線。
+   *
+   * ── 為什麼與 applyRange 分開，而不共用同一段 ────────────────
+   * 兩者的失敗處理不同：
+   *   · applyRange 失敗 → 退回 1y（日線本來就在手邊，一定畫得出來）
+   *   · 小時線失敗 → 退回**日線週期**（不能退回「1y 日線」，
+   *     因為那會讓按鈕停在「小時」而圖是日 K，正是要防的錯配）
+   *
+   * ── 為什麼一定要有「正在載入」的中間狀態 ────────────────────
+   * 使用者按下「小時」到資料回來之間有數秒空窗。這期間若不清畫面，
+   * 他看到的仍是日線圖，但按鈕已高亮在「小時」——看起來像切換失敗。
+   * 這裡先設 state.klineLoading 讓 drawChart 走「載入中」分支。
+   */
+  function loadHourly(rangeKey) {
+    var key = rangeKey || HOUR_DEFAULT_RANGE;
+    var sym = state.data && state.data.meta ? state.data.meta.symbol : null;
+
+    /* 已有同週期資料就直接重繪（來回切換不重複打上游） */
+    if (state.kline && state.kline.interval === '1h' && state.klineRange === key) {
+      setRangeStatus(state.kline.bars + ' 根小時線 · 每根代表一小時', 'ok');
+      drawChart();
+      updateZoomUi();
+      return;
+    }
+
+    if (!sym) {
+      /* 沒有標的（理論上不會發生）—— 退回日線並說明 */
+      fallbackToDay('取不到標的代碼，無法載入小時線');
+      return;
+    }
+
+    state.klineLoading = true;
+    setRangeStatus('正在載入 ' + (HOUR_RANGE_LABEL[key] || key) + '的小時線…');
+
+    SA.api('/api/kline?symbol=' + encodeURIComponent(sym)
+        + '&interval=1h&range=' + encodeURIComponent(key))
+      .then(function (res) {
+        state.klineLoading = false;
+        /*
+         * 資料不足（少於 2 根）就算失敗 —— 畫不出任何東西。
+         * 但「少於 250 根」**不是**失敗：規格要求不足 250 根仍要
+         * 完整呈現，所以這裡只擋 2 根以下，240 根照畫。
+         */
+        if (!res || !res.candles || res.candles.length < 2) {
+          var got = res && res.candles ? res.candles.length : 0;
+          fallbackToDay('此標的的小時線資料不足（僅 ' + got + ' 根）');
+          return;
+        }
+        state.kline = res;
+        state.klineRange = key;
+        state.view = { start: 0, count: null };
+        state.hoverIndex = null;
+        state.trend = null;
+        state.peaks = null;
+        state.troughs = null;
+        /*
+         * 狀態文字把兩件事都講出來：根數與粒度。
+         * 使用者要能一眼確認「這是小時線，不是日線」。
+         */
+        setRangeStatus(res.bars + ' 根小時線 · 每根代表一小時'
+          + (res.shorter ? '（上游歷史僅及此）' : ''), 'ok');
+        drawChart();
+        updateZoomUi();
+      })
+      .catch(function (err) {
+        state.klineLoading = false;
+        var desc = SA.describeError(err);
+        fallbackToDay('載入失敗：' + desc.message);
+      });
+  }
+
+  /**
+   * 小時線不可用時退回日線週期。
+   *
+   * 關鍵在於**同時**把按鈕、state.tf、state.kline 三者一起歸位：
+   * 只改其中一項就會出現「按鈕說小時、圖說日線」的錯配。
+   */
+  function fallbackToDay(why) {
+    state.kline = null;
+    state.klineRange = '1y';
+    state.tf = 'day';
+    Array.prototype.forEach.call(document.querySelectorAll('.tf-btn'), function (b) {
+      b.classList.toggle('active', b.dataset.tf === 'day');
+    });
+    setRangeActive('1y');
+    setRangeStatus(why + '，已顯示日線', 'warn');
+    drawChart();
+    updateZoomUi();
+  }
+
   function applyRange(rangeKey) {
     var key = rangeKey || '1y';
+
+    /*
+     * 小時線的區間（h5d/h1mo/h3mo）走另一條路。
+     *
+     * 為什麼要在這裡分流而不是讓呼叫端各自判斷：
+     * 時間區間按鈕是同一個點擊處理器（見底部的 .range-btn 綁定），
+     * 它不知道現在是哪個週期。若不分流，在小時線下點「3 個月」
+     * 會拿 'h3mo' 去打日線路徑 —— 那個 key 不在日線白名單裡，
+     * 後端會退回 1y，於是使用者點「3 個月的小時線」得到「1 年的日線」。
+     */
+    if (HOUR_RANGE_LABEL[key]) {
+      state.view = { start: 0, count: null };
+      state.hoverIndex = null;
+      setRangeActive(key);
+      loadHourly(key);
+      return;
+    }
+
     // 重置視窗：切換區間後「顯示全部」，否則使用者在 5y 放大到最後 60 根，
     // 再切回 3m 時會落在一个不存在的索引上，畫面變成空白。
     state.view = { start: 0, count: null };
@@ -5661,6 +6244,37 @@
     return (dt.getFullYear() % 100) + '/' + (dt.getMonth() + 1) + '/' + dt.getDate();
   }
 
+  /* 補零到兩位。X 軸與提示框的時間都要用，抽出來避免兩處各寫一次。 */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  /**
+   * 小時線的 X 軸標籤：`12/4 09:00`。
+   *
+   * 為什麼要帶日期：只給「09:00」在跨日的區間（1mo 的小時線跨越
+   * 二十幾個交易日）上會完全無法定位 —— 使用者的問題是
+   * 「這個高點是哪一天哪個時段」，只回答時段等於沒回答。
+   *
+   * 24 小時制：與全站其他時間顯示一致（見 fmtDate / 提示框）。
+   */
+  function axisTimeLabel(dt) {
+    if (!dt || isNaN(dt.getTime())) return '';
+    return (dt.getMonth() + 1) + '/' + dt.getDate()
+      + ' ' + pad2(dt.getHours()) + ':' + pad2(dt.getMinutes());
+  }
+
+  /**
+   * 提示框裡的完整時間。
+   * 小時線帶時刻，其餘沿用原本的 YYYY/M/D（不改變既有外觀）。
+   */
+  function fullTimeLabel(dt) {
+    if (!dt || isNaN(dt.getTime())) return '';
+    var ymd = dt.getFullYear() + '/' + (dt.getMonth() + 1) + '/' + dt.getDate();
+    if (state.tf === 'hour') {
+      return ymd + ' ' + pad2(dt.getHours()) + ':' + pad2(dt.getMinutes());
+    }
+    return ymd;
+  }
+
   function bindChartInteraction() {
     var cv = $('priceChart');
     var tip = $('chartTooltip');
@@ -5687,7 +6301,14 @@
       var b = g.series[idx];
       var dt = new Date(b.t);
       var chg = b.o ? ((b.c - b.o) / b.o) * 100 : 0;
-      var head = '<strong>' + dt.toLocaleDateString('zh-TW') + '</strong>　'
+      /*
+       * 時間用 fullTimeLabel（小時線帶時刻）。
+       *
+       * 原本寫死 `dt.toLocaleDateString('zh-TW')`，對日線／週線完全正確，
+       * 但小時線會只印日期 —— 而游標提示正是使用者確認「這根是幾點」
+       * 的唯一入口。少了時刻，這張小時線圖就無法回答它最主要的問題。
+       */
+      var head = '<strong>' + fullTimeLabel(dt) + '</strong>　'
         + '開 ' + fmt(b.o) + '　高 ' + fmt(b.h) + '　'
         + '低 ' + fmt(b.l) + '　收 ' + fmt(b.c) + '　'
         + '漲跌 ' + pct(chg, 2) + '　量 ' + fmtInt(b.v);
@@ -5705,6 +6326,7 @@
       extra += hoverTrendLines(b);
       extra += hoverPeakLines(b);
       extra += hoverTroughLines(b);
+      extra += hoverPatternLines(b);
 
       if (isNarrow() && infoBar && infoBody) {
         // A7：行動端資訊置於圖表下方固定列，不遮擋手指
@@ -6028,7 +6650,10 @@
    * @returns {string} 大寫代碼，或 ''
    */
   function currentDetailSymbol() {
-    var m = /^#\/detail\/([^/?]+)/.exec(location.hash || '');
+    /* #/stock/ 是規格 §2 的目標路由，#/detail/ 是相容路徑（見 common.js 的說明）。
+       兩者語意相同，這裡一併接受，否則從左欄（連到 #/stock/）點進來時
+       「研究」按鈕會不出現——而畫面其實已經在這一檔的詳情頁上。 */
+    var m = /^#\/(?:detail|stock)\/([^/?]+)/.exec(location.hash || '');
     if (m) {
       try {
         var fromHash = decodeURIComponent(m[1]).toUpperCase();
@@ -6116,7 +6741,7 @@
     if (back) {
       back.addEventListener('click', function () {
         // 有歷史紀錄就回上一頁（保留篩選結果與捲動位置），否則退回選股頁
-        if (history.length > 1 && /^#\/detail\//.test(location.hash)) history.back();
+        if (history.length > 1 && /^#\/(?:detail|stock)\//.test(location.hash)) history.back();
         else SA.navigate('#/screen');
       });
     }
@@ -6242,6 +6867,19 @@
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
       b.addEventListener('click', function () {
         var key = b.dataset.overlay;
+        /**
+         * 只處理「資料圖層」。
+         *
+         * `.tab` 這個 class 在 v1.0.51 之後同時被「AI 分析」工具鈕使用
+         * （`#raToolBtn`），它刻意不帶 data-overlay —— 因為它 toggle 的
+         * 是「能不能框選」，不是「畫不畫某條線」。
+         *
+         * 沒有這道守衛的後果很隱蔽：`state.overlays[undefined] = true`
+         * 會成功，updateLayersCount() 於是數到一個不存在的圖層，
+         * 摺疊標題寫「6 項開啟」而畫面上只有 5 條線 —— 沒有例外、
+         * 沒有 console 訊息，只有一個對不上的數字。
+         */
+        if (!key || !Object.prototype.hasOwnProperty.call(state.overlays, key)) return;
         state.overlays[key] = !state.overlays[key];
         b.classList.toggle('active', state.overlays[key]);
         // 手動調整圖層後即離開模式預設（模式按鈕不再高亮）
@@ -6262,13 +6900,33 @@
       });
     });
 
-    /* ---------------- 時間區間切換 ---------------- */
-    Array.prototype.forEach.call(document.querySelectorAll('.range-btn'), function (b) {
-      b.addEventListener('click', function () {
+    /* ---------------- 時間區間切換 ----------------
+     *
+     * ── 為什麼改用事件委派（這是一個真的踩到的 bug）──────────────
+     *
+     * 原本是對每一顆 .range-btn 各自 addEventListener。加上小時線之後，
+     * renderRangeButtons() 會在切週期時用 innerHTML 重寫這一組按鈕
+     * （日線五顆 ↔ 小時三顆），於是：
+     *
+     *   切到小時 → 舊的五顆連同監聽器一起被消滅 → 新的三顆沒有監聽器
+     *   → 點「5 天」完全沒反應，也沒有任何錯誤
+     *   → 畫面繼續顯示 1 個月的資料（144 根），而按鈕已高亮在「5 天」
+     *
+     * 這個失效在 E2E 裡被抓到：h5d 的根數與 h1mo 完全相同（都是 144）。
+     * 若只斷言「按鈕有高亮」就會通過——所以測試是量根數而不是量 class。
+     *
+     * 委派在容器上，內容怎麼重建都還有效。這與 index-kline.js 面板
+     * 那組按鈕是同一個理由（見該檔 setPanelOpen 附近的長註解）。
+     */
+    var rangeHost = $('rangeGroup');
+    if (rangeHost) {
+      rangeHost.addEventListener('click', function (ev) {
+        var b = ev.target.closest('.range-btn');
+        if (!b || !rangeHost.contains(b)) return;
         if (state.klineLoading) return;
         applyRange(b.dataset.range);
       });
-    });
+    }
 
     /* ---------------- K 線週期切換（日線／週線） ----------------
      * 週線不需要請求，所以不必像 range 那樣擋 klineLoading。
@@ -6570,7 +7228,7 @@
       if (crumb0) crumb0.textContent = sym + '　個股詳情';
       syncDetailResearchBtn();
       // 先手動切到 detail 路由，再由 router 觸發查詢（避免重複請求）
-      if (!/^#\/detail\//.test(location.hash)) {
+      if (!/^#\/(?:detail|stock)\//.test(location.hash)) {
         location.replace('#/detail/' + encodeURIComponent(sym));
       }
       analyze(sym);

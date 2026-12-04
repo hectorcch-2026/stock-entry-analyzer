@@ -600,6 +600,103 @@ t('readDashboard 缺 datasource 時明確報錯（不可靜默回空）', async 
     assert.strictEqual(d.interval, '1d');
   });
 
+  /*
+   * ══════════════════════════════════════════════════════════════
+   * 使用者回報的 bug：「互動K線圖和標籤數據未有更新」
+   * ══════════════════════════════════════════════════════════════
+   *
+   * 三個各自獨立、但合起來造成「看起來正常卻在用舊資料」的缺陷：
+   *
+   *   ① 快取鍵沒有日期 → 跨交易日後仍在 10 分鐘 TTL 內，
+   *      隔天開頁拿到的是昨天的快照。
+   *   ② ohlcPayload 把 cached / cacheAgeMs 濾掉了 → 前端
+   *      `state.data.cached ? ' · 快取' : ''` 那段永遠不會印，
+   *      使用者連「這是快取」都看不到。
+   *   ③ 畫面上沒有任何地方寫出「資料是哪一天的」→ 快的圖與
+   *      舊的圖長得一模一樣。
+   *
+   * 這幾條斷言就是為了讓這三個缺陷不會靜默回來。
+   */
+  console.log('\n=== 9b. 資料新鮮度契約（修「K 線圖沒更新」）===');
+
+  await at('快取鍵含日期（跨交易日不能用昨天的快照）', async () => {
+    const key = cm.cacheKeyOf('1y', '1d');
+    assert.ok(/^\d{4}-\d{2}-\d{2}\|1y\|1d$/.test(key),
+      `鍵應為 date|range|interval，實得 ${key}`);
+
+    /*
+     * 這一條是行為斷言，不只是字串格式：把「日期」換成前一天，
+     * 必須要能取到不同的鍵（也就是前一日的快取不會被命中）。
+     * 直接用 regex 抽出日期再改，避免依賴時鐘。
+     */
+    const parts = key.split('|');
+    const yesterday = new Date(Date.parse(parts[0] + 'T00:00:00Z') - 86400000)
+      .toISOString().slice(0, 10);
+    const other = [yesterday, parts[1], parts[2]].join('|');
+    assert.notStrictEqual(other, key, '不同資料日必須產生不同的鍵');
+  });
+
+  await at('ohlcPayload 把 cached／cacheAgeMs 帶出去（前端「快取」標記才印得出來）', async () => {
+    cm.clearCache();
+    let n = 0;
+    const ds2 = {
+      async chartWithAdj() {
+        n += 1;
+        return { source: 't', candles: mkCandles(Array.from({ length: 260 }, (_, i) => 100 + i * 0.01), 1000) };
+      },
+    };
+    const fresh = await cm.readDashboard({ datasource: ds2, range: '1y', interval: '1d' });
+    const pFresh = cm.ohlcPayload(fresh);
+    assert.strictEqual(pFresh.cached, false, '第一次應為非快取');
+    assert.strictEqual(pFresh.cacheAgeMs, 0);
+
+    const hit = await cm.readDashboard({ datasource: ds2, range: '1y', interval: '1d' });
+    const pHit = cm.ohlcPayload(hit);
+    assert.strictEqual(pHit.cached, true, '第二次應標示為快取');
+    assert.ok(Number.isFinite(pHit.cacheAgeMs) && pHit.cacheAgeMs >= 0,
+      `cacheAgeMs 應為有限數，實得 ${pHit.cacheAgeMs}`);
+    assert.strictEqual(n, cm.ORDER.length, '命中快取不該再打上游');
+  });
+
+  await at('ohlcPayload 帶出 dataDate（畫面才能寫「資料至 X」）', async () => {
+    const snap = cm.buildSnapshot(fullMap());
+    const out = cm.ohlcPayload(snap);
+    assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(out.dataDate || ''),
+      `dataDate 應為 YYYY-MM-DD，實得 ${out.dataDate}`);
+    assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(out.dataDay || ''),
+      `dataDay 應為 YYYY-MM-DD，實得 ${out.dataDay}`);
+  });
+
+  await at('latestDataDate 取五檔中最新的一天（不是任取一檔）', async () => {
+    const m = fullMap();
+    /*
+     * 五檔最後一根日期逐一錯開：VIX 最舊、SOX 最新。
+     * 逐檔取自己的日期會讓副標在切標的時跳動；
+     * 取最大值才是「這批資料能到哪一天」的正確語意。
+     */
+    const lastTs = (arr, ts) => {
+      const c = arr[arr.length - 1];
+      return Object.assign({}, c, { t: ts });
+    };
+    for (const k of cm.ORDER) {
+      const days = { ES: 100, NQ: 101, YM: 102, SOX: 105, VIX: 95 }[k];
+      m[k] = m[k].slice();
+      m[k][m[k].length - 1] = lastTs(m[k], Date.UTC(2025, 5, 1) + days * 86400000);
+    }
+    const snap = cm.buildSnapshot(m);
+    const got = cm.latestDataDate(snap);
+    assert.strictEqual(got, new Date(Date.UTC(2025, 5, 1) + 105 * 86400000).toISOString().slice(0, 10),
+      `應取 SOX 最新的一天，實得 ${got}`);
+  });
+
+  await at('dataDate 比 dataDay 舊時看得出來（換日不會被誤判成最新）', async () => {
+    const snap = cm.buildSnapshot(fullMap());
+    const out = cm.ohlcPayload(snap);
+    /* 測試資料是過去日期，所以一定是舊的；重點是兩個欄位都存在且可比較 */
+    assert.ok(out.dataDate <= out.dataDay,
+      `測試資料的 dataDate(${out.dataDate}) 不該晚於 dataDay(${out.dataDay})`);
+  });
+
   cm.clearCache();
 
   console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===`);

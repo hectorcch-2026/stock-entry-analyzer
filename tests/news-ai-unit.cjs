@@ -1607,13 +1607,34 @@ t('P3 新區塊在資料缺席時必須隱藏，不得留下空殼', () => {
 
 t('P4 前端不得用紅綠表示新聞方向（漲跌語義會被誤讀）', () => {
   const css = fs.readFileSync(path.join(ROOT, 'public/styles.css'), 'utf8');
-  /* 只看新增的三塊樣式區段 */
-  const start = css.indexOf('.news-ai-kw-line');
-  const end = css.indexOf('/* ---------- ② 看好／看跌 雙欄');
-  assert.ok(start > 0 && end > start, '找不到新樣式區段');
+
+  /*
+   * 只檢查「看好／看跌」雙欄與關鍵字區塊，不掃整段新聞模組。
+   *
+   * ── 為什麼要收窄（原本的寫法會誤報）────────────────────
+   * 原本從 `.news-ai-kw-line` 掃到「② 看好／看跌 雙欄」註解為止。
+   * 那個範圍裡同時住著**合法的股價漲跌色**：
+   *   · .na-stock-pct.up / .down    — 個股漲跌幅，紅漲綠跌是本站在用
+   *   · .na-tag-leader「領漲」／ .na-tag-counter「逆勢」／ .na-tag-weak
+   *   · .na-badge-hot               — 熱門概念（用紅底強調熱度）
+   * 這些用 `--up`／`--down` 是**正確**的，卻被規則判成違規。
+   *
+   * 真正的「新聞方向」是 `.sides-bull`（看好）與 `.sides-bear`（看跌），
+   * 它們必須用藍／橘（--brand／--warn），不得用紅綠。
+   */
+  const start = css.indexOf('.sides-grid');
+  const end = css.indexOf('/* ---------- ③ 基本面解讀');
+  assert.ok(start > 0 && end > start, '找不到「看好／看跌」雙欄樣式區段');
   const zone = css.slice(start, end);
+
   assert.ok(!/var\(--up\)|var\(--down\)|--up-soft|--down-soft/.test(zone),
     '新聞方向不得使用 --up／--down（那是股價漲跌色）');
+
+  /* 正面驗證：必須真的用藍／橘區分兩欄，否則「不得用紅綠」會用灰色敷衍過去 */
+  assert.ok(/\.sides-bull[^}]*var\(--brand\)/.test(zone),
+    '「看好」欄應使用 --brand（藍）');
+  assert.ok(/\.sides-bear[^}]*var\(--warn\)/.test(zone),
+    '「看跌」欄應使用 --warn（橘）');
 });
 
 t('P5 複製全文必須用後端算好的純文字，不在前端重拼', () => {

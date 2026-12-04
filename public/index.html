@@ -47,11 +47,19 @@
       </div>
     </div>
 
-    <!-- 導航：K 線預測 / AI 選股 / 推介追蹤 / 宏觀與基本面 / 版塊輪動 /（詳情頁時才出現「詳情」） -->
+    <!-- 導航：
+         主頁 / K 線預測 / AI 選股 / 跳空突破池 / 推介追蹤 / 觀察清單 / 宏觀與基本面 / 版塊輪動
+         ＋（詳情頁時才出現「詳情」）
+
+         ⚠ 主頁加在**最前面**但不設 active：預設路由（空 hash）仍是 predict
+           （見 common.js parseHash 的說明）。若把它設成 active，使用者一進站
+           就會看到「主頁」被選中、內容卻是 K 線預測頁 —— 導覽與內容互相矛盾，
+           而且沒有任何錯誤訊息可以排查。 -->
     <nav class="main-nav" id="mainNav" aria-label="主要頁面">
+      <a href="#/home" data-route="home" class="nav-item">主頁</a>
       <a href="#/predict" data-route="predict" class="nav-item active">K 線預測</a>
       <a href="#/screen" data-route="screen" class="nav-item">AI 選股</a>
-      <a href="#/vcp" data-route="vcp" class="nav-item">VCP 突破</a>
+      <a href="#/vcp" data-route="vcp" class="nav-item">跳空突破池</a>
       <a href="#/tracker" data-route="tracker" class="nav-item">推介追蹤</a>
       <a href="#/watch" data-route="watch" class="nav-item">觀察清單</a>
       <a href="#/macro" data-route="macro" class="nav-item">宏觀與基本面</a>
@@ -67,6 +75,64 @@
 </header>
 
 <main class="wrap">
+
+  <!-- ============ 上欄：市場脈動（常駐，全站可見）============
+       放在 topbar 之下、所有視圖之上，用 position:sticky 貼著。
+
+       為什麼要獨立於任何一頁：
+         它是「大盤現在長什麼樣」的一句話，使用者切到哪一頁都該看到。
+         舊版把這五檔藏在 K 線預測頁的 cf-grid 裡，等於只有逛那一頁的
+         人才知道大盤燈號。
+
+       為什麼資料源是 /api/pulse 而不是 /api/confluence/ohlc：
+         後者回整包 K 線（每檔 160 根 × 6 欄）。上欄只要五個數字，
+         每頁都為此拉一張圖並不合理。pulse 複用同一份 10 分鐘快取，
+         只挑出現價與漲跌，額外成本近乎為零。
+
+       為什麼先留空殼再填值：
+         骨架先出來，資料到了再填。反過來會讓首屏閃一個空框。
+       ============================================================ -->
+  <div id="pulseBar" class="pulse-bar" role="region" aria-label="市場脈動" hidden>
+    <div class="pulse-inner" id="pulseInner">
+      <!-- 五個報價膠囊由 pulse.js 填入 -->
+    </div>
+    <div class="pulse-meta" id="pulseMeta" hidden></div>
+  </div>
+
+  <!-- ============ 三欄工作台骨架 ============
+       左 300（常駐觀察清單）／中（彈性，主舞台）／右 300（延伸資訊）
+
+       ⚠ 為什麼左右兩欄獨立於視圖容器之外：
+         它們是「常駐」的——切換模組時不重繪、不重抓。
+         若塞進各視圖內，每次切頁就得重新載入一次觀察清單。
+
+       ⚠ 為什麼中欄包住所有既有視圖，而不是重寫每一頁：
+         本階段（P0）只做骨架。既有 7 個視圖原封不動搬進中欄，
+         所以 #viewChart 等 id 與其內部所有節點完全不變——
+         測試鎖定的那些選擇器一個都不會失效。
+       ============================================================ -->
+  <div class="workbench" id="workbench">
+
+    <!-- 左欄：常駐觀察清單骨架（P0 先接上既有 /api/watchlist） -->
+    <aside class="rail rail-left" id="railLeft" aria-label="觀察清單">
+      <div class="rail-head">
+        <h2 class="rail-title">觀察清單</h2>
+        <span class="badge badge-neutral" id="railWtCount">—</span>
+      </div>
+      <div class="rail-body" id="railLeftBody">
+        <div class="rail-empty" id="railWtEmpty">
+          <p class="re-title">尚無觀察標的</p>
+          <p class="re-body">在「推介追蹤」頁把推介加進觀察，這裡就會常駐顯示。</p>
+        </div>
+        <ul class="rail-list" id="railWtList" hidden></ul>
+      </div>
+      <div class="rail-foot">
+        <a class="rail-add" href="#/watch">管理觀察清單 →</a>
+      </div>
+    </aside>
+
+    <!-- 中欄：主舞台。所有既有視圖都搬進這裡，內容完全不動。 -->
+    <div class="rail-center" id="railCenter">
 
   <!-- iOS 加入主畫面引導（僅 iOS Safari 未安裝時顯示） -->
   <aside id="iosInstallTip" class="install-tip" hidden aria-label="加入主畫面提示">
@@ -94,6 +160,99 @@
          或直接定位）。內容由 digest.js 產生，這裡只留空殼——
          空殼的 hidden 由該模組控制，避免「資料還沒到就先閃一個空框」。 -->
   <section id="daily-digest" class="daily-digest" aria-label="今日擇要" hidden></section>
+
+  <!-- ============ 檢視〇：主頁（#/home）============
+       規格 §3。三個標籤：新聞（預設）／市場／觀察清單。
+
+       ── 為什麼主頁是獨立視圖，而不是把 #viewChart 改一改 ─────────
+       規格 §2 的路由表把「主頁」與「個股分析」分成兩個模組。主頁要回答
+       「今天該看什麼」，個股分析要回答「這一檔能不能買」。兩者的資料
+       粒度、失敗模式、載入速度都不同（新聞 1–7 秒 vs 行情數百毫秒）。
+       塞在同一個容器裡，切換時會互相清掉對方的內容。
+
+       ── 為什麼主頁的 K 線是新容器（#homeChartCanvas）───────────
+       它有自己的一套狀態：目前選中的標的、週期（1H/1D/1W）、以及
+       「NEWS 態 / CHART 態」的切換。個股分析頁的 #priceChart 綁著
+       整套 18 張卡的分析結果（買區、機率、回測…），兩者共用一張
+       canvas 會讓「返回新聞」時把個股的圖一起帶走。
+
+       共用的是**繪圖模組**（lib/pattern-core 的幾何與 index-kline 的
+       畫法），不是 DOM。這也是規格 §3.7「把現有 SVG 移進 overlay」
+       之所以可行的原因：圖是資料，不是版面。
+
+       ── 為什麼整塊預設 hidden ────────────────────────────────
+       showView() 依路由逐一切換；主頁不在時若仍顯示，它會疊在所有
+       既有頁面之上。由 common.js 統一控制，不靠 CSS。 -->
+  <div id="viewHome" hidden>
+
+    <!-- NEWS 態 / CHART 態 的分界。兩者互斥，由 home.js 切 hidden。 -->
+    <div id="homeNews" class="home-news">
+
+      <div class="home-tabs" role="tablist" aria-label="主頁分頁">
+        <button class="home-tab is-active" id="tab-home-news" role="tab" aria-selected="true" aria-controls="panel-home-news" data-htab="news" type="button"><span class="home-tab-t">新聞</span><span class="home-tab-s">今日主要事件</span></button>
+        <button class="home-tab" id="tab-home-market" role="tab" aria-selected="false" aria-controls="panel-home-market" data-htab="market" tabindex="-1" type="button"><span class="home-tab-t">市場</span><span class="home-tab-s">指數與寬度</span></button>
+        <button class="home-tab" id="tab-home-watch" role="tab" aria-selected="false" aria-controls="panel-home-watch" data-htab="watch" tabindex="-1" type="button"><span class="home-tab-t">觀察清單</span><span class="home-tab-s">我的標的</span></button>
+      </div>
+
+      <!-- ── 標籤一：新聞 ─────────────────────────────────────
+           內容由 home.js 從 /api/news/digest 填入（全市場粒度）。
+           為什麼不在 HTML 裡寫死骨架：
+             三塊（主要新聞／敘事／影響標的）的顯示與否取決於資料，
+             例如取不到 tier1 來源時要多一行 caveat。寫死會讓
+             「有資料」與「沒資料」共用同一份空殼，使用者分不出差別。 -->
+      <div class="tab-panel" id="panel-home-news" role="tabpanel" aria-labelledby="tab-home-news">
+        <div id="homeNewsBody" class="home-news-body">
+          <p class="re-body">正在載入今日新聞…</p>
+        </div>
+      </div>
+
+      <!-- ── 標籤二：市場 ───────────────────────────────────── -->
+      <div class="tab-panel" id="panel-home-market" role="tabpanel" aria-labelledby="tab-home-market" hidden>
+        <div id="homeMarketBody" class="home-market-body">
+          <p class="re-body">正在載入市場環境…</p>
+        </div>
+      </div>
+
+      <!-- ── 標籤三：觀察清單 ───────────────────────────────── -->
+      <div class="tab-panel" id="panel-home-watch" role="tabpanel" aria-labelledby="tab-home-watch" hidden>
+        <div id="homeWatchBody" class="home-watch-body">
+          <p class="re-body">正在載入觀察清單…</p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── CHART 態（規格 §3.5）──────────────────────────────
+         點左欄任一列就切到這裡：K 線取代新聞區。
+         返回新聞：按鈕、或 Esc。兩條路都要通，因為手機沒有 Esc。 -->
+    <div id="homeChartWrap" class="home-chart-wrap" hidden>
+      <div class="hc-bar">
+        <button type="button" id="hcBack" class="back-btn"><span aria-hidden="true">←</span> 返回新聞</button>
+        <span class="hc-sym" id="hcSym">—</span>
+        <span class="hc-px" id="hcPx">—</span>
+        <span class="hc-chg" id="hcChg">—</span>
+        <div class="hc-tf" role="group" aria-label="週期切換">
+          <button type="button" class="tf-btn" data-htf="1h">1H</button>
+          <button type="button" class="tf-btn is-active" data-htf="1d">1D</button>
+          <button type="button" class="tf-btn" data-htf="1wk">1W</button>
+        </div>
+        <button type="button" id="hcExpand" class="hc-expand" title="放大 K 線">⤢</button>
+      </div>
+
+      <!-- 圖表畫布。由 home.js 注入 <canvas> 與圖例。
+           為什麼是空容器：VIX 這類標的沒有成交量，量能副圖要自動消失；
+           寫死的話就得用 CSS 去藏一個不存在的東西。 -->
+      <div class="hc-canvas-wrap" id="hcCanvasWrap"></div>
+
+      <!-- 指標解讀帶（規格 §3.5 第 2 點）：
+           15 項指標橫向排列，點任一個展開該指標的 rationale 段落。
+           資料全部來自 /api/analyze 的 snapshot + rationale，
+           前端只做「指標 ↔ 段落」的查表，不重算任何指標。 -->
+      <div class="hc-ind-strip" id="hcIndStrip" role="list" aria-label="技術指標解讀"></div>
+      <div class="hc-ind-detail" id="hcIndDetail" hidden></div>
+    </div>
+
+  </div>
 
   <!-- ============ 檢視一：K 線預測 / 個股詳情 ============ -->
   <div id="viewChart">
@@ -531,18 +690,22 @@
 
         <!-- 時間區間切換 + 縮放控制 -->
         <div class="chart-tools">
-          <!-- 週期切換（日線／週線）。
+          <!-- 週期切換（日線／週線／小時）。
                刻意與右邊的「時間區間」分成兩組，因為它們是不同的維度：
-                 週期 = 一根 K 線代表多久（日／週）
+                 週期 = 一根 K 線代表多久（日／週／小時）
                  區間 = 看多長的一段（3 個月／1 年）
                合併成一組會讓人以為「週線」是某個時間長度。
-               週線資料 analyze 已經一起回傳（series.weekly），
-               所以切過去不必再打一次上游。 -->
+               日線與週線資料 analyze 已經一起回傳（series.daily / weekly），
+               所以切過去不必再打一次上游。
+               ⚠ 小時線**沒有**附在 analyze 裡（analyze 是日線口徑的完整分析，
+                 塞盤中資料會讓回應膨脹且改變既有 250 根斷言），
+                 切到小時線時另外向 /api/kline?interval=1h 取數。 -->
           <div class="range-group tf-group" role="group" aria-label="K 線週期">
             <button class="tf-btn active" data-tf="day" title="每根 K 線代表一個交易日">日線</button>
             <button class="tf-btn" data-tf="week" title="每根 K 線代表一週（分析中期趨勢用）">週線</button>
+            <button class="tf-btn" data-tf="hour" title="每根 K 線代表一小時，最多 250 根">小時</button>
           </div>
-          <div class="range-group" role="group" aria-label="時間區間">
+          <div class="range-group" id="rangeGroup" role="group" aria-label="時間區間">
             <button class="range-btn" data-range="3m">3 個月</button>
             <button class="range-btn" data-range="6m">6 個月</button>
             <button class="range-btn active" data-range="1y">1 年</button>
@@ -561,7 +724,7 @@
         </div>
         <p class="range-status" id="rangeStatus" hidden></p>
 
-        <!-- 顯示層切換（13 顆）。
+        <!-- 顯示層切換（14 顆）。
              ───────────────────────────────────────────────────
              這一組原本平鋪在圖表上方，佔掉一整列。移進來有兩個理由：
 
@@ -574,14 +737,18 @@
 
              用 <details> 而不是自己寫開合：原生元素就有鍵盤操作、
              螢幕閱讀器語意與「不用 JS 也能開」的好處。
-             預設收起，但**不刪除任何一顆**——13 個圖層功能全部保留。 -->
+             預設收起，但**不刪除任何一顆**——14 個圖層功能全部保留。 -->
         <details class="chart-layers" id="chartLayers">
           <summary class="chart-layers-sum">
             <span class="chart-layers-t">顯示圖層</span>
             <!-- 5 = state.overlays 的預設開啟數（ma/trend/levels/vp/fvg）。
                  這個數字由 app.js 的 updateLayersCount() 在 init 與每次
                  切換後覆寫；靜態值只是「JS 還沒跑」時的合理初值，
-                 兩者必須一致，否則摺疊標題會在載入瞬間說錯話。 -->
+                 兩者必須一致，否則摺疊標題會在載入瞬間說錯話。
+                 ⚠ 這個數字只數「資料圖層」，不含右端的「AI 分析」工具鈕：
+                 那顆改變的是互動模式（能不能框選），不是畫不畫某條線。
+                 把它算進來會讓「5 項開啟」在只開工具時變成「6 項」，
+                 而畫面上明明只看得到 5 條線。 -->
             <span class="chart-layers-c" id="chartLayersCount">5 項開啟</span>
           </summary>
           <div class="tab-group" role="group" aria-label="顯示層切換">
@@ -594,6 +761,14 @@
             <button class="tab active" data-overlay="fvg">FVG 缺口</button>
             <button class="tab" data-overlay="boll">布林</button>
             <button class="tab" data-overlay="vol">量能</button>
+            <!-- 進場型態：四種「供給枯竭 → 需求出現」的進場訊號。
+                 與見頂／見底刻意分成三個獨立圖層，因為三者回答的問題
+                 不同（減碼／止跌／進場），合併會讓只想找進場點的人
+                 被迫連減碼訊號一起看。
+                 計算走 lib/pattern-core.js，預設關閉——它的標記貼在
+                 K 線實體上，與既有 13 個圖層全開時會很擠。 -->
+            <button class="tab" data-overlay="pattern"
+                    title="進場型態：VCP 突破／高緊旗形／回踩吞沒／威科夫震倉（四種供給枯竭型進場訊號）">進場型態</button>
             <!-- 四工具：與「跨市場共振」頁同一套判讀法，計算走 /lib/cm-tools.js。
                  預設全部關閉 —— 見 app.js 的 overlays 說明（八階 Fib 是 8 條線，
                  全開會把 K 線淹掉）。想一次看齊用上方「四工具」模式按鈕。 -->
@@ -601,6 +776,25 @@
             <button class="tab tab-cm" data-overlay="fib" title="八階斐波那契：0／0.236／0.382／0.5／0.618／0.786／0.886／1">Fib 八階</button>
             <button class="tab tab-cm" data-overlay="chan" title="平行通道：最近兩個峰連線為上軌，平行下移為下軌">通道</button>
             <button class="tab tab-cm" data-overlay="gaps" title="未回補缺口（虛線框）與 Inside Bar（青色三角）">缺口／內包</button>
+            <!-- ── AI 分析：互動圖層中的「工具」，不是普通圖層 ──────────
+                 ⚠ 這一顆**刻意不帶 data-overlay**。
+                 app.js 有一個 document.querySelectorAll('.tab') 迴圈，
+                 它把每顆 .tab 的 dataset.overlay 當 key 去 toggle
+                 state.overlays[key]。若這顆也叫 data-overlay="ai"，
+                 那個迴圈會寫入 state.overlays.ai = true ——
+                 'ai' 不是圖層，updateLayersCount() 會多數一項、
+                 圖例多一格，而且**完全不會報錯**（物件多一個 key 是合法的）。
+                 沒有 dataset.overlay 時，那個迴圈的 key 是 undefined，
+                 state.overlays[undefined] 仍會被寫入一個 true，
+                 所以 range-analysis.js 裡的點擊處理用 stopPropagation
+                 斷開事件流，兩道防線都要有。
+                 視覺上用 tab-tool 與圖層鈕區隔：它改變的是「能不能框選」，
+                 不是「畫不畫某條線」。 -->
+            <button class="tab tab-tool" id="raToolBtn" type="button"
+                    aria-pressed="false"
+                    title="AI 分析：點選後才能在圖上拖曳框選一段進行分析（快捷鍵 A）">
+              <span class="tab-tool-i" aria-hidden="true">◎</span>AI 分析
+            </button>
           </div>
         </details>
       </header>
@@ -611,7 +805,7 @@
       <!-- 手勢說明。拖曳從「平移」改成「框選」之後，這一行若不改
            就是教使用者做錯事：他照著「拖曳平移」去拖，結果彈出分析面板。
            平移的替代手勢（Alt+拖曳）必須寫出來，否則等於把功能藏起來。 -->
-      <p class="chart-help">拖曳框選區間　·　Alt＋拖曳平移　·　滾輪／雙指縮放　·　聚焦圖表後可用 + − 方向鍵，0 重置</p>
+      <p class="chart-help">開啟「AI 分析」後拖曳框選區間（A 切換）　·　Alt＋拖曳平移　·　滾輪／雙指縮放　·　聚焦圖表後可用 + − 方向鍵，0 重置</p>
       <!-- A7：行動端固定資訊列。桌面端不顯示，量表在 ≤900px 才啟用。 -->
       <div class="chart-infobar" id="chartInfoBar" hidden aria-live="polite">
         <span class="cib-tag">選取</span>
@@ -658,14 +852,15 @@
       <header class="card-head">
         <h2>區域選取分析</h2>
         <p class="range-card-hint">
-          在下方 K 線圖上<a href="#priceChart" class="ra-jump" id="raJump">拖曳框選</a>一段，
+          先在圖表上方「顯示圖層」列點選 <b>AI 分析</b> 工具（快捷鍵 A），
+          再<a href="#priceChart" class="ra-jump" id="raJump">拖曳框選</a>一段，
           放開後立即顯示計量參數與 AI 說明
         </p>
       </header>
 
       <!-- 常駐狀態列：未選取時是操作提示，選取後顯示目前選了哪一段 -->
       <p class="ra-status" id="raStatus" role="status" aria-live="polite">
-        尚未選取　·　在圖上按住拖曳即可框選，放開後自動分析
+        AI 分析已啟用　·　在圖上按住拖曳即可框選一段，放開後自動分析
       </p>
 
       <!-- 最近一次選取的摘要（面板關閉後仍看得到，方便回顧） -->
@@ -1150,7 +1345,7 @@
         </div>
 
         <!--
-          VCP 突破標記（2026-12 新增）
+          跳空突破標記（2026-12 新增；原名「VCP 突破標記」，2026-12 改名消歧義）
 
           為什麼要一個勾選框而不是預設開啟：
             這個型態的有效性有明確的時間集中性——實測 n=12，2023–2024
@@ -1159,23 +1354,28 @@
             而不是預設塞給使用者再在角落寫免責聲明。
 
           為什麼說明文字寫這麼長：
-            這個勾選框會改變篩選結果——開啟後，符合 VCP 突破的標的
+            這個勾選框會改變篩選結果——開啟後，符合跳空突破的標的
             可以不受「距買區」上限限制（見 lib/screener.js 的豁免說明）。
             一個會改變結果的開關，必須在勾選當下就講清楚它改變了什麼，
             不能藏在文件裡。
+
+          ⚠ 它與下方「進場型態」的「VCP 突破」不是同一件事：
+            這裡的「跳空突破」＝跳空 + RVOL + CLV + BBW 分位（lib/vcp.js），
+            那裡的「VCP」＝ATR/箱體收縮後樞軸突破（v3.0，lib/pattern-core.js）。
+            兩者過去都叫「VCP」，同一列會出現兩個「VCP」徽章。
         -->
         <div class="sf-row sf-vcp-row">
           <label class="sf-check">
             <input type="checkbox" id="fVcp">
-            <span><strong>標記 VCP 突破</strong>（波動收縮後帶量跳空）</span>
+            <span><strong>標記跳空突破</strong>（放量跳空，與下方 VCP 型態不同）</span>
           </label>
           <p class="sf-vcp-note">
             開啟後：① 符合四條門檻（跳空 ≥2.5%、相對量 ≥1.8x、收盤位置 ≥0.80、布林寬度分位 &lt;15%）
-            的標的會加上 <span class="vcpbadge is-hit is-inline"><span class="vcpbadge-mark">VCP</span><span class="vcpbadge-score">88</span></span> 徽章；
+            的標的會加上 <span class="vcpbadge is-hit is-inline"><span class="vcpbadge-mark">跳空</span><span class="vcpbadge-score">88</span></span> 徽章；
             ② 這些標的<strong>不受「距買區」上限限制</strong>——突破當日價格必然遠離下方買區，
             那是型態定義而不是缺陷（實測 50% 的突破日 distAtr &gt; 3.0）。
             <br>
-            <span class="sf-vcp-warn">VCP 只是型態標記，不是買進訊號，也不參與技術評分與排序。</span>
+            <span class="sf-vcp-warn">跳空突破只是型態標記，不是買進訊號，也不參與技術評分與排序。</span>
           </p>
         </div>
 
@@ -1215,6 +1415,70 @@
               <span>只看分數 ≥ 此值（0 = 不設限；<strong>88</strong> 約剩 13 檔）</span>
             </label>
           </div>
+        </div>
+
+        <!--
+          進場型態篩選（2026-12，規格 v3.0）。
+
+          ── 為什麼與「見底結構」分開，不合併成一個開關 ──────────
+          「見底結構」問的是「這個底部值不值得看」（左側，還沒漲）；
+          「進場型態」問的是「今天是不是進場點」（右側，已經在動）。
+          一檔股票可以底部結構極佳但今天沒有訊號（還沒突破），
+          也可以今天剛突破但底部結構普通。合併就無法表達
+          「我只要今天有訊號的」這個獨立且常見的需求。
+
+          ── 為什麼預設關閉，而且說明必須寫出實測檔數 ────────────
+          四型態任一命中在 S&P 500 母體的機率是「個位數檔／500」。
+          預設開啟會讓選股頁常常一片空白，使用者會以為壞了。
+          寫出數字，他才知道一片空白是預期行為，而不是故障。
+
+          ── 為什麼四個型態用勾選而不是下拉 ──────────────────────
+          使用者常要看「兩個最強的」（HTF + VCP），有時要看「全部」。
+          勾選可以多選、也可以全不勾（= 不限型態）；下拉得做多選 UI，
+          而原生 <select multiple> 的可用性在行動裝置上很差。
+        -->
+        <div class="sf-row sf-pattern-row">
+          <label class="sf-check">
+            <input type="checkbox" id="fPattern">
+            <span><strong>只看有進場型態</strong>（今日最新一根出現訊號）</span>
+          </label>
+          <p class="sf-pattern-note">
+            由 v3.0 掃描引擎判定，四種型態：
+            <strong>VCP 突破</strong>（波動率三級收縮後放量突破）、
+            <strong>高緊旗形</strong>（急升後高位窄幅整理再突破）、
+            <strong>回踩吞沒</strong>（均線支撐的看漲吞沒 K 線）、
+            <strong>威科夫震倉</strong>（假跌破後收回）。
+            <br>
+            全數訊號都已先過三道全域濾網：股價 ≥ <strong>$5</strong> 且 20 日均額 ≥
+            <strong>$1000 萬</strong>、止損空間 <strong>≤ 8%</strong>、資料需 ≥ <strong>260 根</strong>日線。
+            <br>
+            <span class="sf-pattern-warn">型態成立代表「今天是進場點」，不代表該買——仍需經風控層。</span>
+            <br>
+            <span class="sf-pattern-distinct">此處的「VCP」指波動收縮型態，與上方「跳空突破」<strong>不是同一套判定</strong>。</span>
+          </p>
+          <div class="sf-pattern-types">
+            <span class="sf-pattern-types-label">限定型態（不勾 = 不限）：</span>
+            <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="HTF"><span>高緊旗形</span></label>
+            <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="VCP"><span>VCP 突破</span></label>
+            <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="ENGULF"><span>回踩吞沒</span></label>
+            <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="SPRING"><span>威科夫震倉</span></label>
+          </div>
+          <!--
+            準命中（2026-12 新增）。
+
+            為什麼需要這個開關：v3.0 的 VCP / 高緊旗形極嚴格，實測
+            495 檔 × 2 年日線各 0 次完整命中。若只收「完整成立」，
+            開了型態篩選幾乎永遠是空清單，使用者會以為功能壞了。
+            勾選後改為「完整成立，或差 3 條以內」都收，並在型態欄
+            以虛線徽章 + 分數（如 5/8）標明還差幾條。
+
+            ⚠ 這不是放寬型態定義：完整成立仍是唯一的「成立」判定，
+              差 3 條的只是被一起列出來，且一定標示「差 N 條」。
+          -->
+          <label class="sf-check sf-pattern-near">
+            <input type="checkbox" id="fPatternNear">
+            <span>同時顯示<strong>準備中</strong>的型態（差 3 條以內）</span>
+          </label>
         </div>
 
         <div class="sf-actions">
@@ -1359,6 +1623,21 @@
                   都已在後端 SORTABLE 中，前端點欄頭即可用。
               -->
               <th class="num st-sort st-trough" data-sort="troughScore" title="新鮮見底 + 趨勢階梯 + 波動收斂，三者同時成立才有分數">見底 <span class="sort-ind"></span></th>
+              <!--
+                進場型態欄（2026-12，規格 v3.0）。
+
+                為什麼緊接在「見底」之後：
+                  兩者是一組對照——見底回答「底部值不值得看」（左側），
+                  型態回答「今天是不是進場點」（右側）。並排讓使用者
+                  一眼看出這檔是「底部好但還沒動」還是「已經在動了」。
+
+                為什麼有 data-sort：
+                  pattern 與 patternRisk 都已在後端 SORTABLE 中。
+                  pattern 按型態強度排（HTF > VCP > ENGULF > SPRING），
+                  patternRisk 按止損空間由小到大排。前端 sortRows 有
+                  同一份 PATTERN_RANK，本地重排才會一致。
+              -->
+              <th class="num st-sort st-pattern" data-sort="pattern" title="今天有哪一種進場型態；點欄頭按型態強度排序（高緊旗形 > VCP > 回踩吞沒 > 威科夫震倉）">型態 <span class="sort-ind"></span></th>
               <!--
                 交易計畫欄：建議股數（主）+ 目標價（次）。
                 刻意不下 data-sort —— 股數不是一個可以排序的「好壞」指標
@@ -1648,16 +1927,25 @@
 
   </div><!-- /#viewWatch -->
 
-  <!-- ============ 檢視：VCP 跳空突破候選池 ============
+  <!-- ============ 檢視：跳空突破候選池 ============
        這是一份【候選清單】，不是買進訊號。
        頁面上的每一處說明都刻意保留「不是訊號」這四個字，
-       因為這個模型最容易被誤用的方式，就是被當成「今天買這些」。 -->
+       因為這個模型最容易被誤用的方式，就是被當成「今天買這些」。
+
+       ⚠ 命名消歧義（2026-12）：
+         這一頁的「跳空突破」與 AI 選股的「VCP 突破」是**兩套不同的
+         策略**，只是共用「量能放大」這一個想法：
+           跳空突破（本頁）＝ 跳空 ≥2.5% + RVOL ≥1.8x + CLV ≥0.80
+                            + BBW 分位 <15%
+           VCP 突破（v3.0）＝ ATR/箱體收縮 + 樞軸突破 + 量能枯竭
+         兩者過去都叫「VCP」，在同一列上會出現兩個「VCP」徽章，
+         使用者無法分辨。現改為「跳空」與「VCP」兩個詞。 -->
   <div id="viewVcp" hidden>
 
     <!-- 標題與狀態 -->
-    <section class="card vcp-head-card" aria-label="VCP 候選池狀態">
+    <section class="card vcp-head-card" aria-label="跳空突破候選池狀態">
       <header class="card-head">
-        <h2>VCP 跳空突破 — 候選池</h2>
+        <h2>跳空突破 — 候選池</h2>
         <span class="badge badge-neutral" id="vcpKey">—</span>
       </header>
 
@@ -1702,7 +1990,7 @@
     </section>
 
     <!-- 候選清單 -->
-    <section class="card vcp-list-card" aria-label="VCP 候選清單">
+    <section class="card vcp-list-card" aria-label="跳空突破候選清單">
       <header class="card-head">
         <h2>候選清單</h2>
         <span class="badge badge-neutral" id="vcpListBadge">—</span>
@@ -2253,7 +2541,31 @@
 
   </div><!-- /#viewRrg -->
 
+    </div><!-- /#railCenter -->
+
+    <!-- 右欄：延伸資訊（P0 留空）。
+         規格 §3.1 說明：主頁此欄留空（或放「今日擇要」的關鍵指標），
+         讓新聞區視覺上左右對稱居中。
+         ⚠ P0 階段先保留為空殼並 hidden。理由：現有的 #daily-digest
+         由 digest.js 產生、且被 e2e-daily-digest.cjs 以 id 鎖定，
+         把它搬進右欄會動到既有渲染流程——那是後續階段（P1 主頁模組）
+         的事，不該混進 P0 的骨架變更。 -->
+    <aside class="rail rail-right" id="railRight" aria-label="延伸資訊" hidden>
+      <div class="rail-head">
+        <h2 class="rail-title">延伸資訊</h2>
+      </div>
+      <div class="rail-body" id="railRightBody"></div>
+    </aside>
+
+  </div><!-- /#workbench -->
+
 </main>
+
+<!-- 手機版左欄抽屜的開關與遮罩（僅 820px 以下顯示） -->
+<button type="button" class="rail-toggle" id="railToggle" aria-controls="railLeft" aria-expanded="false">
+  觀察清單
+</button>
+<div class="rail-backdrop" id="railBackdrop" hidden></div>
 
 <script src="/common.js"></script>
 <!-- 冷啟動緩衝層：必須排在 app.js 之前。
@@ -2275,6 +2587,19 @@
      合併會變成一支到處 if 的函式，而下一次改參數時很容易只改到一邊。
      必須在 signal-bundle 之前載入（後者會讀 window.TroughCore）。 -->
 <script src="/lib/trough-core.js"></script>
+<!-- 進場型態核心：四種「供給枯竭 → 需求出現」的進場訊號
+     （VCP 突破／高緊旗形／回踩吞沒／威科夫震倉）。
+
+     ── 為什麼獨立於 peak-core 與 trough-core ──────────────────
+     那兩支回答的是「這裡是不是轉折」（找已發生的高點與低點，
+     事後確認）。這支回答的是「現在能不能進場」（找正在成立的
+     突破或洗盤結束）。時間軸相反，混在一起會讓「該不該扣扳機」
+     被「上個月那個頂在哪」稀釋掉。
+
+     必須在 app.js 之前：drawChart 會讀 window.PatternCore.scanPatterns()。
+     若順序錯了，型態圖層會永遠顯示「型態核心未載入」——
+     而 console 完全乾淨（app.js 有做 typeof 守衛）。 -->
+<script src="/lib/pattern-core.js"></script>
 <!-- 信號整合層：把趨勢、見頂、見底、綜合評分合成「方向 + 風險 + 衝突清單」。
      同樣是單一來源——後端研究員的 kline_signals 工具呼叫的是同一支檔案，
      前端的摘要區塊也呼叫它，兩邊措辭與判定才會一致。
@@ -2321,6 +2646,15 @@
 <script src="/vcp.js"></script>
 <script src="/tracker.js"></script>
 <script src="/watchlist.js"></script>
+<!-- 上欄市場脈動 + 左欄常駐觀察清單 + 三欄骨架互動。
+     必須排在 watchlist.js 之後：它在 init 時讀 SA.watchlist.items()，
+     順序顛倒會讓左欄第一次渲染時 SA.watchlist 還是 undefined，
+     於是常駐清單永遠空白（且不會報錯）。 -->
+<script src="/pulse.js"></script>
+<!-- 主頁（#/home）。必須排在 common.js 之後（用 SA.onRoute 註冊）
+     且排在 pulse.js 之後：左欄點擊委派依賴 #railLeft 已存在的結構，
+     而 #railLeft 是靜態 HTML、由 pulse.js 負責填內容。 -->
+<script src="/home.js"></script>
 <script src="/macro.js"></script>
 <script src="/macro-charts.js"></script>
 <script src="/rrg-client.js"></script>

@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * VCP 突破標記 — 單元測試（全離線、零依賴）
+ * 跳空突破標記 — 單元測試（全離線、零依賴）
  *
  * 這一支鎖的是「標記規則」，不是「特徵算得對不對」（後者由
  * tests/vcp-unit.cjs 負責）。標記規則錯掉的後果與算錯特徵不同：
@@ -631,7 +631,7 @@ t('F5 flatten 把 vcpBreakout 逐欄搬出（不是整包塞進去）', () => {
     hit: true,
     near: false,
     score: 78.4,
-    label: 'VCP 突破',
+    label: '跳空突破',
     conditionsMet: 4,
     breakdown: [{
       key: 'gapPct', value: 0.04, threshold: 0.025,
@@ -643,7 +643,7 @@ t('F5 flatten 把 vcpBreakout 逐欄搬出（不是整包塞進去）', () => {
   assert.strictEqual(row.vcpHit, true);
   assert.strictEqual(row.vcpNear, false);
   assert.strictEqual(row.vcpScore, 78.4);
-  assert.strictEqual(row.vcpLabel, 'VCP 突破');
+  assert.strictEqual(row.vcpLabel, '跳空突破');
   assert.strictEqual(row.vcpConditionsMet, 4);
 });
 
@@ -664,7 +664,7 @@ t('F7 flatten 把 breakdown 的 score 由 0–1 轉成 0–100', () => {
    * 畫面上會出現「0.43」這種無法理解的數字。
    */
   const row = screener.flatten(mkAnalysis({
-    state: 'hit', hit: true, near: false, score: 78, label: 'VCP 突破',
+    state: 'hit', hit: true, near: false, score: 78, label: '跳空突破',
     conditionsMet: 4,
     breakdown: [{ key: 'gapPct', value: 0.04, threshold: 0.025, state: 'pass', score: 0.4286, display: '4.00%' }],
   }));
@@ -673,7 +673,7 @@ t('F7 flatten 把 breakdown 的 score 由 0–1 轉成 0–100', () => {
 
 t('F8 flatten 對缺值的 breakdown 項目保留 null（不當成 0）', () => {
   const row = screener.flatten(mkAnalysis({
-    state: 'unknown', hit: false, near: false, score: null, label: 'VCP 未判定',
+    state: 'unknown', hit: false, near: false, score: null, label: '跳空未判定',
     conditionsMet: 0,
     breakdown: [{ key: 'bbwPct', value: null, threshold: 0.15, state: 'unknown', score: null, display: null }],
   }));

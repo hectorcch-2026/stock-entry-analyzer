@@ -118,9 +118,10 @@ function intersects(a, b, tol) {
       activeCount: document.querySelectorAll('.tab[data-overlay].active').length,
     };
   });
-  ok(layers.isDetails, '13 顆圖層收進 <details>（不再占用一整列）');
+  ok(layers.isDetails, '14 顆圖層收進 <details>（不再占用一整列）');
   ok(layers.open === false, '預設收起');
-  ok(layers.tabCount === 13, '13 顆圖層一顆都沒少', String(layers.tabCount));
+  // 14 = 13 個既有圖層 + 進場型態（v1.0.52 新增）
+  ok(layers.tabCount === 14, '14 顆圖層一顆都沒少', String(layers.tabCount));
   ok(layers.overlays.indexOf('fib') >= 0 && layers.overlays.indexOf('trough') >= 0,
     '關鍵圖層（fib / trough）仍在', layers.overlays.join(','));
   /* 標題上的「N 項開啟」必須與實際 active 數一致 */

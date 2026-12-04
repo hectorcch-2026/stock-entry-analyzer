@@ -64,6 +64,18 @@ const inkOf = () => p.evaluate(() => {
   for(let i=3;i<d.length;i+=400) if(d[i]>0) n++; return n;
 });
 console.log('4) canvas 墨水 (預設 ma+levels):', await inkOf());
+/* 圖層鈕另外收在 <details class="chart-layers" id="chartLayers"> 裡（預設收起）。
+   收起的 <details> 子節點 Playwright 一律判定不可見，點不到；
+   先展開——這也真實使用者的操作路徑（想看圖層就先打開摺疊）。
+   若已展開（open 為 true）則不重複點擊，避免把它又關起來。 */
+const openLayers = await p.evaluate(() => {
+  const d = document.getElementById('chartLayers');
+  if (!d) return false;
+  if (!d.open) d.querySelector('summary').click();
+  return true;
+});
+if (!openLayers) throw new Error('找不到 #chartLayers，無法切換顯示圖層');
+await p.waitForTimeout(300);
 for (const t of ['boll','vol']) { await p.click(`.tab[data-overlay="${t}"]`); await p.waitForTimeout(500); }
 console.log('4b) canvas 墨水 (+boll+vol):', await inkOf(), '| legend:', (await p.textContent('#chartLegend')).slice(0,90));
 

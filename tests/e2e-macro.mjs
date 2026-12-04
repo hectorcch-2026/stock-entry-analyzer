@@ -449,6 +449,10 @@ const nav = await pr.evaluate(() => ({
   items: [...document.querySelectorAll('.main-nav .nav-item')].map((a) => ({
     text: a.textContent.trim(), href: a.getAttribute('href'), active: a.classList.contains('active'),
     hidden: a.hidden || getComputedStyle(a).display === 'none',
+    // 標記層級的 hidden 屬性：用來區分「刻意不放進導航」的預留項
+    // （#/stock 的「個股詳情」是 nav-detail，只在詳情頁被揭示），
+    // 與「本來該顯示、卻被版面或 CSS 意外藏起來」──後者才是 regression。
+    attrHidden: a.hasAttribute('hidden'),
   })),
   navOverflow: (() => {
     const n = document.querySelector('.main-nav');
@@ -462,7 +466,21 @@ const nav = await pr.evaluate(() => ({
 }));
 
 const navVisible = nav.items.filter((n) => !n.hidden);
-check('導航含 4 個可見項目（含宏觀）', navVisible.length === 4, JSON.stringify(navVisible.map((n) => n.text)));
+/* 原本這裡寫死 === 4，那是導航只有 4 項的年代的數字。
+   導航陸續加入跳空突破池／推介追蹤／觀察清單／版塊輪動／宏觀後已成 7 項，
+   寫死數字每加一個模組就得改測試，卻沒有測到任何真正的風險。
+
+   真正的不變式有兩條：
+   ① 凡「標記上沒寫 hidden」的導航項，都必須真的顯示出來
+      （若被 CSS 或版面意外藏住，就是 regression）。
+   ② 可見項至少 4 個，模組沒有被悄悄合併或移除。
+   刻意預留的 nav-detail（#/stock 的「個股詳情」）本來就帶 hidden，不算失敗。 */
+const shouldShow = nav.items.filter((n) => !n.attrHidden);
+const renderedHidden = shouldShow.filter((n) => n.hidden);
+check('導航項目皆可見（無被隱藏者）', renderedHidden.length === 0,
+  `意外隱藏：${JSON.stringify(renderedHidden.map((n) => n.text))}`);
+check('導航至少 4 項（模組未倒退合併）', navVisible.length >= 4,
+  JSON.stringify(navVisible.map((n) => n.text)));
 check('導航含「宏觀基本面」', navVisible.some((n) => /宏觀/.test(n.text)), JSON.stringify(navVisible.map((n) => n.text)));
 check('首頁宏觀 view 保持隱藏', nav.macroHidden === true);
 check('首頁螢幕選股 view 保持隱藏', nav.screenHidden === true);

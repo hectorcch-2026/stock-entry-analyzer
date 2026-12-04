@@ -151,13 +151,24 @@
    *   併進詳情頁會導致換一檔股票就重抓一次 FRED，且兩者的失敗模式
    *   完全不同（K 線逾時 vs SEC 逾時），混在一起會互相牽連。
    */
-  var ROUTES = { predict: 'predict', screen: 'screen', vcp: 'vcp', macro: 'macro', rrg: 'rrg', watch: 'watch', detail: 'detail' };
+  var ROUTES = { home: 'home', predict: 'predict', screen: 'screen', vcp: 'vcp', macro: 'macro', rrg: 'rrg', watch: 'watch', detail: 'detail' };
 
   function parseHash() {
     var h = String(location.hash || '').replace(/^#\/?/, '');
     if (!h) return { name: 'predict', symbol: null };
     var parts = h.split('/').filter(Boolean);
     var head = parts[0];
+    /*
+     * #/home ── 規格 §2 的主頁。
+     *
+     * 為什麼它不是預設路由（空 hash 仍回 predict）：
+     *   空 hash 的舊行為是「K 線預測頁」。改成 home 會讓
+     *     · 11 個以 `/` 為起點的既有測試全部要改
+     *     · 以 `/?symbol=` 分享進來的舊連結要多繞一層
+     *   而這些都不是本階段要處理的事（P3/P4 之後再評估切換預設）。
+     *   #/home 現在是**明確可達**的路由：導覽列與主頁內互鏈都指向它。
+     */
+    if (head === 'home') return { name: 'home', symbol: null };
     if (head === 'screen') return { name: 'screen', symbol: null };
     if (head === 'vcp') return { name: 'vcp', symbol: null };
     if (head === 'tracker') return { name: 'tracker', symbol: null };
@@ -167,6 +178,19 @@
       return { name: 'macro', symbol: parts[1] ? decodeURIComponent(parts[1]) : null };
     }
     if (head === 'detail') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null };
+    /*
+     * #/stock/:symbol —— 規格 §2 指定的個股分析路由。
+     *
+     * 為什麼不直接改掉 detail、而是並存：
+     *   舊連結（通知信、書籤、推介頁）都指向 #/detail/。直接改會讓它們
+     *   全部失效，而使用者只會看到「回首頁」。這裡讓 #/stock/ 先成為
+     *   別名（目標路由），#/detail/ 保留為舊鏈接的相容路徑；
+     *   真正把內部所有 detail 換成 stock 是模組重構（P2）的事。
+     *
+     * 對 showView 而言兩者共用同一個 #viewChart 容器（見 dispatch 的
+     *   fallback），所以符合 tests 對「每個路由都要對應到既有容器」的要求。
+     */
+    if (head === 'stock') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null };
     return { name: 'predict', symbol: null };
   }
 
@@ -182,7 +206,7 @@
     });
   }
 
-  var handlers = { onPredict: null, onScreen: null, onVcp: null, onTracker: null, onWatch: null, onMacro: null, onRrg: null, onDetail: null };
+  var handlers = { onHome: null, onPredict: null, onScreen: null, onVcp: null, onTracker: null, onWatch: null, onMacro: null, onRrg: null, onDetail: null };
 
   /** 由 app.js / screen.js / macro.js 註冊各自的進場處理 */
   SA.onRoute = function (map) {
@@ -197,6 +221,7 @@
   };
 
   function showView(name) {
+    var home = document.getElementById('viewHome');
     var chart = document.getElementById('viewChart');
     var screen = document.getElementById('viewScreen');
     var vcp = document.getElementById('viewVcp');
@@ -204,6 +229,7 @@
     var macro = document.getElementById('viewMacro');
     var rrgView = document.getElementById('viewRrg');
     var watch = document.getElementById('viewWatch');
+    if (home) home.hidden = name !== 'home';
     if (chart) chart.hidden = name !== 'chart';
     if (screen) screen.hidden = name !== 'screen';
     if (vcp) vcp.hidden = name !== 'vcp';
@@ -217,7 +243,8 @@
 
   function dispatch() {
     var r = parseHash();
-    var view = r.name === 'screen' ? 'screen'
+    var view = r.name === 'home' ? 'home'
+      : r.name === 'screen' ? 'screen'
       : (r.name === 'vcp' ? 'vcp'
         : (r.name === 'tracker' ? 'tracker'
           : (r.name === 'macro' ? 'macro'
@@ -245,7 +272,8 @@
 
     lastDispatched = sig;
 
-    if (r.name === 'screen' && handlers.onScreen) handlers.onScreen();
+    if (r.name === 'home' && handlers.onHome) handlers.onHome();
+    else if (r.name === 'screen' && handlers.onScreen) handlers.onScreen();
     else if (r.name === 'vcp' && handlers.onVcp) handlers.onVcp();
     else if (r.name === 'tracker' && handlers.onTracker) handlers.onTracker();
     else if (r.name === 'macro' && handlers.onMacro) handlers.onMacro(r.symbol);

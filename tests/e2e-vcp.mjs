@@ -42,7 +42,7 @@ await p.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
 await p.waitForTimeout(1200);
 
 const navCount = await p.locator('#mainNav [data-route="vcp"]').count();
-ok(navCount === 1, '左側導航有「VCP 突破」項目', `找到 ${navCount} 個`);
+ok(navCount === 1, '左側導航有「跳空突破池」項目', `找到 ${navCount} 個`);
 
 // 點導航進頁面
 await p.click('#mainNav [data-route="vcp"]');

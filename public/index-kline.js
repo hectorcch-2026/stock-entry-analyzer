@@ -108,6 +108,24 @@
     raf: 0,
     /* 週線資料是否已載入過（切回日線時可省一次請求，但仍以快取為準） */
     dataByIv: {},
+    /*
+     * dataAtByIv：dataByIv 每一筆的寫入時間。
+     *
+     * ── 為什麼一定要有這個（這是一個真實被回報的 bug）──────────
+     * 原本 dataByIv 只有內容、沒有時間，load(false) 只要命中就不管
+     * 多久之前抓的都直接拿來畫。於是使用者的實際體驗是：
+     *
+     *   早上 9:30 開首頁 → 圖上畫到 9:30 那根
+     *   → 切去別的頁面做別的事（可能是好幾個鐘頭）
+     *   → 回到首頁：圖還在、數字還在、console 乾淨，
+     *     但**畫的仍是 9:30 的資料**，看起來完全正常。
+     *
+     * 使用者能看到的唯一線索是「K 線最後一根的日期」，而副標
+     * 原本連日期都沒印。所以修法分兩半：這裡記時間設上限，
+     * 副標負責把「資料至哪天」講出來。
+     */
+    dataAtByIv: {},
+    refreshing: false,
   };
 
   function $(id) { return document.getElementById(id); }
@@ -144,11 +162,61 @@
     return Math.round(v).toLocaleString('en-US');
   }
 
-  function fmtDate(t) {
+  /**
+   * 週期的中文名。
+   *
+   * ── 為什麼要抽成一支 ────────────────────────────────────────
+   * 原本「日線／週線」這個二選一的字串在檔案裡出現三次
+   * （render 的載入提示、subLine 的口徑、subLine 的根數說明），
+   * 每次都寫成 `x === '1wk' ? '週線' : '日線'`。
+   *
+   * 加上第三個值（1h）之後，那個三元式會把「1h」誤判成「日線」——
+   * 於是使用者切到小時線，副標卻寫「日線 · 共 250 根」。
+   * 圖是對的、數字是對的，只有那一行說明是錯的，最難察覺。
+   * 集中在這裡就只有一個地方要維護。
+   */
+  var IV_LABEL = { '1d': '日線', '1wk': '週線', '1h': '小時線' };
+  function ivLabel(iv) {
+    return IV_LABEL[iv] || IV_LABEL['1d'];
+  }
+
+  /**
+   * 時間軸與提示框的日期格式。
+   *
+   * ── 為什麼小時線不能沿用 M/D ────────────────────────────────
+   * 一天有 6.5~24 根小時 K，若只印「12/4」，X 軸上連續五個標籤
+   * 會是同一串「12/4」——看起來像壞掉，而且完全無法分辨是哪個時段。
+   * 小時線必須帶上「時:分」。
+   *
+   * 用 zh-TW 的 24 小時制（例如 12/4 09:30）而非 12h AM/PM：
+   * 全站其他時間顯示都用 24 小時制，混用會讓同一個時刻出現兩種寫法。
+   */
+  var pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
+  function fmtTick(t, iv) {
     if (!t) return '';
     var d = new Date(t);
     if (isNaN(d.getTime())) return '';
-    return (d.getMonth() + 1) + '/' + d.getDate();
+    var md = (d.getMonth() + 1) + '/' + d.getDate();
+    if (iv === '1h') return md + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    return md;
+  }
+
+  /**
+   * 提示框裡的完整時間。
+   *
+   * 日期層級給「2026/12/4」（可以只有日期），小時線一定要帶時刻 ——
+   * 游標提示正是使用者用來確認「這根是幾點」的地方，只給日期等於
+   * 沒有回答他的問題。
+   */
+  function fmtFullTime(t, iv) {
+    if (!t) return '';
+    var d = new Date(t);
+    if (isNaN(d.getTime())) return '';
+    if (iv === '1h') {
+      return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate()
+        + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    }
+    return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
   }
 
   /* ---------------- 骨架 ---------------- */
@@ -168,6 +236,10 @@
           + '" role="tab" data-key="' + k + '" aria-selected="' + (k === state.key) + '">' + k + '</button>';
       }).join('')
       + '      </div>'
+      + '      <button type="button" class="hk-gear hk-refresh" id="hkRefresh" '
+      + '        title="重新取得最新 K 線（同時繞過前端與伺服器快取）">'
+      + '        <span aria-hidden="true">&#8635;</span><span class="hk-gear-t">更新</span>'
+      + '      </button>'
       + '      <button type="button" class="hk-gear" id="hkGear" '
       + '        aria-expanded="false" aria-controls="hkPanel" title="圖表設定">'
       + '        <span aria-hidden="true">&#9881;</span><span class="hk-gear-t">圖表設定</span>'
@@ -210,9 +282,22 @@
       + '  <span class="hk-group-t">週期</span>'
       + '  <div class="hk-opts" id="hkIv">'
       + '    <button type="button" class="hk-opt' + (state.interval === '1d' ? ' active' : '') + '" '
-      + '      data-iv="1d" aria-pressed="' + (state.interval === '1d') + '">日線</button>'
+      + '      data-iv="1d" aria-pressed="' + (state.interval === '1d') + '" '
+      + '      title="每根 K 線代表一個交易日">日線</button>'
       + '    <button type="button" class="hk-opt' + (state.interval === '1wk' ? ' active' : '') + '" '
-      + '      data-iv="1wk" aria-pressed="' + (state.interval === '1wk') + '">週線</button>'
+      + '      data-iv="1wk" aria-pressed="' + (state.interval === '1wk') + '" '
+      + '      title="每根 K 線代表一週（分析中期趨勢用）">週線</button>'
+      /*
+       * 「小時」是最細的層級，排在最右（粒度由粗到細：日 → 週 → 小時
+       * 不符合直覺，所以順序刻意改成 日／週／小時 之後再想一次）。
+       *
+       * 最終順序維持「日、週、小時」：與個股頁的按鈕順序一致，
+       * 而兩張圖的按鈕順序不一致，會讓使用者在兩張圖之間切換時
+       * 每次都要重新找按鈕。一致性優先於「由粗到細」的排版美學。
+       */
+      + '    <button type="button" class="hk-opt' + (state.interval === '1h' ? ' active' : '') + '" '
+      + '      data-iv="1h" aria-pressed="' + (state.interval === '1h') + '" '
+      + '      title="每根 K 線代表一小時，最多 250 根">小時</button>'
       + '  </div>'
       + '</div>'
       + '<div class="hk-group">'
@@ -272,35 +357,88 @@
   /* ---------------- 取數 ---------------- */
 
   /**
+   * 前端快取的有效期。
+   *
+   * 取 2 分鐘的理由：這個值不是「行情延遲容忍度」，而是
+   * 「多快才值得再問一次伺服器」。伺服器端另有 10 分鐘的
+   * 資料快取，所以重問幾乎打不到上游；這裡設長了只會讓
+   * 「切走再切回來」看到舊圖，設短了頂多多一次本地 HTTP。
+   *
+   * ⚠ 這個 TTL 只是省流量的最佳化，不是正確性保證。
+   *   真正保證新鮮度的是 cacheKeyOf 帶了日期（伺服器端）
+   *   與副標印出「資料至 X」（使用者端）。
+   */
+  var LOCAL_TTL_MS = 2 * 60 * 1000;
+
+  /**
+   * 這筆前端快取還能不能用。
+   *
+   * 舊資料（沒有時間戳）一律視為過期 —— 這樣舊分頁在
+   * 熱更新到這個版本之後，第一次進首頁一定會重新抓，
+   * 不會沿用一個「不知道多久之前」的 body。
+   */
+  function localFresh(ivKey) {
+    var at = state.dataAtByIv[ivKey];
+    if (!at) return false;
+    return (Date.now() - at) < LOCAL_TTL_MS;
+  }
+
+  /**
    * 拿資料。
    *
    * ── force 的三種用途 ──────────────────────────────────────
-   *   load(false)         進頁／切標的：有快取就用快取
-   *   load(true)          重試按鈕：繞過伺服器 10 分鐘快取
+   *   load(false)         進頁／切標的：前端快取新鮮就用，否則重抓
+   *   load(true)          重試／重新整理：同時繞過前端與伺服器快取
    *   load(false, true)   切週期：前端快取不算數，但伺服器快取可以用
    *                       （同一組 range|interval 的資料仍然有效）
+   *
+   * @returns {Promise} 這次「取數」什麼時候結束。
+   *
+   * ── 為什麼要回傳 Promise（這是我自己的測試抓出來的 bug）──────
+   * 第一版把「更新」鈕的忙碌狀態收尾寫成 setInterval 輪詢
+   * state.loading，結果按鈕會多卡最多 100ms 才解鎖 —— 測試斷言
+   * 立刻檢查就紅了。輪詢本來就是錯的解法：它猜「什麼時候做完了」，
+   * 而這裡其實確切知道。回傳 Promise 讓呼叫端（按鈕）能精準地在
+   * 請求落地那一刻收尾，也讓 show() 之類的呼叫端日後有需要時
+   * 可以 await。
+   *
+   * 三條 early return 都回傳已解決的 Promise，呼叫端不必分辨
+   * 「這次是命中快取還是真的發了請求」。
    */
   function load(force, skipLocal) {
     var ivKey = state.interval;
-    if (!skipLocal && state.dataByIv[ivKey]) {
+    if (!force && !skipLocal && state.dataByIv[ivKey] && localFresh(ivKey)) {
       state.data = state.dataByIv[ivKey];
       state.dataIv = ivKey;
       state.error = null;
       state.loading = false;
       resetView();
       render();
-      return;
+      return Promise.resolve();
     }
-    if (state.loading) return;
+    if (state.loading) return Promise.resolve();
     state.loading = true;
     state.error = null;
     render();
 
+    /*
+     * 每個週期對應的取數區間。
+     *
+     * ── 為什麼小時線要另外一組 range ────────────────────────────
+     * 伺服器端的小時線只接受 5d / 1mo / 3mo（見 server.js 的白名單）。
+     * 若沿用日線的 1y／週線的 5y，伺服器會退回預設值 —— 不算錯，
+     * 但我們是**刻意**送一個無效值再靠後端兜底，那等於把約定
+     * 藏在兩處程式碼之間，日後改白名單時前端不會有任何提示。
+     *
+     * 直接送合法值，讓「前端要什麼」一眼可見。
+     * 1mo ≈ 144~474 根，最接近規格要求的 250 根上限。
+     */
+    var RANGE_OF_IV = { '1h': '1mo', '1wk': '5y', '1d': '1y' };
     var qs = '?interval=' + encodeURIComponent(ivKey)
-      + '&range=' + (ivKey === '1wk' ? '5y' : '1y')
+      + '&range=' + RANGE_OF_IV[ivKey]
       + (force ? '&refresh=1' : '');
 
-    SA.api('/api/confluence/ohlc' + qs).then(function (body) {
+    return SA.api('/api/confluence/ohlc' + qs).then(function (body) {
       state.loading = false;
       /*
        * 回應回來時，使用者可能已經又切了一次週期。
@@ -309,6 +447,7 @@
        * 而副標寫著週線、圖上是日 K，兩者都看起來正常。
        */
       state.dataByIv[ivKey] = body || null;
+      state.dataAtByIv[ivKey] = Date.now();
       if (state.interval !== ivKey) return;
       state.data = body || null;
       state.dataIv = ivKey;
@@ -317,8 +456,24 @@
     }).catch(function (err) {
       state.loading = false;
       if (state.interval !== ivKey) return;
+      /*
+       * 抓失敗時**不要**把失敗的回應寫進快取時間戳 ——
+       * 寫了的話 dataByIv 存的 {ok:false} 會被當成「新鮮資料」，
+       * 在 TTL 內切週期回來會立刻再看到一次失敗畫面，
+       * 而按重試又會因為命中前端快取而什麼都不做。
+       */
       state.error = err;
       render();
+      /*
+       * 刻意**不 rethrow**。
+       *
+       * 「更新」鈕只需要知道「什麼時候結束」，成功或失敗對它的
+       * 收尾動作是同一個（解除鎖定）；而錯誤畫面已由 render 畫出。
+       * 若在這裡 rethrow，其餘五個呼叫點（mount / show /
+       * visibilitychange / 切週期 / 重試）都會變成 unhandled
+       * rejection —— 在瀏覽器 console 留下一行紅字，卻沒有任何
+       * 使用者可見的差異。那是噪音，不是訊號。
+       */
     });
   }
 
@@ -379,7 +534,7 @@
     var stale = !state.loading && state.data && state.dataIv !== state.interval;
 
     if (state.loading || stale) {
-      msg = (state.interval === '1wk' ? '週線' : '日線') + '資料載入中…';
+      msg = ivLabel(state.interval) + '資料載入中…';
       msgCls = 'cmx-state-loading';
     } else if (state.error) {
       var de = SA.describeError ? SA.describeError(state.error) : null;
@@ -433,12 +588,72 @@
     if (tip && state.hover < 0) tip.hidden = true;
   }
 
+  /** 把 YYYY-MM-DD 印成 M/D（副標太窄，不寫年份） */
+  function fmtDay(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) return '';
+    return Number(m[2]) + '/' + Number(m[3]);
+  }
+
+  /**
+   * 「資料新鮮度」那一段。
+   *
+   * ── 為什麼副標一定要有這個 ─────────────────────────────────
+   * 使用者回報「K 線圖和標籤數據沒有更新」——而那個 bug 之所以
+   * 難以察覺，正是因為畫面上沒有任何一處寫出「這是哪一天的資料」。
+   * 圖有畫、數字有值、console 乾淨，切來切去都一樣，就只能靠
+   * 「K 線最後一根的日期」用眼睛比對。
+   *
+   * 這裡把三件事分開講清楚：
+   *   · 資料日（dataDate）  → 內容到哪一天為止
+   *   · 快取（cached）      → 這份是記憶體現成的，不是剛抓的
+   *   · 資料日 ≠ 今天        → 加上「休市或尚未更新」的訊號色
+   *
+   * 之所以不寫成「快取」兩個字就算了：命中快取時資料本來就是
+   * 同一天的，看不出過期；真正該警示的是「資料日比今天舊」。
+   */
+  function freshnessBits() {
+    var d = state.data;
+    if (!d) return '';
+    var bits = '';
+    var day = fmtDay(d.dataDate);
+    if (day) {
+      /*
+       * dataDay 是伺服器當下的 UTC 日期。兩者不同不代表一定壞 ——
+       * 週末、休市日、以及 VIX／SOX 常見的「晚一天」都會不同。
+       * 所以用中性文字「資料至」加上偏淡的顏色，而不是報錯紅字：
+       * 標記的目的在於可辨識，不在於製造恐慌。
+       *
+       * ── 實測確認不會在盤中誤報（別把這段當成沒用的註解）────
+       * 一開始擔心「美股盤中今天的日 K 還沒收，dataDate 必然落後
+       * 一天，於是每個交易日都會亮琥珀色」。實際不會，原因是
+       * dataDate 取的是**五檔的最新值**（見 latestDataDate）：
+       * 期指（ES/NQ/YM）幾乎 24 小時都在產生當日那根，
+       * 只有現貨指數（VIX/SOX）要等收盤。所以交易日多半
+       * dataDate === dataDay；真正會亮琥珀的是「整天都沒更新」
+       * 與週末（後者是正確且有用的：市場就沒開）。
+       */
+      var lagging = !!d.dataDay && !!d.dataDate && d.dataDate < d.dataDay;
+      bits += '<span class="hk-fresh' + (lagging ? ' is-lag' : '') + '">'
+        + '資料至 ' + esc(day) + '</span>';
+    }
+    if (d.cached) {
+      var age = Number(d.cacheAgeMs);
+      var ageTxt = (isFinite(age) && age >= 60000)
+        ? Math.round(age / 60000) + ' 分前快取'
+        : '快取';
+      bits += '<span class="hk-fresh is-cache">' + esc(ageTxt) + '</span>';
+    }
+    return bits;
+  }
+
   /**
    * 標題下方那行說明。
    *
-   * 放「現價 + 漲跌 + 當週期口徑」而不是固定文案：
+   * 放「現價 + 漲跌 + 當週期口徑 + 資料新鮮度」而不是固定文案：
    * 使用者在五檔之間來回切換，最想知道的就是「這檔現在多少、
-   * 今天是漲還是跌」。把它放在標題旁，切標的時不用移開視線。
+   * 今天是漲還是跌、這數字是什麼時候的」。把它放在標題旁，
+   * 切標的時不用移開視線。
    */
   function subLine() {
     var a = curAsset();
@@ -447,13 +662,13 @@
     var chg = last[1] ? ((last[4] - last[1]) / last[1]) * 100 : 0;
     var tint = chg > 0 ? '#d92b2b' : (chg < 0 ? '#0f9d58' : C.text);
     /* 口徑用「資料實際的週期」，不是使用者剛按下的那個 —— 見 render 的 stale 說明 */
-    var iv = state.dataIv === '1wk' ? '1wk' : '1d';
+    var iv = state.dataIv;
     return '<span class="hk-px">' + esc(fmt(last[4])) + '</span>'
       + '<span class="hk-chg" style="color:' + tint + '">'
       + (chg > 0 ? '+' : '') + chg.toFixed(2) + '%</span>'
       + '<span class="hk-meta">' + esc(a.label) + '（' + esc(a.ticker) + '）· '
-      + (iv === '1wk' ? '週線' : '日線') + ' · 共 ' + esc(a.bars) + ' 根'
-      + (state.data && state.data.cached ? ' · 快取' : '') + '</span>';
+      + ivLabel(iv) + ' · 共 ' + esc(a.bars) + ' 根</span>'
+      + freshnessBits();
   }
 
   function bindRetry() {
@@ -461,6 +676,46 @@
     if (!b || b.dataset.bound) return;
     b.dataset.bound = '1';
     b.addEventListener('click', function () { load(true, true); });
+  }
+
+  /**
+   * 「更新」鈕：強制重抓。
+   *
+   * ── 為什麼要在標題列放這顆，而不是只留設定面板的重試 ────────
+   * 重試鈕只在「載入失敗」時才出現，而這個 bug 的處境正好相反：
+   * 圖看起來完全正常，只是資料是舊的。使用者沒有任何入口可以
+   * 要求「再抓一次」，只能重新整理整頁 —— 而重新整理在
+   * 已安裝的 PWA 上還不一定真的重抓。
+   *
+   * 載入期間按鈕會 disable 並轉動，避免連點產生多個並行請求
+   * （伺服器端有快取擋著，但前端 state.loading 的競態會讓
+   * 早回來的舊回應蓋掉晚回來的新回應）。
+   */
+  function bindRefresh() {
+    var b = $('hkRefresh');
+    if (!b || b.dataset.bound) return;
+    b.dataset.bound = '1';
+
+    function settle() {
+      b.classList.remove('is-busy');
+      b.disabled = false;
+    }
+
+    b.addEventListener('click', function () {
+      if (state.loading) return;
+      b.classList.add('is-busy');
+      b.disabled = true;
+      /*
+       * 用 force=true：前端與伺服器快取都繞過。
+       * load 回傳 Promise，所以在請求真的落地那一刻解除鎖定 ——
+       * 不用輪詢猜時間（第一版用 setInterval，按鈕會多卡 100ms）。
+       * load 不論成功或失敗都不 rethrow（錯誤畫面由 render 畫），
+       * 所以 settle 直接掛在 then 的兩個分支上。
+       */
+      var p = load(true, true);
+      if (p && typeof p.then === 'function') p.then(settle, settle);
+      else settle();
+    });
   }
 
   /* ---------------- 繪製 ---------------- */
@@ -605,7 +860,12 @@
     ctx.fillStyle = C.axis;
     var stepX = Math.max(1, Math.round(n / 5));
     for (var xi = 0; xi < n; xi += stepX) {
-      ctx.fillText(fmtDate(series[xi][0]), xOf(xi), H - padB / 2);
+      /*
+       * 標籤用「資料實際的週期」（dataIv）而不是 state.interval ——
+       * 切換週期時資料還沒回來的那一瞬間，兩者不一致；若用
+       * state.interval，會拿新週期的格式去印舊週期的資料。
+       */
+      ctx.fillText(fmtTick(series[xi][0], state.dataIv), xOf(xi), H - padB / 2);
     }
 
     /* ---- 通道（最底層填色） ---- */
@@ -984,11 +1244,15 @@
       return;
     }
     var r = g.series[state.hover];
-    var d = new Date(r[0]);
     var chg = r[1] ? ((r[4] - r[1]) / r[1]) * 100 : 0;
     var cm = chg > 0 ? 'pos' : chg < 0 ? 'neg' : 'flat';
+    /*
+     * 時間用「資料實際的週期」格式化（見 fmtFullTime）。
+     * 小時線一定要帶時刻 —— 一天有 6.5~24 根，只印日期等於
+     * 沒回答使用者「這根是幾點」。
+     */
     tip.innerHTML = ''
-      + '<strong>' + (isNaN(d.getTime()) ? '' : d.toLocaleDateString('zh-TW')) + '</strong>'
+      + '<strong>' + esc(fmtFullTime(r[0], state.dataIv)) + '</strong>'
       + '<div>開 ' + fmt(r[1]) + '　高 ' + fmt(r[2]) + '</div>'
       + '<div>低 ' + fmt(r[3]) + '　收 ' + fmt(r[4]) + '</div>'
       + '<div>漲跌 <b class="' + cm + '">' + (chg > 0 ? '+' : '') + chg.toFixed(2) + '%</b></div>'
@@ -1162,6 +1426,9 @@
       gear.addEventListener('click', function () { setPanelOpen(!state.panelOpen); });
     }
 
+    /* 「更新」鈕（強制重抓，繞過兩層快取） */
+    bindRefresh();
+
     /*
      * 面板內的選項全部用**事件委派**掛在面板容器上。
      *
@@ -1267,6 +1534,30 @@
         }, 150);
       });
     }
+
+    /*
+     * 從背景回到前景時，若前端快取已過期就重抓。
+     *
+     * ── 為什麼 show() 不夠 ────────────────────────────────────
+     * show() 只在「路由從詳情頁切回首頁」時被呼叫。但最常見的
+     * 「看到舊資料」情境是 PWA／手機分頁被切到背景好幾個鐘頭、
+     * 再切回來 —— 這時路由沒變，show() 根本不會執行，於是
+     * 圖就一直是離開前那一刻的樣子。
+     *
+     * document.visibilityState 為 visible 表示使用者真的在看這個頁面；
+     * 只在「已掛載、有資料、快取過期、且沒在載入」時才動作，
+     * 避免無謂的重抓（例如只是短暫切到別的分頁）。
+     */
+    if (!state.visBound) {
+      state.visBound = 1;
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible') return;
+        var host = $('homeKline');
+        if (!host || host.hidden || !state.data) return;
+        if (state.loading || localFresh(state.dataIv)) return;
+        load(false);
+      });
+    }
   }
 
   /* ---------------- 對外：顯示 / 隱藏 ---------------- */
@@ -1300,12 +1591,20 @@
     if (!mount()) return;
     /*
      * 第一次進場 mount() 已觸發 load；之後再進來：
-     *   · 有資料 → 重繪（離開時容器 hidden，寬度量到 0，
-     *     canvas 被壓成最小值，不重繪會看到一張拉扁的圖）
-     *   · 沒資料且沒在載入 → 補抓一次
+     *   · 有資料但前端快取已過期 → 先照舊畫面重繪（不閃白），
+     *     同時背景重抓。這是最關鍵的一條：使用者很可能早上開過首頁，
+     *     中午從別頁回來，若這裡只 render() 不重抓，他看到的就是
+     *     早上的圖 —— 而且完全沒有跡象顯示它是舊的。
+     *   · 有資料且快取仍新鮮 → 只重繪（離開時容器 hidden，
+     *     寬度量到 0，canvas 被壓成最小值，不重繪會看到拉扁的圖）
+     *   · 沒資料且沒在載入 → 補抓
      */
-    if (state.data) render();
-    else if (!state.loading) load(false);
+    if (state.data) {
+      render();
+      if (!state.loading && !localFresh(state.dataIv)) load(false);
+      return;
+    }
+    if (!state.loading) load(false);
   }
 
   function hide() {
@@ -1315,11 +1614,40 @@
   }
 
   global.SA = global.SA || {};
+  /**
+   * 供外部切換標的（目前是上欄市場脈動點膠囊時使用）。
+   *
+   * 為什麼不讓上欄自己去找 .hk-tab 模擬點擊：
+   *   那是對另一支模組的 DOM 結構做假設——首頁圖哪天把標籤改成下拉選單，
+   *   上欄就會靜默失效（點下去沒反應，且不報錯）。走這支公開方法，
+   *   切換邏輯（重置視窗、更新 active、render）全部留在圖自己身上。
+   *
+   * @param {string} k  ES / NQ / YM / SOX / VIX
+   * @returns {boolean} 是否真的切換了
+   */
+  function selectKey(k) {
+    if (!k || ORDER.indexOf(k) < 0) return false;
+    if (k === state.key) return false;
+    state.key = k;
+    resetView();
+    var tabs = $('hkTabs');
+    if (tabs) {
+      Array.prototype.forEach.call(tabs.querySelectorAll('.hk-tab'), function (x) {
+        var on = x.dataset.key === k;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+    }
+    render();
+    return true;
+  }
+
   SA.homeKline = {
     show: show,
     hide: hide,
     load: load,
     render: render,
+    selectKey: selectKey,
     state: state,
     ORDER: ORDER,
     /* 供測試讀取：目前畫布的幾何與資料 */

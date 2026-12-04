@@ -528,6 +528,137 @@ t('E5 合成失敗時不讓整檔變成「分析失敗」', () => {
     'attachAction 沒有包 try/catch，失敗會拖垮整檔');
 });
 
+console.log('\n=== F 指標 → 解讀段落 的映射契約（2026-12 新增）===\n');
+
+/*
+ * ── 這一節在防什麼 ────────────────────────────────────────
+ *
+ * 規格 §3.5 要求主頁 CHART 態有「圖下指標解讀帶」：橫向列出
+ * analyze.snapshot 的各項指標，點任一個就展開它的解讀段落。
+ *
+ * 實作方式是給 buildRationale 的每一段加 keys: ['rsi','macd']，
+ * 建立「指標 → 段落」的多對多映射。前端只做查表，不重算任何東西。
+ *
+ * 這種映射的失敗模式跟本檔前面那幾條一模一樣：**完全靜音**。
+ *   · 段落忘了寫 keys → 點指標沒反應，畫面不會有任何錯誤
+ *   · keys 寫了一個 snapshot 沒有的名字 → 那個指標永遠查不到段落
+ *   · 某個指標不在任何段落的 keys 裡 → 它在解讀帶上點了不會展開
+ *
+ * 三種都不會 throw、不會 console.error，只是功能默默不存在。
+ * 所以必須用契約測試釘住。
+ */
+
+/** 取出 buildRationale 本體（到 return lines 為止） */
+function rationaleSource() {
+  const start = ANALYZER.indexOf('function buildRationale(');
+  assert.ok(start > 0, 'analyzer.js 找不到 buildRationale');
+  const end = ANALYZER.indexOf('return lines;', start);
+  assert.ok(end > start, '找不到 buildRationale 的 return lines');
+  return ANALYZER.slice(start, end);
+}
+
+/** 解析出每一段的 { title, keys } —— 用原始碼順序配對 */
+function rationaleSections() {
+  const src = rationaleSource();
+  const out = [];
+  /* 逐個 lines.push({...}) 區塊解析：title 必有，keys 可能漏 */
+  const re = /lines\.push\(\{\s*\n\s*title:\s*'([^']+)',\s*\n(\s*)keys:\s*\[([^\]]*)\],/g;
+  let m;
+  while ((m = re.exec(src))) {
+    out.push({
+      title: m[1],
+      keys: m[3].split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean),
+    });
+  }
+  return out;
+}
+
+/** 所有 lines.push({ 的數量（用來確認沒有段落漏寫 keys） */
+function pushCount() {
+  return (rationaleSource().match(/lines\.push\(\{/g) || []).length;
+}
+
+/** snapshot 白名單裡的鍵名 */
+function snapshotKeys() {
+  const block = snapshotBlock();
+  const keys = new Set();
+  const re = /^\s{6}([a-zA-Z_$][\w$]*)\s*(?=[,:])/gm;
+  let m;
+  while ((m = re.exec(block))) keys.add(m[1]);
+  return keys;
+}
+
+t('F1 每一段 rationale 都有 keys（漏一段就有一個指標點不動）', () => {
+  const sections = rationaleSections();
+  const total = pushCount();
+  assert.ok(total >= 6, `buildRationale 的段落數異常（${total}），解析可能失效`);
+  assert.strictEqual(sections.length, total,
+    `有 ${total - sections.length} 段漏寫 keys（解析到 ${sections.length} / 共 ${total} 段）`);
+});
+
+t('F2 keys 只能引用 snapshot 真的有的指標', () => {
+  /*
+   * keys 寫成 snapshot 不存在名字（例如誤寫 'rsiValue' 而非 'rsi'），
+   * 前端用 snapshot 的鍵去查表就永遠查不到。而畫面上那個指標
+   * 照樣會出現在解讀帶裡（它是從 snapshot 長出來的），
+   * 只是點下去沒有任何反應。
+   */
+  const allowed = snapshotKeys();
+  assert.ok(allowed.size >= 10, `snapshot 白名單解析到的鍵太少（${allowed.size}）`);
+  const bad = [];
+  for (const s of rationaleSections()) {
+    for (const k of s.keys) {
+      if (!allowed.has(k)) bad.push(`${s.title} → ${k}`);
+    }
+  }
+  assert.strictEqual(bad.length, 0,
+    `keys 引用了 snapshot 沒有的指標：${bad.join('、')}`);
+});
+
+t('F3 規格指定的 15 項指標都至少對應到一段解讀', () => {
+  /*
+   * 規格 §3.5 明確列出 15 項：price / mas / rsi / macd / atr / atrPct /
+   * adrPct / stage2 / distMa20Atr / ret63 / vcp / convergence / boll /
+   * volume / trendSlope。
+   *
+   * 少對應一項，解讀帶上就會有一顆膠囊「點了不會展開」——
+   * 那比不顯示更糟：使用者會以為是壞了。
+   */
+  const SPEC_KEYS = [
+    'price', 'mas', 'rsi', 'macd', 'atr', 'atrPct', 'adrPct', 'stage2',
+    'distMa20Atr', 'ret63', 'vcp', 'convergence', 'boll', 'volume', 'trendSlope',
+  ];
+  const covered = new Set();
+  for (const s of rationaleSections()) s.keys.forEach((k) => covered.add(k));
+  const missing = SPEC_KEYS.filter((k) => !covered.has(k));
+  assert.strictEqual(missing.length, 0,
+    `這些指標沒有任何解讀段落可展開：${missing.join('、')}`);
+});
+
+t('F4 keys 是新增欄位，title / body 契約不受影響', () => {
+  /*
+   * 前端 app.js 的判斷依據卡只讀 r.title / r.body，
+   * screener.js 的帳本也只搬這兩個。加 keys 不可以動到它們。
+   * 這裡直接從原始碼確認三段式結構仍在。
+   */
+  const src = rationaleSource();
+  const withBody = (src.match(/body:\s*/g) || []).length;
+  assert.ok(withBody >= 6, `rationale 的 body 段數異常（${withBody}）`);
+  assert.strictEqual((src.match(/title:\s*'/g) || []).length, withBody,
+    'title 與 body 的段數不一致（有段落缺其中一個）');
+});
+
+t('F5 前端有消費 keys（否則標記等於白做）', () => {
+  /*
+   * 「算好卻沒搬」是本專案踩過四次的坑。keys 加在後端但如果
+   * 前端 home.js 從沒讀過它，整個映射就只是幾個沒人看的字串。
+   */
+  const home = path.join(ROOT, 'public', 'home.js');
+  assert.ok(fs.existsSync(home), '找不到 public/home.js（CHART 態指標解讀帶應在此）');
+  const src = fs.readFileSync(home, 'utf8');
+  assert.ok(/\.keys\b/.test(src), 'home.js 沒有讀 rationale 的 keys（指標對不到段落）');
+});
+
 console.log('\n' + '─'.repeat(58));
 console.log(`  ${pass} passed / ${fail} failed`);
 if (fail) {

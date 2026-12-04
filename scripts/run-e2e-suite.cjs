@@ -69,6 +69,24 @@ const DEFAULT_E2E = [
      而不是按鈕 class —— 只改旗標沒換序列時按鈕照樣會高亮，
      不讀幾何根本抓不到。 */
   'tests/e2e-timeframe.cjs',
+  /* 小時層級（v1.0.59）。放在 timeframe 之後：它同時覆蓋兩張圖，
+     核心判準是「相鄰 K 線的中位間隔是不是 1 小時」——上游若把 1h
+     靜默換成日線（騰訊就會），按鈕仍會高亮、根數也對，只有幾何看得出來。
+     這支用 5301，上面 PORTS 已含它。 */
+  'tests/e2e-hourly.cjs',
+  /* 三欄工作台骨架 P0（v1.0.60）。這支量的是「幾何」而不是「有沒有元素」：
+     1440/1180/834/390 四個尺寸下 .workbench 的 grid-template-columns、
+     左右欄位置、葉節點溢出與 <9px 文字數。元素存在但被壓成 0 寬、
+     或右欄掉到看不見的地方，只有讀 getBoundingClientRect 才抓得到。
+     它預設打 5301，上面 PORTS 已含它。 */
+  'tests/e2e-workbench-p0.cjs',
+  /* 主頁模組（規格 §3）。
+     三類靜音失敗靠它擋：① 三個標籤切了但沒載資料（畫面停在
+     「正在載入…」且 console 乾淨）② 直接開 #/home 時 onHome 沒被
+     呼叫（app.js 先 startRouter，那一刻 handler 還是 null）
+     ③ viewBox 與渲染寬度脫鉤導致整張圖等比放大。
+     它預設打 5199（開發埠），所以必須帶 BASE_URL 或在 5199 上跑。 */
+  'tests/e2e-home.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

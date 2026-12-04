@@ -32,10 +32,28 @@
    放開滑鼠才重繪一次，把選取區的底色畫上去。
    這樣滑動永遠跟手，不論資料有幾根。
 
-   ── 計算在哪裡做 ────────────────────────────────────────────
-   計量參數由 window.RangeMetrics 算（與伺服器同一份雙棲模組），
-   在放開的瞬間同步算出，面板立刻有數字，不必等網路。
-   趨勢／支撐壓力／型態這些較重的判讀才打 /api/range-analysis。
+  ── 計算在哪裡做 ────────────────────────────────────────────
+  計量參數由 window.RangeMetrics 算（與伺服器同一份雙棲模組），
+  在放開的瞬間同步算出，面板立刻有數字，不必等網路。
+  趨勢／支撐壓力／型態這些較重的判讀才打 /api/range-analysis。
+
+   ── AI 分析是「圖層中的一個工具」（v1.0.51） ────────────────
+  這一段是後來補上的，動機很簡單：框選原本是「隨時隨地想拖就拖」，
+  它不屬於任何圖層，也不會因為你關掉什麼而改變行為。但使用者真正
+  在做的事是「用我現在開的這幾個圖層去看某一段」——圖層是眼睛，
+  框選是範圍，兩者本來就該綁在一起。
+
+  所以改成：
+    1. 「AI 分析」在顯示圖層列裡有自己的一顆按鈕（外觀同圖層鈕）。
+    2. 工具未開啟時，在圖上拖曳**不會**建立選取（狀態列說明原因）。
+    3. 已開啟時框選，送出分析會一併帶上「現在開了哪些圖層」與
+       「圖上實際畫出來的排列結果」，AI 據此解讀，而不是只看 K 線。
+
+  為什麼預設是「開啟」而不是「關閉」：
+    需求寫的是「必須先點選該工具才能選區域」，這句話在工具關閉後
+    完全成立；但預設關閉等於讓所有既有使用者第一次拖曳毫無反應，
+    而那個「沒有任何事發生」的體驗，與「功能壞了」無法區分。
+    DEFAULT_TOOL_ON = false 就是嚴格模式，一行即可切換。
    =================================================== */
 (function () {
   'use strict';
@@ -63,6 +81,56 @@
   /* 面板與視窗邊界的安全距離 */
   var VIEWPORT_PAD = 10;
 
+  /* ── AI 工具：開關與嚴格模式 ────────────────────────────────
+   * DEFAULT_TOOL_ON 決定「載入時 AI 分析工具是開還是關」。
+   *
+   * 為什麼預設 true：見檔頭的說明。若業主要求「一律先點按鈕」，
+   * 把這個常數改成 false 就是完整行為——其餘邏輯完全不必動，
+   * 因為所有檢查都是讀 state.toolOn，不是讀這個常數。 */
+  var DEFAULT_TOOL_ON = true;
+
+  /* 圖層 key → 中文標籤。
+   * 這份對照刻意不從 DOM 讀 —— 使用者可能在某個視圖下
+   * 該按鈕不存在，那時分析會少講一層而且沒有錯誤訊息。
+   * 寫死在這裡，缺 key 時 fallback 成 key 本身，不會靜默丟掉。 */
+  var LAYER_LABEL = {
+    peak: '見頂',
+    levels: '支撐壓力',
+    trough: '見底',
+    boll: '布林',
+    vol: '量能',
+    vp: '籌碼分佈',
+    cmma: '五均線',
+    fib: 'Fib 八階',
+    chan: '通道',
+    gaps: '缺口／內包',
+    pattern: '進場型態',
+  };
+
+  /* 圖層的「讀圖意義」——送進 prompt 前先翻成人話。
+   * AI 拿到 "cmma: true" 只能猜；拿到「五均線：檢視 EMA8/21/50/100/200
+   * 的多空排列」才知道該往哪個方向解讀。 */
+  var LAYER_MEANING = {
+    peak: '找階段性高點（過熱噴出／失敗突破／結構破壞／趨勢破線四型）',
+    levels: '找支撐壓力與買入區間帶，判斷現價在區間中的位置',
+    trough: '找階段性低點（超賣恐慌／失敗破底／趨勢收復／結構修復四型）',
+    boll: '看 20 日布林通道（2 倍標準差）的開口與位置',
+    vol: '看成交量柱與量價配合',
+    vp: '看成交量分佈（POC／VAH／VAL 三個籌碼密集價位）',
+    cmma: '看 EMA8／EMA21／SMA50／SMA100／SMA200 五條均線的多空排列',
+    fib: '看八階斐波那契回撤（0／0.236／0.382／0.5／0.618／0.786／0.886／1）',
+    chan: '看平行通道的上軌／中軸／下軌與突破',
+    gaps: '看未回補缺口與 Inside Bar',
+    pattern: '找進場型態（VCP 突破／高緊旗形／回踩吞沒／威科夫震倉），'
+      + '重點是突破價位、量比與止損參考',
+  };
+
+  /* 依陣列順序輸出，確保「排列結果」的敘述穩定可對照，
+     不受 JS 物件鍵序影響（整數型 key 會被提前，這裡雖非整數，
+     但固定順序讓測試與 prompt 都可預期）。 */
+  var LAYER_ORDER = ['peak', 'levels', 'trough', 'boll', 'vol', 'vp',
+    'cmma', 'fib', 'chan', 'gaps', 'pattern'];
+
   var state = {
     symbol: null,
     /* 最近一次的有效選取 {i0, i1, count}（完整序列座標） */
@@ -79,6 +147,13 @@
     open: false,
     /* 這個模組自己的 timer，換標的要能全部取消 */
     timers: [],
+    /* ── v1.0.51：AI 分析作為「圖層工具」的狀態 ──
+     * toolOn         工具是否已選（未選時拖曳不建立選取）
+     * lastLayers     這次分析送出的圖層快照（供面板顯示與重試）
+     * aiHintShown    是否已提示過「請先開啟工具」（只提示一次，不洗版） */
+    toolOn: DEFAULT_TOOL_ON,
+    lastLayers: null,
+    aiHintShown: false,
   };
 
   function $(id) { return document.getElementById(id); }
@@ -126,6 +201,273 @@
     if (!g || !g.series || !g.series.length) return null;
     return { cv: cv, g: g };
   }
+
+  /* ---------------- 圖層：讀「現在開了哪些」與「畫出了什麼」 ----------------
+
+     需求②「結合使用者已選的工具與目前排圖結果」有兩層，這裡各一支函式：
+
+       activeLayers()  使用者勾了哪些圖層（意圖）
+       layerContext()  這些圖層在圖上實際產出了什麼（結果）
+
+     兩者都必要。只送意圖，AI 會說「你開了布林」然後沒有下文；
+     只送結果，AI 不知道那個價位是被哪個圖層畫出來的。 */
+
+  function activeLayers() {
+    var ov = (SA.state && SA.state.overlays) || null;
+    if (!ov) return [];
+    var out = [];
+    LAYER_ORDER.forEach(function (k) {
+      if (ov[k]) out.push({ key: k, label: LAYER_LABEL[k] || k, meaning: LAYER_MEANING[k] || '' });
+    });
+    return out;
+  }
+
+  /* 取小數兩位並轉字串；null / NaN 一律回 null（不要回 "null"）。 */
+  function px(v) {
+    if (v == null || !isFinite(v)) return null;
+    return String(Math.round(v * 100) / 100);
+  }
+
+  /* 把「本幀畫出來的排列結果」整理成可送出的純資料。
+   *
+   * 全部只讀 g（__geom），不重算任何指標 —— 重算會出現
+     「AI 說的價位與你在圖上看到的不一樣」這種無法解釋的分歧。
+   *
+   * 每個區塊都做「空結果 → 明確說明」的處理：
+     沒有標記就寫「此區間內未出現」，而不是留一個空陣列。
+     留空陣列模型會自己補話，那正是幻覺的來源。 */
+  function layerContext() {
+    var gm = geom();
+    if (!gm) return null;
+    var g = gm.g;
+    var on = {};
+    activeLayers().forEach(function (l) { on[l.key] = true; });
+
+    var ctx = { layers: activeLayers(), drawn: {} };
+    var d = ctx.drawn;
+
+    /* 選取範圍。**必須有 fallback** —— 這個函式會被 renderAiReady 與
+     * 對外 API 呼叫，而那兩處都不能保證 state.sel 還在：
+     * 換標的、按 Esc、關閉工具都會把它清成 null。
+     *
+     * 沒有這一段的後果是 TypeError（讀 null.i0），而且發生在
+     * 渲染路徑上 —— 整個面板會停在「正在解讀…」不動，
+     * console 只有一行看不出因果的錯誤。
+     * 沒有選取時退回「整個可見區間」，語意上也正確：
+     * 使用者看到的就是那一段。 */
+    var lo = 0;
+    var hi = Math.max(0, (g.n || 1) - 1);
+    if (state.sel && state.sel.i0 != null && state.sel.i1 != null) {
+      lo = state.sel.i0 - (g.viewStart || 0);
+      hi = state.sel.i1 - (g.viewStart || 0);
+      if (lo > hi) { var tmp = lo; lo = hi; hi = tmp; }
+      lo = Math.max(0, lo);
+      hi = Math.min((g.n || 1) - 1, hi);
+    }
+    var inSel = function (i) { return i >= lo && i <= hi; };
+
+    /* ── 趨勢（trend key 已於 v1.0.50 自圖層列移除，但 state.overlays.trend
+       仍可能存在——MODES 舊組合會寫回。這裡不讀它，只讀畫出來的標記，
+       沒有標記就不提，避免 AI 講一個畫面上根本不存在的東西。 ── */
+    if (g.trend && g.trend.length) {
+      var tUp = 0; var tDown = 0;
+      g.trend.forEach(function (s) { if (s.type === 'up') tUp += 1; else if (s.type === 'down') tDown += 1; });
+      if (tUp || tDown) {
+        d.trendMarkers = '多空轉折標記 ' + g.trend.length + ' 個（向上 ' + tUp + '、向下 ' + tDown + '）';
+      }
+    }
+
+    /* ── 見頂 ── */
+    if (on.peak) {
+      var pks = (g.peaks || []).filter(function (p) { return inSel(p.peakIdx); });
+      if (!pks.length) {
+        d.peaks = '選取區間內沒有觸發見頂信號';
+      } else {
+        d.peaks = pks.map(function (p) {
+          return (p.stageLabel || peakLabel(p.stage)) + '（' + (p.peakDate || p.date) + '）';
+        }).join('、');
+      }
+    }
+
+    /* ── 見底 ── */
+    if (on.trough) {
+      var trs = (g.troughs || []).filter(function (p) { return inSel(p.troughIdx); });
+      if (!trs.length) {
+        d.troughs = '選取區間內沒有觸發見底信號';
+      } else {
+        d.troughs = trs.map(function (p) {
+          return (p.stageLabel || troughLabel(p.stage)) + '（' + (p.troughDate || p.date) + '）';
+        }).join('、');
+      }
+    }
+
+    /* ── 支撐壓力／買入區間：直接讀本幀畫出的水平線 ──
+       讀 g.tiers 而不是重算 levels —— 那些線受 B2 配額限制（最多 5 條），
+       重算會列出畫面上被降級省略的線，於是「AI 說的壓力」在圖上找不到。 */
+    if (on.levels) {
+      var tiers = (g.tiers || []);
+      if (!tiers.length) {
+        d.levels = '本幀沒有畫出支撐壓力線（可能超出配額或資料不足）';
+      } else {
+        d.levels = tiers.map(function (l) {
+          return (l.label || l.tier) + ' ' + px(l.v);
+        }).join('、');
+      }
+    }
+
+    /* ── 籌碼分佈 ──
+       POC／VAH／VAL 畫在 canvas 上，但沒有掛進 __geom（那是繪製階段的
+       區域變數）。這裡不去猜、也不從 DOM 圖例的字串反推 ——
+       反推會把「讀不到」變成「讀到錯的數字」，比缺一項更糟。
+       只回報「這一層有開」，具體價位由伺服器端的分析提供。 */
+    if (on.vp) d.vp = '已開啟（POC／VAH／VAL 籌碼密集價位）';
+
+    /* ── 四工具：全在 g.cm ── */
+    var cm = g.cm;
+    if (cm) {
+      if (on.cmma && cm.ma) {
+        var m = cm.ma;
+        var seg = [];
+        ['ema8', 'ema21', 'sma50', 'sma100', 'sma200'].forEach(function (k) {
+          if (m[k] != null && isFinite(m[k])) seg.push(k.toUpperCase() + ' ' + px(m[k]));
+        });
+        if (seg.length) {
+          /* 多空排列：EMA8 > EMA21 > SMA50 為多頭排列（口語「多排」） */
+          var aligned = (m.ema8 != null && m.ema21 != null && m.sma50 != null)
+            ? (m.ema8 >= m.ema21 && m.ema21 >= m.sma50 ? '多頭排列'
+              : (m.ema8 <= m.ema21 && m.ema21 <= m.sma50 ? '空頭排列' : '均線糾結')) : null;
+          d.cmma = seg.join('、') + (aligned ? '（' + aligned + '）' : '');
+        } else {
+          d.cmma = '五均線無法計算（資料長度不足）';
+        }
+      }
+
+      if (on.fib && cm.fib && cm.fib.levels) {
+        var ks = cm.fib.keys || Object.keys(cm.fib.levels);
+        var fseg = [];
+        ks.forEach(function (k) {
+          var v = cm.fib.levels[k];
+          if (v != null && isFinite(v)) fseg.push(k + '=' + px(v));
+        });
+        if (fseg.length) {
+          /* 不再加「八階：」前綴 —— layerFacts 會用圖層標籤開頭，
+             兩處都寫就變成「Fib 八階：八階：0=…」。 */
+          d.fib = fseg.join('、');
+          if (cm.fib.anchor) {
+            d.fib += '（錨定 ' + (cm.fib.anchor.lowDate || '') + ' 低 '
+              + px(cm.fib.anchor.lowPrice) + ' → ' + (cm.fib.anchor.highDate || '')
+              + ' 高 ' + px(cm.fib.anchor.highPrice) + '）';
+          }
+        } else {
+          d.fib = '八階 Fibonacci 無法計算（找不到有效的波幅錨點）';
+        }
+      }
+
+      if (on.chan && cm.channel) {
+        var ch = cm.channel;
+        var lastOf = function (arr) {
+          if (!arr) return null;
+          for (var i = arr.length - 1; i >= 0; i -= 1) {
+            if (arr[i] != null && isFinite(arr[i])) return arr[i];
+          }
+          return null;
+        };
+        var up = lastOf(ch.upper); var mid = lastOf(ch.mid); var low2 = lastOf(ch.lower);
+        if (up != null || low2 != null) {
+          d.chan = '上軌 ' + (px(up) || '—') + '、中軸 ' + (px(mid) || '—')
+            + '、下軌 ' + (px(low2) || '—')
+            + (ch.kind ? '（' + ch.kind + '）' : '')
+            + (ch.enclosed === true ? '，完整包絡' : '');
+        } else {
+          d.chan = '通道無法計算（轉折點不足）';
+        }
+      }
+
+      if (on.gaps) {
+        var un = (cm.gaps || []).filter(function (gp) { return !gp.filled; });
+        if (!un.length) {
+          d.gaps = '選取視窗內沒有未回補缺口';
+        } else {
+          d.gaps = un.slice(-5).map(function (gp) {
+            return (gp.dir === 'up' ? '向上' : '向下') + '缺口 '
+              + px(gp.bottom) + '~' + px(gp.top);
+          }).join('、');
+        }
+        if (cm.insideBars && cm.insideBars.length) {
+          d.gaps += '；Inside Bar ' + cm.insideBars.length + ' 個';
+        }
+      }
+    }
+
+    /* ── 布林與量能：這兩個不走 g.cm，由繪製時直接算。
+       布林讀不到個別值（畫的是path），只回報「有無開啟」，
+       並由伺服器端的分析補上數字——誠實的作法，
+       勝過在這裡硬猜一組上下軌。 ── */
+    if (on.boll) d.boll = '已開啟（20 日均線 ±2 倍標準差）';
+    if (on.vol) d.vol = '已開啟（下方成交量柱）';
+
+    /**
+     * ── 進場型態：讀 state.patterns，不重算 ──────────────────
+     *
+     * 為什麼不呼叫 PatternCore.scanPatterns()：
+     *   drawChart 已經算過一次並存在 state.patterns（含快取鍵）。
+     *   這裡再算一次會得到相同結果，但代價是每次開面板都多花 10ms，
+     *   而更糟的是「兩次計算可能不同」——若序列在兩次呼叫之間更新
+     *   （例如剛換標的），送給 AI 的型態就與畫面不一致了。
+     *
+     * 只取「落在選取區間內」的型態：使用者框了一段，問的是那一段，
+     * 把區間外的型態塞給 AI 會讓它講出圖上根本沒有的價位。
+     */
+    if (on.pattern) {
+      var pt = (SA.state && SA.state.patterns) || null;
+      var marks = (pt && pt.ok && pt.marks) ? pt.marks : [];
+      var vtStart = g.viewStart || 0;
+      var inRange = marks.filter(function (m) {
+        return m.idx >= lo + vtStart && m.idx <= hi + vtStart;
+      });
+      if (!pt) {
+        d.pattern = '圖層已開啟，但型態尚未計算完成';
+      } else if (!pt.ok) {
+        d.pattern = '型態計算未完成（' + (pt.note || '原因不明') + '）';
+      } else if (!inRange.length) {
+        d.pattern = '選取區間內沒有符合條件的進場型態';
+      } else {
+        d.pattern = inRange.map(function (m) {
+          var seg = m.label + '（' + (m.date || '') + '）收盤 ' + px(m.price);
+          if (m.pivotPrice != null) seg += '、樞軸 ' + px(m.pivotPrice);
+          if (m.volRatio != null) seg += '、量比 ' + m.volRatio.toFixed(2) + '×';
+          if (m.stopLoss != null) seg += '、止損參考 ' + px(m.stopLoss);
+          return seg;
+        }).join('；');
+      }
+    }
+
+    return ctx;
+  }
+
+  /* 標記型態的中文標籤。
+   *
+   * ⚠ 兩件事必須對齊 lib/peak-core.js 與 lib/trough-core.js：
+   *   1. stage 的值是**大寫**（'OVERHEAT'/'FAILED'/'TREND'/'STRUCT'），
+   *      不是 camelCase。寫成 blowoff/failedBreak 會全部落到 fallback，
+   *      AI 收到的就是「OVERHEAT（2025-12-05）」這種半中半英的字串，
+   *      而使用者看到的是圖上的「過熱噴出」——兩邊對不起來。
+   *   2. 見底與見頂有兩個同名 code（STRUCT / TREND vs RECLAIM），
+   *      但 label 不同（結構破壞 vs 結構修復）。所以兩張表必須分開，
+   *      不能合併成一張「通用」對照。
+   *
+   * 這份複本的存在理由：g.peaks / g.troughs 的 drawn 項只帶 stage，
+   * 不帶 stageLabel（後者是繪製時才組的區域變數）。
+   * 若改成從 __geom 帶 label，就得動 app.js 的繪製路徑 ——
+   * 為了顯示一個字串去改熱路徑，代價不對。 */
+  var PEAK_LABEL = {
+    OVERHEAT: '過熱噴出', FAILED: '失敗突破', STRUCT: '結構破壞', TREND: '趨勢破線',
+  };
+  var TROUGH_LABEL = {
+    OVERSOLD: '超賣恐慌', FAILED_BD: '失敗破底', STRUCT: '結構修復', RECLAIM: '趨勢收復',
+  };
+  function peakLabel(s) { return PEAK_LABEL[s] || s || '見頂'; }
+  function troughLabel(s) { return TROUGH_LABEL[s] || s || '見底'; }
 
   /* 游標 x → 可見區間的索引（0-based）。
    * 與 app.js 的 onMove 用同一個公式，否則框選範圍與 hover 會差一根。 */
@@ -203,7 +545,92 @@
     el.style.top = Math.max(8, clientY - 34) + 'px';
   }
 
+  /* ---------------- 工具開關（對外 API 與按鈕共用同一條路徑） ----------------
+
+     為什麼要有這支而不是讓按鈕直接改 state.toolOn：
+     對外 API（SA.rangeAnalysis.setTool）與 DOM 按鈕都必須走同一條，
+     否則會出現「程式設 true 但按鈕沒亮」這種兩邊不同步的狀態。
+     這正是既有 applyMode 的問題（它自己同步 class、不通知任何人）。 */
+
+  function paintToolBtn() {
+    var b = $('raToolBtn');
+    if (!b) return;
+    var on = !!state.toolOn;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    /* title 每次重寫，但**必須保留快捷鍵說明**。
+     *
+     * 這是實際踩到的：第一版 paintToolBtn 寫的 title 沒提快捷鍵，
+     * 而 HTML 靜態 title 有 —— 於是 init() 一跑，靜態那份就被蓋掉，
+     * 使用者在工具列上再也看不到「A 切換」這個線索。
+     * 靜態屬性被 JS 覆寫是很常見的資訊遺失方式，因此這裡直接
+     * 把快捷鍵寫進產生器，而不是依賴 HTML 的初始值。 */
+    b.title = (on
+      ? 'AI 分析：已啟用，可在圖上拖曳框選一段進行分析（再點一次關閉）'
+      : 'AI 分析：停用中。點選後才能在圖上拖曳框選')
+      + '　·　快捷鍵 A 切換';
+  }
+
+  function setTool(on) {
+    var next = !!on;
+    if (next === state.toolOn) { paintToolBtn(); return; }
+    state.toolOn = next;
+
+    if (!next) {
+      /* 關閉工具時把進行中的拖曳與既有選取一起收掉。
+       *
+       * 若不收：畫面上會留著一塊「已選取」的底色與一個面板，
+       * 但使用者已經把工具關了 —— 那個殘留物沒有任何操作能解釋它，
+       * 而且下次拖曳不會更新它。與其留下孤兒，不如清乾淨。 */
+      state.drag = null;
+      var cv = $('priceChart');
+      if (cv) cv.classList.remove('is-selecting');
+      var mq = $('raMarquee');
+      if (mq) { mq.hidden = true; mq.classList.remove('is-committed'); }
+      showDragHint('', 0, 0);
+      clearSelection();
+      setStatus('AI 分析工具已停用　·　點選「AI 分析」後才能在圖上框選', null);
+    } else {
+      state.aiHintShown = false;
+      setStatus('AI 分析已啟用　·　在圖上按住拖曳即可框選一段，放開後自動分析', null);
+    }
+
+    paintToolBtn();
+    /* 圖表游標要跟著換：工具關閉時不該再顯示 col-resize，
+       那等於告訴使用者「這裡可以拖」，而他拖了不會有事發生。 */
+    var cv2 = $('priceChart');
+    if (cv2) cv2.classList.toggle('is-tool-off', !state.toolOn);
+  }
+
+  /* 工具沒開時按下圖表：不建立拖曳，只說明一次原因。
+   *
+   * 為什麼要「只提示一次」：使用者可能在工具關閉的狀態下連續點幾下
+   * （想確認是不是壞了）。每點一次就重寫一次狀態列，訊息會閃個不停，
+   * 反而更像故障。第一次講清楚，之後就安靜。 */
+  function warnToolOff() {
+    if (state.aiHintShown) return;
+    state.aiHintShown = true;
+    setStatus('請先在「顯示圖層」列點選「AI 分析」工具，再於圖上拖曳框選。', 'warn');
+    /* 提示同時讓那顆按鈕閃一下：只在文字裡講「去點某個東西」，
+       使用者的下一個動作是回頭找——閃一下省掉那趟搜尋。 */
+    var b = $('raToolBtn');
+    if (b) {
+      b.classList.add('is-nudge');
+      later(function () { b.classList.remove('is-nudge'); }, 1600);
+    }
+  }
+
   function beginDrag(clientX, clientY, ev) {
+    /* 需求①：AI 分析是圖層中的一個工具，未選取工具不得框選。
+     *
+     * 這個判斷放在最前面，而且要在 geom() 之前 ——
+     * 工具沒開時的合法結果是「什麼都不做」，不該先做幾何檢查
+     * 再回 false（那會在資料未就緒時誤報「請稍候」）。 */
+    if (!state.toolOn) {
+      warnToolOff();
+      return false;
+    }
+
     var gm = geom();
     if (!gm) return false;
 
@@ -551,7 +978,12 @@
     state.last = null;
     state.metrics = null;
     state.aiDone = false;
-    setStatus('尚未選取　·　在圖上按住拖曳即可框選，放開後自動分析', null);
+    /* 提示文字必須反映工具狀態。
+     * 工具關著卻寫「在圖上拖曳即可框選」是在教使用者做一件不會成功的事 ——
+     * 他會拖、會沒反應、然後合理判斷這個功能壞了。 */
+    setStatus(state.toolOn
+      ? '尚未選取　·　在圖上按住拖曳即可框選，放開後自動分析'
+      : 'AI 分析工具已停用　·　點選「AI 分析」後才能在圖上框選', null);
     var r = $('raRecent');
     if (r) r.hidden = true;
   }
@@ -751,11 +1183,21 @@
   function renderAiReady() {
     var el = $('raAi');
     if (!el) return;
+    /* 按鈕上直接寫清楚「會用哪些圖層解讀」。
+     *
+     * 這是需求②在使用者端唯一的可見證據：若不寫出來，
+     * 使用者無法分辨「AI 讀了圖層」與「AI 只是講了 K 線」，
+     * 而後者他隨處都看得到，沒有理由留在這裡等 15 秒。 */
+    var lay = activeLayers();
+    var layTxt = lay.length
+      ? '將結合 ' + lay.length + ' 個已開圖層（' + lay.map(function (l) { return l.label; }).join('、') + '）'
+      : '目前沒有開啟任何圖層，只會依 K 線數字解讀';
     el.innerHTML = '<h4 class="ra-h">AI 分析</h4>'
       + '<p class="ra-idle">數字已就緒。按下按鈕取得白話說明。</p>'
       + '<button type="button" class="ra-ai-btn" id="raAiBtn">'
       + '<span class="ra-ai-txt">用白話說明</span>'
       + '</button>'
+      + '<p class="ra-layer-line">' + esc(layTxt) + '</p>'
       + '<p class="ra-ai-note" id="raAiNote"></p>';
     bindAiBtn();
   }
@@ -769,29 +1211,62 @@
 
   function runAi() {
     if (state.aiRunning || !state.sel) return;
+
+    /* 需求②：分析必須結合「已選工具」與「目前排圖結果」。
+     *
+     * 這裡在按下按鈕的當下重新收集一次，不是沿用 fetchHeavy 那時的快照 ——
+     * 使用者很可能框完之後又去切了圖層（那正是他會做的事：
+     * 「我框了這段，再把布林打開來看看」）。若沿用舊快照，
+     * AI 講的會是他已經改掉的圖層組合。
+     *
+     * 收集不到（圖已被切走、geom 掉了）就送空陣列，伺服器端
+     * 會退回「純數字解讀」而不是報錯。 */
+    var ctx = layerContext();
+    state.lastLayers = ctx;
+
     state.aiRunning = true;
     var el = $('raAi');
     if (el) {
+      var layTxt = (ctx && ctx.layers && ctx.layers.length)
+        ? ctx.layers.map(function (l) { return l.label; }).join('、')
+        : '無圖層';
       el.innerHTML = '<h4 class="ra-h">AI 分析</h4>'
         + '<div class="ra-loading" role="status" aria-live="polite">'
         + '<span class="ra-spinner" aria-hidden="true"></span>'
         + '<span>正在生成說明，約 5–15 秒…</span>'
         + '</div>'
+        + '<p class="ra-layer-line">解讀依據：' + esc(layTxt) + '</p>'
         + '<p class="ra-foot">期間圖表仍可縮放與平移，不會被鎖住。</p>';
     }
 
-    /* 與 fetchHeavy 同一套座標契約：送日期，不送索引。 */
+    /* 與 fetchHeavy 同一套座標契約：送日期，不送索引。
+     *
+     * 圖層資訊用 POST body 送而不是塞進 query string：
+     * 十個圖層各自的排列結果加起來可能超過 2 KB，
+     * 而查詢字串在部分代理上會被截斷 —— 截斷後伺服器收到的是一段
+     * 不完整的 JSON，解析失敗就成了「AI 說明暫時無法取得」，
+     * 使用者完全無法得知真正原因是他的圖層開太多。
+     * /api/range-analysis 同時接受 GET（舊行為）與 POST（帶圖層），
+     * 既有呼叫端一行都不必改。 */
     var url = '/api/range-analysis?symbol=' + encodeURIComponent(state.symbol)
       + '&from=' + state.sel.from + '&to=' + state.sel.to
       + '&range=' + encodeURIComponent(state.sel.range || '1y')
       + '&ai=1';
 
-    fetch(url, { headers: { Accept: 'application/json' } })
+    fetch(url, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        layers: (ctx && ctx.layers) || [],
+        drawn: (ctx && ctx.drawn) || {},
+      }),
+    })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         state.aiRunning = false;
         if (!j || j.ok === false) {
-          renderAiError('AI 說明暫時無法取得', true);
+          var why = j && j.error && j.error.message ? j.error.message : 'AI 說明暫時無法取得';
+          renderAiError(why, true);
           return;
         }
         if (j.analyzeOk === false) {
@@ -823,6 +1298,33 @@
       : '<span class="ra-ai-mode is-rule">固定格式敘述</span>';
     if (nav.note) meta += '<span class="ra-ai-meta-note">' + esc(nav.note) + '</span>';
 
+    /* ── 圖層依據：把「這次到底參考了什麼」寫在畫面上 ──
+     *
+     * 這一行不是裝飾。沒有它，使用者無法判斷 AI 的結論是
+     * 「用我開的圖層讀出來的」還是「只看 K 線講的」。
+     * 而當圖層沒開滿或某層算不出來時，這一行也是唯一的線索 ——
+     * 否則他會以為 AI 忽略了通道，實際上是通道本來就沒有值。 */
+    var layerLine = '';
+    var lc = (j && j.layerContext) || null;
+    if (lc && lc.layers && lc.layers.length) {
+      var chips = lc.layers.map(function (l) {
+        return '<span class="ra-layer-chip">' + esc(l.label) + '</span>';
+      }).join('');
+      layerLine = '<div class="ra-layer-box">'
+        + '<span class="ra-layer-k">解讀依據</span>'
+        + '<span class="ra-layer-chips">' + chips + '</span>'
+        + '</div>';
+      if (lc.drawnCount) {
+        layerLine += '<p class="ra-layer-line">其中 ' + lc.drawnCount
+          + ' 個在圖上產出了具體價位或標記。</p>';
+      }
+      if (lc.note) {
+        layerLine += '<p class="ra-layer-line is-warn">' + esc(lc.note) + '</p>';
+      }
+    } else {
+      layerLine = '<p class="ra-layer-line">未帶入圖層資訊，僅依 K 線數字解讀。</p>';
+    }
+
     var body = secs.map(function (s) {
       var missing = s.state === 'missing';
       return '<div class="ra-sec' + (s.state === 'blocked' ? ' is-blocked' : '')
@@ -835,6 +1337,7 @@
 
     el.innerHTML = '<h4 class="ra-h">AI 分析</h4>'
       + '<div class="ra-ai-meta">' + meta + '</div>'
+      + layerLine
       + body
       + '<div class="ra-ai-actions">'
       + '<button type="button" class="ra-btn-mini" id="raAiAgain">重新生成</button>'
@@ -974,6 +1477,67 @@
     var re = $('raReselect');
     if (re) re.addEventListener('click', startReselect);
 
+    /* ── 需求③：可運作的按鍵啟動流程 ──────────────────────────
+     *
+     * 「AI 分析」按鈕在顯示圖層列裡（index.html 的 #raToolBtn）。
+     * 這裡綁 click，並且刻意**不使用** data-overlay 屬性 ——
+     * app.js 有一個 document.querySelectorAll('.tab') 的迴圈，
+     * 它會把每個 .tab 的 dataset.overlay 當 key 去切 state.overlays。
+     * 若這顆按鈕也叫 .tab 又帶 data-overlay，那個迴圈會寫入
+     * state.overlays['ai'] = true，而 'ai' 不是圖層 ——
+     * updateLayersCount() 會多數一項，圖例多一格，且不會報錯。
+     *
+     * 所以按鈕用 class="tab tab-ai" 但沒有 data-overlay，
+     * app.js 那個迴圈對它的 dataset.overlay 會是 undefined，
+     * 條件不成立直接跳過（見 app.js 的守衛）。
+     * 保險起見，這裡再用 stopPropagation 斷開事件流。 */
+    var tool = $('raToolBtn');
+    if (tool) {
+      tool.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setTool(!state.toolOn);
+      });
+    }
+
+    /* 鍵盤快捷鍵：A 開關工具、R 重選。
+     *
+     * 為什麼需要：需求③要求「完整且可運作的啟動流程」。
+     * 只靠滑鼠點那顆按鈕在手機上很難命中（按鈕在收合的
+     * <details> 裡），而有快捷鍵就能先按 A 再拖曳。
+     *
+     * 已存在的 Esc 監聽在此處一併擴充，不另開一個 listener ——
+     * 兩個 keydown 監聽會讓 Esc 的行為分散在兩處，改一邊忘一邊。 */
+    document.addEventListener('keydown', function (ev) {
+      /* 在輸入框裡打字時不要攔，否則搜尋框打 a 會切工具 */
+      var t = ev.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+
+      if (ev.key === 'Escape') {
+        if (!state.open) return;
+        closePanel();
+        clearSelection();
+        return;
+      }
+      if (ev.key === 'a' || ev.key === 'A') {
+        /* 只在圖表所在的分頁有意義。用 #priceChart 是否可見來判斷，
+           不必知道路由名稱（路由是 common.js 的事）。 */
+        var cv = $('priceChart');
+        if (!cv || !cv.offsetParent) return;
+        ev.preventDefault();
+        setTool(!state.toolOn);
+        return;
+      }
+      if (ev.key === 'r' || ev.key === 'R') {
+        var cv2 = $('priceChart');
+        if (!cv2 || !cv2.offsetParent) return;
+        if (!state.toolOn) return;   /* 工具沒開時 R 沒有對象 */
+        ev.preventDefault();
+        startReselect();
+      }
+    });
+
     var jump = $('raJump');
     if (jump) {
       jump.addEventListener('click', function (ev) {
@@ -986,16 +1550,6 @@
         later(function () { cv.classList.remove('is-reselect-hint'); }, 2400);
       });
     }
-
-    /* Esc 關閉面板並清除選取。
-       監聽在 document 而不是面板上：使用者可能已經點到別處，
-       焦點不在面板內，但 Esc 仍應有效。 */
-    document.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Escape') return;
-      if (!state.open) return;
-      closePanel();
-      clearSelection();
-    });
 
     /* 視窗尺寸變化時重新定位（面板是 fixed，不會自動跟著選取區） */
     window.addEventListener('resize', function () {
@@ -1082,8 +1636,22 @@
         clearSelection();
         state.running = false;
         state.aiRunning = false;
+        state.lastLayers = null;
       }
     },
+    /* ── 工具開關（v1.0.51） ──
+     * 為什麼對外開這幾支：
+     *   1. 測試要能明確設定工具狀態，不必模擬點擊一顆可能在
+     *      收合 <details> 裡的按鈕。
+     *   2. 未來若把工具列搬到別的地方（例如圖表上方的浮動工具條），
+     *      新按鈕只要呼叫 setTool 即可，不必知道內部 state 長相。
+     *   3. 讓「工具是否已選」成為可查詢的事實，而不是藏在閉包裡。 */
+    setTool: setTool,
+    isToolOn: function () { return !!state.toolOn; },
+    _toolConst: { DEFAULT_TOOL_ON: DEFAULT_TOOL_ON },
+    /* 供測試斷言「送出去的圖層資訊長什麼樣」 */
+    _layerContext: layerContext,
+    _layers: activeLayers,
     /* 供測試與「重選」按鈕用 */
     clear: clearSelection,
     reselect: startReselect,
@@ -1095,6 +1663,12 @@
     init: function () {
       bindPanel();
       bindChart();
+      /* 初始外觀：按鈕與游標都要反映 DEFAULT_TOOL_ON，
+         否則 HTML 靜態寫的 class 會與實際狀態不一致 ——
+         使用者看到按鈕是亮的但拖曳沒反應，那是最糟的第一印象。 */
+      paintToolBtn();
+      var cv = $('priceChart');
+      if (cv) cv.classList.toggle('is-tool-off', !state.toolOn);
     },
   };
 

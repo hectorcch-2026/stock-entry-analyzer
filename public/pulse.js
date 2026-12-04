@@ -1,0 +1,424 @@
+/* ===================================================
+   上欄：市場脈動（常駐報價條）＋ 三欄工作台骨架的互動
+   ===================================================
+
+   這一支負責三件事，都屬於「全站共用、不屬於任何一頁」的層級：
+
+     ① 上欄市場脈動：ES / NQ / YM / SOX / VIX 五個報價膠囊
+     ② 左欄常駐觀察清單：接既有的 SA.watchlist，常駐顯示
+     ③ 手機版左欄抽屜的開／關
+
+   ── 為什麼要獨立一支，而不是塞進 app.js ─────────────────────
+   app.js 已經 7000+ 行，背著個股分析、K 線、通知、回測等一堆職責。
+   上欄與左欄的生命週期與路由完全無關（切頁不重繪），是本專案裡唯一
+   「全站層級」的 UI。把它們混進 app.js 只會讓「哪一段是每頁都跑的」
+   更難判斷。
+
+   ── 為什麼資料源是 /api/pulse ───────────────────────────────
+   五個數字而已，不需要整包 K 線。pulse 在後端複用 readDashboard
+   的 10 分鐘快取，額外成本近乎為零（見 server.js 的說明）。
+
+   ── 為什麼左欄不自己抓 /api/watchlist，而用 SA.watchlist ────
+   watchlist.js 已經是清單的唯一前端真相來源，並且會在變動時發出
+   watchlist:changed 事件。左欄自己再抓一次會出現「同一份清單、
+   兩份狀態」的老問題（改了一邊、另一邊沒跟上）。這裡只訂閱事件。
+   =================================================== */
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = SA.esc;
+
+  /* ============================================================
+     ① 上欄市場脈動
+     ============================================================ */
+
+  var PULSE_INTERVAL_MS = 60 * 1000;   // 前端每分鐘重抓一次（後端另快取 30 秒）
+  var pulseTimer = null;
+
+  /** 漲跌方向 → class（紅漲綠跌，與全站一致） */
+  function dirClass(pct) {
+    if (pct === null || pct === undefined || !isFinite(pct)) return 'flat';
+    if (pct > 0) return 'up';
+    if (pct < 0) return 'down';
+    return 'flat';
+  }
+
+  function fmtPrice(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    // 指數動輒五位數，用 toLocaleString 加千分位讓 27,385 一眼可讀
+    return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fmtPct(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '缺';
+    var s = (v > 0 ? '+' : '') + v.toFixed(2) + '%';
+    return s;
+  }
+
+  function pulseItemHtml(it) {
+    if (!it.ok) {
+      /*
+       * 缺資料要說「缺」，不能留白。
+       * 留白會被讀成「值為零」——在大盤報價條上，那等於說「這個指數是 0」。
+       */
+      return '<button type="button" class="pulse-item" disabled title="' + esc(it.reason || '無資料') + '">'
+        + '<span class="pulse-key">' + esc(it.key) + '</span>'
+        + '<span class="pulse-miss">缺</span>'
+        + '</button>';
+    }
+    var cls = dirClass(it.changePct);
+    var arrow = cls === 'up' ? '▲' : (cls === 'down' ? '▼' : '');
+    return '<button type="button" class="pulse-item" data-key="' + esc(it.key) + '" '
+      + 'title="' + esc(it.label || it.key) + '：' + fmtPrice(it.price) + '（' + fmtPct(it.changePct) + '）">'
+      + '<span class="pulse-key">' + esc(it.key) + '</span>'
+      + '<span class="pulse-px">' + fmtPrice(it.price) + '</span>'
+      + '<span class="pulse-chg ' + cls + '">' + (arrow ? arrow + ' ' : '') + fmtPct(it.changePct) + '</span>'
+      + '</button>';
+  }
+
+  /**
+   * 右欄：市場環境（共振分數拆解）。
+   *
+   * ── 為什麼右欄放這個，而不是留空 ─────────────────────────
+   * 規格 §3.1 說主頁的右欄「留空，讓新聞區左右對稱居中」。但那是
+   * **主頁**的設計；其餘模組的右欄要放「延伸資訊」。P0 階段還沒有
+   * 任何模組提供延伸資訊，若就這樣留一個 hidden 的 300px 欄位，
+   * 每一頁右邊都會空出一塊死白——使用者會以為版面壞了。
+   *
+   * 選擇用「共振分數拆解」填它的理由：
+   *   ① 它**完全免費**：資料來自剛剛那一次 /api/pulse，
+   *      不新增任何請求（pulse 的五檔評分本來就在回傳裡）。
+   *   ② 它與上欄**互補而非重複**：上欄是「價格與漲跌」，
+   *      這裡是「共振分數與評級」——同一份資料的兩個切面。
+   *   ③ 它對每個人都有用，不是某一頁的專屬內容。
+   *
+   * ⚠ 不動 #daily-digest。它由 digest.js 產生、被 e2e-daily-digest.cjs
+   *   以 id 鎖定；搬進右欄屬於 P1（主頁模組）的事，不該混進 P0。
+   */
+  function railEnvHtml(data) {
+    var items = (data && data.items) || [];
+    var scored = items.filter(function (it) { return it.ok && it.score !== null && it.score !== undefined; });
+    var rows = scored.map(function (it) {
+      return '<div class="rail-env-row">'
+        + '<span class="rail-env-key">' + esc(it.key) + '</span>'
+        + '<span class="rail-env-bar"><i style="width:' + (it.score * 10) + '%"></i></span>'
+        + '<span class="rail-env-num">' + it.score + '/10</span>'
+        + '</div>';
+    }).join('');
+
+    var head = '';
+    if (data && data.avgScore !== null && data.avgScore !== undefined) {
+      head = '<div class="rail-env-total">'
+        + '<span class="rail-env-score">' + data.avgScore.toFixed(1) + '</span>'
+        + '<span class="rail-env-unit">/10</span>'
+        + (data.grade ? '<span class="rail-env-grade">' + esc(data.grade) + '</span>' : '')
+        + '</div>';
+    }
+    return head + (rows || '<p class="re-body">本次取不到評分資料。</p>');
+  }
+
+  function renderRailEnv(data) {
+    var rail = $('railRight');
+    var body = $('railRightBody');
+    if (!rail || !body) return;
+    var items = (data && data.items) || [];
+    if (!items.length) return;   // 完全沒資料就不佔位
+    body.innerHTML = railEnvHtml(data);
+    rail.hidden = false;
+  }
+
+  function renderPulse(data) {
+    var inner = $('pulseInner');
+    var bar = $('pulseBar');
+    if (!inner || !bar) return;
+
+    var items = (data && data.items) || [];
+    inner.innerHTML = items.map(pulseItemHtml).join('');
+    bar.hidden = false;
+
+    /* 右欄同步（同一份資料，不額外請求） */
+    renderRailEnv(data);
+
+    var meta = $('pulseMeta');
+    if (meta) {
+      var bits = [];
+      if (data && data.avgScore !== null && data.avgScore !== undefined) {
+        bits.push('共振 ' + data.avgScore.toFixed(1) + '/10');
+      }
+      if (data && data.grade) bits.push(data.grade);
+      if (data && data.dataDate) bits.push('資料至 ' + String(data.dataDate).slice(5).replace('-', '/'));
+      meta.innerHTML = bits.map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('');
+      meta.hidden = bits.length === 0;
+    }
+
+    /* 點膠囊 → 切到 K 線頁（該指數走勢）並選定該標的。
+       為什麼走 SA.homeKline.selectKey 而非派事件讓別人猜：
+         首頁指數圖是唯一的地方，直接把標的傳給它最乾脆。
+         若圖還沒載入（第一次進站），事件會被漏掉——所以這裡
+         兩條路都走：先呼叫公開方法，再派事件讓圖在初始化後自行補上。 */
+    Array.prototype.forEach.call(inner.querySelectorAll('.pulse-item[data-key]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-key');
+        SA.navigate('#/predict');
+        if (window.SA && SA.homeKline && typeof SA.homeKline.selectKey === 'function') {
+          SA.homeKline.selectKey(key);
+        }
+        document.dispatchEvent(new CustomEvent('pulse:select', { detail: { key: key } }));
+      });
+    });
+  }
+
+  function loadPulse() {
+    if (!window.SA || !SA.api) return;
+    SA.api('/api/pulse')
+      .then(function (data) { renderPulse(data); })
+      .catch(function () {
+        /* 上欄取數失敗不該影響任何一頁。靜默即可——
+           狀態燈（topbar-meta）會反映整體連線狀態。 */
+      });
+  }
+
+  function startPulse() {
+    loadPulse();
+    if (pulseTimer) clearInterval(pulseTimer);
+    pulseTimer = setInterval(loadPulse, PULSE_INTERVAL_MS);
+  }
+
+  /* ============================================================
+     ② 左欄常駐觀察清單
+     ============================================================ */
+
+  /*
+   * 左欄的報價狀態。
+   *
+   * ── 為什麼報價與清單分開兩次載入（骨架先出、值後填）───────────
+   *   /api/watchlist 是本機檔案（近乎零延遲），/api/quote 要打上游
+   *   （每檔 2 個請求、冷啟動數百毫秒）。若等報價才一起畫，切頁時
+   *   左欄會空數百毫秒；先畫骨架再填值，使用者立刻看到清單。
+   *
+   * ── 為什麼 key 用大寫 ────────────────────────────────────────
+   *   代碼在 watchlist 裡可能大小寫不一（aapl / AAPL）。報價回來是
+   *   上游正規化後的形式（AAPL），用大寫對照最不容易漏接。
+   */
+  var railQuotes = {};      // { AAPL: { price, changePct, spark, ... } }
+  var railQuoteTimer = null;
+  var RAIL_QUOTE_INTERVAL_MS = 60 * 1000;
+
+  /** 20 點 sparkline → SVG path。30×16px，紅漲綠跌。 */
+  function sparkPath(points) {
+    if (!points || points.length < 2) return '';
+    var vals = points.map(function (v) { return Number(v); }).filter(function (v) { return isFinite(v); });
+    if (vals.length < 2) return '';
+    var w = 46;
+    var h = 16;
+    var min = Math.min.apply(null, vals);
+    var max = Math.max.apply(null, vals);
+    var span = max - min || 1;
+    var step = w / (vals.length - 1);
+    var d = '';
+    for (var i = 0; i < vals.length; i += 1) {
+      var x = (i * step).toFixed(2);
+      var y = (h - ((vals[i] - min) / span) * h).toFixed(2);
+      d += (i ? ' L' : 'M') + x + ' ' + y;
+    }
+    return d;
+  }
+
+  function sparkSvg(q) {
+    var d = q && q.spark ? sparkPath(q.spark) : '';
+    if (!d) return '';
+    var cls = dirClass(q.changePct);
+    return '<svg class="rail-spark ' + cls + '" width="46" height="16" viewBox="0 0 46 16" '
+      + 'preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '" fill="none" '
+      + 'stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+  }
+
+  function fmtRailPrice(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    var n = Number(v);
+    /* 港股／高價股小數位不同：4 位數以上用小數兩位，低價股多給一位 */
+    var digits = n >= 100 ? 2 : (n >= 1 ? 2 : 4);
+    return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  function railItemHtml(it) {
+    var sym = it.symbol || '';
+    var name = it.name || '';
+    var q = railQuotes[String(sym).toUpperCase()] || null;
+    var cls = q ? dirClass(q.changePct) : 'flat';
+    var chg = (q && q.changePct !== null && q.changePct !== undefined && isFinite(q.changePct))
+      ? '<span class="rail-item-chg ' + cls + '">' + (q.changePct > 0 ? '+' : '') + q.changePct.toFixed(2) + '%</span>'
+      : '<span class="rail-item-chg flat">—</span>';
+    var price = q
+      ? '<span class="rail-item-px">' + fmtRailPrice(q.price) + '</span>'
+      : '<span class="rail-item-px is-loading">…</span>';
+    return '<li><a class="rail-item" href="#/stock/' + encodeURIComponent(sym) + '" data-symbol="' + esc(sym) + '">'
+      + '<span class="rail-item-main">'
+      + '<span class="rail-item-sym">' + esc(sym) + '</span>'
+      + (name ? '<span class="rail-item-name">' + esc(name) + '</span>' : '')
+      + '</span>'
+      + '<span class="rail-item-quote">' + price + chg + '</span>'
+      + sparkSvg(q)
+      + '</a></li>';
+  }
+
+  function renderRail(items) {
+    var list = $('railWtList');
+    var empty = $('railWtEmpty');
+    var count = $('railWtCount');
+    if (!list || !empty) return;
+
+    var arr = items || [];
+    if (count) count.textContent = arr.length ? String(arr.length) : '—';
+
+    if (!arr.length) {
+      list.hidden = true;
+      list.innerHTML = '';
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+    list.innerHTML = arr.map(railItemHtml).join('');
+    list.hidden = false;
+  }
+
+  function refreshRail() {
+    if (window.SA && SA.watchlist && typeof SA.watchlist.items === 'function') {
+      var items = SA.watchlist.items() || [];
+      renderRail(items);
+      loadRailQuotes(items);
+    }
+  }
+
+  /**
+   * 批次抓觀察清單報價（/api/quote）。
+   *
+   * 為什麼不逐檔打：10–20 檔逐檔打是 10–20 個連線；
+   * /api/quote 一次多檔並行，且後端有 60 秒快取。
+   * 為什麼失敗只吞掉不報錯：左欄是輔助資訊，抓不到報價時
+   * 清單本身仍在（骨架先出了），顯示「—」即可，不必跳錯誤訊息。
+   */
+  function loadRailQuotes(items) {
+    if (!window.SA || !SA.api) return;
+    var syms = (items || []).map(function (x) { return String(x.symbol || '').trim(); })
+      .filter(Boolean);
+    if (!syms.length) { railQuotes = {}; return; }
+    SA.api('/api/quote?symbols=' + encodeURIComponent(syms.join(',')))
+      .then(function (data) {
+        if (!data || !data.quotes) return;
+        var map = {};
+        data.quotes.forEach(function (q) { map[String(q.symbol || '').toUpperCase()] = q; });
+        railQuotes = map;
+        renderRail(items);
+      })
+      .catch(function () { /* 靜默：左欄報價抓不到不該干擾使用者 */ });
+  }
+
+  function startRailQuotes() {
+    if (railQuoteTimer) clearInterval(railQuoteTimer);
+    railQuoteTimer = setInterval(refreshRail, RAIL_QUOTE_INTERVAL_MS);
+  }
+
+  /* ============================================================
+     ③ 手機版左欄抽屜
+     ============================================================ */
+
+  var MOBILE_BP = 820;
+
+  function isMobile() { return window.innerWidth <= MOBILE_BP; }
+
+  function setDrawer(open) {
+    var rail = $('railLeft');
+    var backdrop = $('railBackdrop');
+    var toggle = $('railToggle');
+    if (rail) rail.classList.toggle('is-open', open);
+    if (backdrop) {
+      backdrop.hidden = !open;
+      backdrop.classList.toggle('is-shown', open);
+    }
+    if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function closeDrawer() { setDrawer(false); }
+
+  function bindDrawer() {
+    var toggle = $('railToggle');
+    var backdrop = $('railBackdrop');
+    if (toggle) {
+      toggle.addEventListener('click', function () {
+        var rail = $('railLeft');
+        setDrawer(!(rail && rail.classList.contains('is-open')));
+      });
+    }
+    if (backdrop) backdrop.addEventListener('click', closeDrawer);
+    /* Esc 關閉抽屜（與放大 overlay 的手勢一致） */
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeDrawer();
+    });
+    /* 放大視窗超過斷點時，把抽屜狀態歸零——
+       否則桌機上會留著一個 transform:none 的 fixed 左欄。 */
+    window.addEventListener('resize', function () {
+      if (!isMobile()) setDrawer(false);
+    });
+    /* 點左欄任一列後自動收起抽屜（否則會蓋住剛切過去的內容） */
+    var rail = $('railLeft');
+    if (rail) {
+      rail.addEventListener('click', function (e) {
+        if (e.target && e.target.closest && e.target.closest('.rail-item') && isMobile()) {
+          closeDrawer();
+        }
+      });
+    }
+  }
+
+  /* ============================================================
+     啟動
+     ============================================================ */
+
+  function init() {
+    bindDrawer();
+    refreshRail();
+    startPulse();
+    startRailQuotes();
+
+    /*
+     * ── 為什麼要在這裡主動觸發一次 watchlist 載入 ──────────────
+     * watchlist.js 只在 #/watch 路由的 init() 裡呼叫 load()。
+     * 但左欄是**全站常駐**的——使用者停在首頁、從沒去過觀察清單頁時，
+     * SA.watchlist.items() 還是空的，左欄就會一直是「清單空」。
+     *
+     * 解法不是讓左欄自己去打 /api/watchlist（那會變成「同一份清單、
+     * 兩份狀態」的老問題），而是請唯一的真相來源去載：reload() 載完
+     * 會發 watchlist:changed，下面那個監聽器自然就把左欄畫好了。
+     * 也就是說，左欄與 watchlist.js 之間仍然只有事件這一個耦合點。
+     */
+    if (window.SA && SA.watchlist && typeof SA.watchlist.reload === 'function') {
+      SA.watchlist.reload();
+    }
+
+    /* 清單在別處（推介頁加入／觀察頁刪除）變動時，左欄跟著更新。
+       這是左欄與 watchlist.js 之間唯一的耦合點——
+       它只認事件，不認對方怎麼實作。 */
+    document.addEventListener('watchlist:changed', function () {
+      refreshRail();
+    });
+  }
+
+  /* 對外：供測試與其他模組手動觸發 */
+  SA.pulse = {
+    load: loadPulse,
+    render: renderPulse,
+    refreshRail: refreshRail,
+    loadRailQuotes: loadRailQuotes,
+    sparkPath: sparkPath,
+    railItemHtml: railItemHtml,
+    isMobile: isMobile,
+    setDrawer: setDrawer,
+    closeDrawer: closeDrawer,
+    get railQuotes() { return railQuotes; },
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

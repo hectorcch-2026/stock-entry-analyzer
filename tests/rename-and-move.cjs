@@ -272,7 +272,24 @@ t('D9 財報卡有樣式，且只用真實存在的 CSS 變數', () => {
   ok(css.includes('.stock-fin-empty'), '缺少空狀態樣式');
   const block = css.slice(css.indexOf('.stock-fin-card'));
   const used = [...block.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]);
-  const declared = new Set([...css.matchAll(/^\s+(--[a-z0-9-]+):/gm)].map((m) => m[1]));
+
+  /*
+   * 宣告的偵測必須抓「區塊內任意位置」，不能只抓行首。
+   *
+   * 為什麼：本專案有一批 CSS 變數是**局部 scoped** 宣告的，例如
+   *   .action-card.is-pos  { --accent: var(--down); }
+   *   .action-card.is-warn { --accent: var(--warn); }
+   * 它們出現在 `{` 之後，不在行首，舊正則（/^\s+--x:/m）抓不到，
+   * 於是 `var(--accent)` 被誤判成「不存在的變數」。
+   *
+   * 這個假陽性不只讓 D9 失敗 —— 它會讓 `npm run test:all`（以 && 串接）
+   * 在這裡短路，**後面 60 支套件全部不執行**。所以修的不只是斷言本身。
+   *
+   * 正則改為「行首或 `{`／`;` 之後 + 可選空白 + --name:」即可同時涵蓋
+   * 根層宣告與 scoped 宣告。
+   */
+  const declared = new Set(
+    [...css.matchAll(/(?:^|[{;])\s*(--[a-z0-9-]+)\s*:/gm)].map((m) => m[1]));
   const missing = [...new Set(used)].filter((v) => !declared.has(v));
   ok(missing.length === 0, `用了不存在的 CSS 變數：${missing.join(', ')}`);
 });
@@ -312,6 +329,21 @@ t('E3 每個導航都接到真實頁面，且不含已搬移的財報', () => {
 
   // 路由 → 頁面容器的實際對應（predict 走預設分支，容器是 viewChart）
   const EXPECT = {
+    /*
+     * home 於 2026-12 加入（規格 §2 的主頁模組）。
+     *
+     * 為什麼它只加在這個 EXPECT 就夠、不必改 viewExpr 的斷言：
+     *   home 的容器是 #viewHome，獨立於 #viewChart（個股分析）——
+     *   兩者的資料粒度與失敗模式不同（全市場新聞 vs 單檔分析），
+     *   共用容器會在切換時互相清掉對方的內容。
+     *
+     * ⚠ 這一行同時讓下面三個檢查一起生效：
+     *     ① index.html 有 id="viewHome"
+     *     ② common.js 的 showView 有 getElementById('viewHome')
+     *     ③ dispatch 的 view 映射有 r.name === 'home'
+     *   任一項漏掉，導覽列上的「主頁」就會指向一個切不過去的路由。
+     */
+    home: 'viewHome',
     predict: 'viewChart', screen: 'viewScreen', tracker: 'viewTracker',
     macro: 'viewMacro', rrg: 'viewRrg', watch: 'viewWatch',
     vcp: 'viewVcp', confluence: 'viewConfluence',

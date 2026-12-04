@@ -334,8 +334,10 @@ t('C9 距 MA20 為負（跌破均線）→ 不算多頭回測', () => {
   assert.strictEqual(r.actionCode, 'NEUTRAL_WATCH');
 });
 
-t('C10 劇本優先序：VCP 突破優先於見底修復', () => {
-  /* 兩者同時成立時，突破的證據更硬（四條可量測門檻 vs 型態先驗）。 */
+t('C10 劇本優先序：跳空突破優先於見底修復', () => {
+  /* 兩者同時成立時，突破的證據更硬（四條可量測門檻 vs 型態先驗）。
+     註：vcpBreakout 欄位是跳空突破（跳空+RVOL+CLV+BBW），
+     與 v3.0 型態層的 VCP 不同；欄位名保留、顯示名已改。 */
   const r = AS.synthesize(baseInput({
     analysis: { vcpBreakout: { hit: true, state: 'hit', conditionsMet: 4, conditionsTotal: 4 } },
     troughQuality: { qualified: true, score: 92, aboveTroughPct: 5 },

@@ -245,12 +245,38 @@ async function getText(p) {
    * 這兩個值會一路傳進 datasource 再拼進上游 URL。若放任使用者
    * 傳任意字串，等於開了一個可以把我們的代理當跳板去打其他
    * Yahoo 端點的後門。
+   *
+   * ⚠ 這裡原本用 `interval=1h` 當「非法值」的代表。加入小時線之後
+   *   1h 是合法值，那條斷言就變成在驗「合法值被拒絕」——既錯誤又
+   *   與實際需求相反。改用真正不該被接受的值：
+   *     · interval=../evil —— 路徑穿越（本測試真正要防的東西）
+   *     · interval=5m       —— 端點不支援的週期（白名單外）
+   *   兩者都必須退回預設值，且 range 只在對應週期的白名單內有效。
    */
   {
-    const evil = await getJSON('/api/confluence/ohlc?interval=1h&range=../evil');
-    ok('非法 interval/range 被退回預設值（不轉發任意字串）',
+    const evil = await getJSON('/api/confluence/ohlc?interval=../evil&range=../evil');
+    ok('路徑穿越的 interval/range 被退回預設值',
       evil.interval === '1d' && evil.range === '1y',
       `interval=${evil.interval} range=${evil.range}`);
+  }
+
+  {
+    const bad = await getJSON('/api/confluence/ohlc?interval=5m&range=3mo');
+    ok('白名單外的 interval 被退回預設值（1d）',
+      bad.interval === '1d', `interval=${bad.interval}`);
+  }
+
+  {
+    /*
+     * 小時線的白名單是另一組 range（5d/1mo/3mo）。
+     * 傳日線的 range 給小時線時，必須退回小時線的預設值 1mo，
+     * 而不是原樣轉發 1y —— 否則 Yahoo 對 1h+1y 會回一份
+     * 遠超過 250 根的序列（或直接 422）。
+     */
+    const mix = await getJSON('/api/confluence/ohlc?interval=1h&range=1y');
+    ok('1h 搭日線 range → range 退回小時線預設值（1mo）',
+      mix.interval === '1h' && mix.range === '1mo',
+      `interval=${mix.interval} range=${mix.range}`);
   }
 
   {

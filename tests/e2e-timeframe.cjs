@@ -100,11 +100,24 @@ function ok(cond, name, detail) {
       count: document.querySelectorAll('.tf-btn').length,
       day: !!document.querySelector('.tf-btn[data-tf="day"]'),
       week: !!document.querySelector('.tf-btn[data-tf="week"]'),
+      hour: !!document.querySelector('.tf-btn[data-tf="hour"]'),
       active: (document.querySelector('.tf-btn.active') || {}).dataset
         ? document.querySelector('.tf-btn.active').dataset.tf : null,
     }));
-    ok(btns.count === 2, `有兩個週期按鈕（實得 ${btns.count}）`);
-    ok(btns.day && btns.week, '日線與週線按鈕都存在');
+    /*
+     * 三個按鈕：日線／週線／小時。
+     *
+     * 這條原本斷言 `count === 2`。加入小時線之後它會失敗 ——
+     * 那不是回歸，而是**這條斷言描述的規格已經變了**。
+     * 改成 3 並補上 hour 的存在性檢查：
+     * 若只把 2 改成 3 而不再驗 hour，那麼「三顆但第三顆是別的東西」
+     * 也會通過，等於放掉一次驗證機會。
+     *
+     * 小時線本身的完整行為（粒度、250 根上限、縮放、不足 250 根）
+     * 由 tests/e2e-hourly.cjs 負責，這裡只確認入口存在。
+     */
+    ok(btns.count === 3, `有三個週期按鈕（實得 ${btns.count}）`);
+    ok(btns.day && btns.week && btns.hour, '日線、週線與小時按鈕都存在');
     ok(btns.active === 'day', `預設是日線（實得 ${btns.active}）`);
 
     const day0 = await geom();

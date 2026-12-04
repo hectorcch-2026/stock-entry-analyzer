@@ -425,7 +425,313 @@
 //          /lib/range-metrics.js 到預快取。舊 shell 供應的
 //          range-analysis.js 會抓不到已移除的 #raFrom / #raTo，
 //          整個模組靜默失效。 
-const VERSION = 'v1.0.50';
+// v1.0.51：AI 分析改為「互動圖層中的一個工具」
+//          ── 為什麼要改 ──────────────────────────────────────
+//          原本框選不屬於任何圖層：任何時候拖曳都成立，
+//          也不因為關掉什麼而改變行為。但使用者真正在做的事是
+//          「用我現在開的這幾個圖層去看某一段」——圖層是眼睛，
+//          框選是範圍，兩者本來就該綁在一起。
+//          ── 這一版做了什麼 ──────────────────────────────────
+//          · index.html 的 .tab-group 末端新增 #raToolBtn（AI 分析）。
+//            ⚠ 它**刻意不帶 data-overlay**：app.js 有一個
+//            document.querySelectorAll('.tab') 迴圈會 toggle
+//            state.overlays[dataset.overlay]，沒帶屬性的話那個 key
+//            是 undefined，仍會寫入 state.overlays[undefined]=true，
+//            於是 updateLayersCount() 多數一項、圖例多一格，零錯誤訊息。
+//            所以 app.js 那個迴圈加了 hasOwnProperty 守衛，兩道防線。
+//          · range-analysis.js 的 beginDrag 最前面檢查 state.toolOn，
+//            未開啟時不建立選取，只提示一次（避免連續點擊洗版）。
+//          · runAi() 改為 POST，body 帶 { layers, drawn }——
+//            十個圖層的排列結果輕鬆超過 2 KB，查詢字串會被代理截斷。
+//            GET 路徑完全保留，既有呼叫端一行都不必改。
+//          · lib/range-ai.js 新增 layerFacts()，把圖層資訊
+//            接進 prompt 與規則版敘述，並**把圖層價位加進
+//            數字白名單**——漏了這一步，模型每次正確引用 Fib 價位
+//            都會被判成幻覺而退回規則版（只在「有開圖層」時發生，
+//            預設組合下測試全綠，最難查的那種）。
+//          · SYSTEM_PROMPT 新增規則 7：必須優先引用已列出的圖層價位，
+//            圖層沒列出的價位一律不可提。
+//          ── ⚠ 為什麼必須升版 ──────────────────────────────────
+//          index.html（新按鈕）、styles.css（.tab-tool / .ra-layer-*）、
+//          app.js（守衛）、range-analysis.js（工具狀態）四支同時改。
+//          舊組合的失效方式都不報錯：
+//            · 新 index.html + 舊 range-analysis.js：按鈕存在、點了會亮，
+//              但拖曳照舊直接框選——「必須先點工具」這個需求完全沒生效，
+//              而畫面上看起來一切正常。
+//            · 新 range-analysis.js + 舊 index.html：#raToolBtn 不存在，
+//              paintToolBtn() 靜默 return，使用者永遠找不到啟動入口，
+//              只會覺得「框選突然不能用了」。
+/**
+ * v1.0.52：新增「進場型態」圖層（VCP／高緊旗形／回踩吞沒／威科夫震倉）
+ *
+ * 改動清單：
+ *   · 新增 lib/pattern-core.js（四種形態的判定核心，純 ES5 雙棲）
+ *   · index.html 新增第 14 顆圖層鈕（data-overlay="pattern"）
+ *     與 <script src="/lib/pattern-core.js">（排在 app.js 之前）
+ *   · app.js 新增 computePatterns / drawPatternMarkers / hoverPatternLines
+ *     與 patternCacheKey；state.overlays 多一個 pattern 鍵（預設 false）
+ *   · 圖例多一段「◆ 型態」，只在真的有命中時才列
+ *
+ * ── 為什麼一定要升版 ────────────────────────────────────────
+ * 舊 shell 的 SHELL_ASSETS 沒有 /lib/pattern-core.js。使用者的瀏覽器
+ * 會繼續用 v1.0.51 的殼，於是：
+ *
+ *   · 舊 index.html + 新 app.js
+ *     → 沒有 <script src="/lib/pattern-core.js">，window.PatternCore
+ *       是 undefined。型態圖層按鈕根本不存在，使用者找不到入口。
+ *
+ *   · 新 index.html + 舊 shell（沒預快取 pattern-core.js）
+ *     → 線上仍能從網路取到檔案（同源），所以看起來正常；
+ *       但**離線**時 fetch 失敗，computePatterns 回傳
+ *       「型態核心未載入」，圖上一個菱形都沒有。
+ *       console 完全乾淨——這是最難查的一種。
+ *
+ * 兩種失效都不會報錯，只是功能安靜地不見。所以版本必須升，
+ * 讓瀏覽器強制換殼。
+ *
+ * ── v1.0.53 ────────────────────────────────────────────────
+ * 新聞匯報新增「相關個股與概念」段（關鍵字→代碼、概念分組、逐檔關聯）。
+ *
+ * 改了三個檔案：public/news-ai.js（新增 conceptsHtml／跨段編號）、
+ * public/styles.css（.na-* 一整組樣式）、lib/news-viewpoints.js
+ * （reportToText 多兩段，供「複製全文」）。**沒有新增前端檔案**，
+ * 所以 SHELL_ASSETS 不用動——但仍必須升版：
+ *   · 舊 news-ai.js 沒有 conceptsHtml，新資料到了也不會顯示，
+ *     畫面會停在「四、資料來源」，看起來像後端沒回傳。
+ *   · 舊 styles.css 沒有 .na-* 樣式，即使 JS 是新的，
+ *     概念區塊會是無樣式的裸清單（能讀，但完全看不出層級）。
+ *
+ * ⚠ lib/news-concepts.js 是**伺服器端**模組（require 在 server.js），
+ *   不經 HTTP 供給瀏覽器，所以不在 SHELL_ASSETS 也不在 LIB 白名單。
+ *   這一點與 peak-core.js／pattern-core.js 不同：那兩者是雙棲
+ *   （前端也要算），這裡只在前端「顯示後端算好的結果」。
+ *
+ * ── v1.0.54 ────────────────────────────────────────────────
+ * 關鍵字對應股票改為「完整覆蓋」：沒有對應個股的關鍵字也列出並註明原因。
+ *
+ * 起因是一個實際的資料形狀：IONQ 那批新聞抽出的 7 個關鍵字裡，
+ * 只有「AI 佈局」能映射到股票，另外 6 個（營收／業績指引／獲利／
+ * 估值／新品與功能／需求與出貨）都是財務或產業面泛詞。舊版把它們
+ * 靜默丟掉，畫面上只剩一行，看起來像功能壞了。
+ *
+ * 改了 public/news-ai.js（missKws 分流、覆蓋率說明）與
+ * public/styles.css（.na-kwmap-none 淡化樣式）。
+ * 一樣沒有新增前端檔案，但**必須升版**：舊 news-ai.js 只會畫出
+ * 有命中的那幾筆，新資料多出來的 mapped:false 項目完全不會出現——
+ * 也就是說，不升版的話這次修正對使用者等於沒發生。
+ *
+ * ── v1.0.58 ────────────────────────────────────────────────
+ * 修「互動 K 線圖與標籤數據沒有更新」。
+ *
+ * ── 問題本身 ────────────────────────────────────────────────
+ * 使用者回報：圖有畫、數字有值、console 乾淨，但資料是舊的，
+ * 而且**從畫面上完全看不出來**。實際追查後找到三個獨立缺陷，
+ * 每一個都單獨足以造成這個症狀：
+ *
+ *   ① 伺服器快取鍵沒有日期（lib/cross-market.js）
+ *      鍵只有 `range|interval`，TTL 10 分鐘。跨交易日後仍在 TTL
+ *      內時，隔天開頁會拿到前一日定稿的快照。
+ *      → 修法：鍵改為 `YYYY-MM-DD|range|interval`，換日自然失效，
+ *        不需要額外的清除排程（清掃排程本身也會有 race）。
+ *
+ *   ② ohlcPayload 把新鮮度欄位濾掉了（lib/cross-market.js）
+ *      前端的 `state.data.cached ? ' · 快取' : ''` 讀的是 cached，
+ *      但 ohlcPayload 逐欄挑選時漏掉 cached / cacheAgeMs，於是
+ *      那個標記**永遠不會出現**。不是前端寫錯，是欄位在傳輸中
+ *      被丟包——這種 bug 特別難查，因為兩邊各自看都合理。
+ *      → 修法：payload 補上 cached / cacheAgeMs / dataDate / dataDay。
+ *
+ *   ③ 前端快取沒有期限（public/index-kline.js）
+ *      state.dataByIv 只存內容、不存時間，load(false) 命中就直接畫。
+ *      早上開過首頁、中午從別頁回來，畫的還是早上的圖。
+ *      → 修法：新增 state.dataAtByIv 與 LOCAL_TTL_MS（2 分鐘）；
+ *        並在 show() 與 visibilitychange 時，若快取過期就背景重抓
+ *        （先重繪舊畫面避免閃白，再更新）。
+ *
+ * ── 另外補的「看得見」的部分（這才是治本）──────────────────
+ * 上面三個都修好之後，若畫面依然不顯示「資料是哪一天的」，
+ * 下次同樣的問題仍然無法被使用者察覺。所以：
+ *   · 副標新增 freshnessBits()：印「資料至 M/D」與「N 分前快取」
+ *     （原本的 ' · 快取' 只有兩個字，且永遠不會出現）
+ *   · 資料日比伺服器當日舊時，標記轉暖色（休市／未更新的可辨識訊號）
+ *   · 標題列新增「更新」鈕，可手動繞過兩層快取重抓 —— 原本唯一的
+ *     重試入口只在「載入失敗」時出現，而這個情境是「看起來成功」
+ *
+ * ── 為什麼一定要升版 ────────────────────────────────────────
+ * index-kline.js 與 styles.css 都在 SHELL_ASSETS 內。不升版的話
+ * Stale-While-Revalidate 會先回舊的 index-kline.js（沒有更新鈕、
+ * 沒有資料日），使用者會得到「修了但沒生效」的結論。
+ *
+ * ── v1.0.57 ────────────────────────────────────────────────
+ * 消歧義：把兩個都叫「VCP」的策略拆成「跳空突破」與「VCP」。
+ *
+ * ── 為什麼要做這件事（問題本身）────────────────────────────
+ * 專案裡有兩套完全不同的策略，過去在畫面上都印出「VCP」：
+ *   · 「跳空突破」＝ 跳空 ≥2.5% + RVOL ≥1.8x + CLV ≥0.80
+ *                   + BBW 分位 <15%（lib/vcp.js → lib/vcp-tag.js）
+ *   · 「VCP」     ＝ ATR/箱體收縮 + 樞軸突破 + 量能枯竭
+ *                   （v3.0，lib/pattern-core.js）
+ * 兩者在 AI 選股同一列上會同時出現（代碼欄一個、型態欄一個），
+ * 使用者看到兩個「VCP」，無法分辨哪個是哪個。
+ *
+ * 處置：保留 v3.0 的「VCP」（它才是 Minervini 的 VCP），把跳空策略
+ * 改名為「跳空」。**只改顯示文字，不改欄位名與檔名**——vcpState /
+ * vcpLabel / vcpBreakout 等已進 action-synthesis 與歷史帳本，
+ * 改名會破壞既有資料相容性。
+ *
+ * 改動清單：
+ *   · lib/vcp-tag.js：label 由「VCP 突破／接近／未判定」改為
+ *     「跳空突破／接近／未判定」；模組標頭加消歧義說明
+ *   · public/screen.js：vcpBadge 印「跳空」而非「VCP」、
+ *     vcpTitle 明說「與型態欄的 VCP 不同」
+ *   · public/index.html：導航「VCP 突破」→「跳空突破池」；
+ *     候選池頁標題、篩選勾選框與型態區的說明文字一併消歧義
+ *   · public/vcp.js：模組標頭與 setStatus 文案
+ *   · public/styles.css：新增 .sf-pattern-distinct（附註式消歧義提示）
+ *   · lib/vcp-pool-format.js / server.js：CLI 標題與參數說明
+ *
+ * ── 為什麼一定要升版 ────────────────────────────────────────
+ * screen.js、index.html、styles.css、vcp.js 都在 SHELL_ASSETS 內。
+ * 舊 shell（v1.0.56）會供應舊的 screen.js，於是徽章仍印「VCP」——
+ * 使用者會看到「改了名卻沒變」，並據此回報「沒生效」。升版才會
+ * 迫使舊快取失效、重新抓新殼。
+ *
+ * ── v1.0.56 ────────────────────────────────────────────────
+ * 型態條件拆解 + 準命中層（near-miss），解「今天永遠 0 檔」的死路。
+ *
+ * ── 為什麼要做這個（實測結論）──────────────────────────────
+ * 用 495 檔 × 2 年真實日線跑 v3.0，VCP 與高緊旗形**各 0 次命中**。
+ * 這個結論用 pandas 獨立重寫同一套條件跑同一批資料交叉驗證過，
+ * 兩邊都是 0 —— 不是實作錯誤，是規範本身的嚴格度（ENGULF／SPRING
+ * 才是實務主力：前者 360 次、後者 241 次）。
+ *
+ * 但「0 命中」在使用體驗上是死路：畫面只說「今天 0 檔」，使用者
+ * 無法分辨「市場真的沒有」與「程式壞了」。
+ *
+ * 改動清單：
+ *   · lib/pattern-core.js：
+ *     - 新增 evalVCP / evalHTF：把 AND 短路改成逐條記錄
+ *       （key/label/pass/actual/threshold），detectVCP/detectHTF
+ *       成為它的薄包裝，**判定結果完全不變**（96 條單元測試全過）
+ *     - 新增 PATTERN_CONDITION_LABELS（條件中文標籤，單一來源）
+ *     - 新增 buildCtx：ctx 欄位原本在兩處手寫，抽成一份
+ *     - scanLatest 新增 nearMiss 輸出（差 ≤3 條的「準備中」名單）
+ *   · lib/screener.js：新增 includeNear 篩選選項、row.patternNear 欄位
+ *   · lib/analyzer.js：export applyAdjSafe / datasource（供工具與腳本用）
+ *   · public/screen.js：patternCell 新增準命中分支、patternNearTitle /
+ *     patternNearBadges；readForm／writeForm／toQuery／resetForm 加 includeNear
+ *   · public/index.html：型態篩選區新增「顯示準備中的型態」勾選
+ *   · public/styles.css：.patbadge-near（虛線框）、.patbadge-score、.pat-near-hint
+ *
+ * ── 為什麼一定要升版 ────────────────────────────────────────
+ * SHELL_ASSETS 沒新增檔案，但 pattern-core.js（雙棲，在 shell 內）、
+ * screen.js、styles.css、index.html 內容都變了。舊 shell 會供應：
+ *
+ *   · 舊 pattern-core.js：scanLatest 沒有 nearMiss，
+ *     新 screen.js 的 patternCell 會拿到 undefined → 走入 fallback，
+ *     型態欄全部顯示「—」，使用者看到的是「這功能沒作用」。
+ *   · 舊 styles.css：.patbadge-near 沒有樣式，準命中徽章會是
+ *     實線（與「完整命中」長得一模一樣）—— 那會讓「準備中」被誤讀成
+ *     「已成立」，是這次最不能接受的一種失效。
+ *
+ * ── v1.0.55 ────────────────────────────────────────────────
+ * 進場型態升級到規格 v3.0，並接進 AI 選股模組。
+ *
+ * 改動清單：
+ *   · lib/pattern-core.js：四形態窗口改 30/10（原 40/15）、新增三道
+ *     全域濾網（流動性／8% 風控／最小 260 根）、新增 cleanBars 與
+ *     scanLatest。**這是雙棲檔案**（module.exports + window.PatternCore），
+ *     所以改它等於改了預快取進 shell 的那一份。
+ *   · lib/screener.js：新增 requirePattern / patternTypes 篩選、
+ *     pattern / patternRisk 排序鍵、pattern* 欄位
+ *   · lib/analyzer.js：新增 pattern 欄位（用 scanLatest 只掃最新一根）
+ *   · public/screen.js：readForm／writeForm／toQuery／sortRows 四處
+ *     ＋ patternCell / patternBadges 渲染
+ *   · public/index.html：篩選區新增型態開關與四型態勾選、表格新增「型態」欄
+ *   · public/styles.css：.patbadge 一組（顏色由 --pat-color 注入）、
+ *     .sf-pattern-* 篩選區樣式
+ *
+ * ── 為什麼一定要升版 ────────────────────────────────────────
+ * SHELL_ASSETS 沒有新增檔案（pattern-core.js 早在 v1.0.52 就在裡面），
+ * 但內容變了。舊 shell 會繼續供應**改版前**的 pattern-core.js，於是：
+ *
+ *   · 舊 screen.js + 舊 pattern-core.js：清單算出來的型態用 v2 的
+ *     窗口（40/15）與**沒有**三道全域濾網——同一檔股票在選股表上是
+ *     「有型態」、在圖表圖層（新 app.js 走新 core）卻標不出來。
+ *     兩處都說自己用了 v3.0，實際各算各的，這種不一致最難查。
+ *
+ *   · 舊 styles.css + 新 screen.js：.patbadge 沒有樣式，
+ *     型態徽章會是無樣式的裸文字（能讀，但整欄看起來像壞掉）。
+ *
+ * 兩種失效都不拋錯、console 也乾淨，只是功能安靜地不一致。
+ *
+ * ── v1.0.59（小時線） ────────────────────────────────────────
+ *   · public/index.html：週期那組新增「小時」按鈕（.tf-btn[data-tf="hour"]）
+ *   · public/app.js：setTimeframe 支援 'hour'、loadHourly／fallbackToDay、
+ *     drawChart 序列優先序加入小時線、renderRangeButtons（區間按鈕隨週期
+ *     換一組）、X 軸與游標提示的時間格式（小時線帶時:分）
+ *   · public/index-kline.js：設定面板新增「小時」、ivLabel／fmtTick／
+ *     fmtFullTime（同一組時間格式問題）、小時線的取數區間
+ *   · public/styles.css：.tf-btn 註解更新（三顆按鈕共用樣式）
+ *   · lib/datasource.js：新增週期粒度守衛（**這條最關鍵**）
+ *
+ *   為什麼一定要升版（三支一起，缺一不可）：
+ *     舊 shell 會繼續供應改版前的 app.js / index-kline.js：
+ *       · 舊 app.js + 新 index.html → 畫面上有「小時」按鈕，
+ *         但點下去 setTimeframe 會把 'hour' 吃掉變成 'day'，
+ *         按鈕高亮、圖是日線、狀態列寫「日線」。三個地方互相矛盾。
+ *       · 舊 index-kline.js + 新 index.html → 首頁那組沒有「小時」選項。
+ *
+ *   還有一個**只有這條守衛能擋**的失效（後端層）：
+ *     騰訊行情收到 interval=1h 會靜默回日線（實測中位間隔 24.00 小時）。
+ *     lib/datasource.js 的粒度守衛會在契約層攔下並換來源。
+ *     若伺服器仍跑舊版 datasource，使用者按「小時」看到的是日 K，
+ *     而副標寫「小時線」—— 圖與文字各自都正常，沒有線索可查。
+ *     所以這一版的重點其實在後端，前端只是把入口打開。
+ *
+ * ── v1.0.60（三欄工作台骨架 P0） ────────────────────────────
+ *   · public/index.html：新增 #pulseBar（上欄市場脈動）、.workbench 三欄骨架、
+ *     #railLeft（常駐觀察清單）、#railRight（預留）、手機抽屜開關與遮罩；
+ *     既有 7 個視圖原封不動搬進 .railCenter（所有 id 不變）
+ *   · public/pulse.js（**新增**）：上欄報價條 + 左欄觀察清單 + 抽屜互動
+ *   · public/styles.css：.workbench grid（300/1fr/300）、.pulse-bar、
+ *     .rail、1180/820 兩段收合、.wrap 由 1240 提到 1440
+ *   · public/common.js：新增 #/stock/:symbol 路由（#/detail/ 的目標別名）
+ *   · public/index-kline.js：匯出 selectKey（供上欄膠囊切換標的）
+ *   · server.js：新增 GET /api/pulse（複用 10 分鐘日線快取）
+ *
+ *   為什麼要升版（pulse.js 必須進預快取）：
+ *     pulse.js 撐的是**全站外框**（上欄＋左欄），不是某一頁的功能。
+ *     若 shell 沒更新，離線開任何一頁時上欄與左欄會一起靜默消失——
+ *     使用者看到的是「沒有大盤報價、左邊空掉」，會以為網站壞了。
+ *     同時 styles.css 也改了（三欄 grid 全在裡面），不升版會拿到
+ *     舊 CSS → .workbench 沒有 grid，三欄退化成一欄垂直堆疊。
+ *
+ * ── v1.0.61（主頁模組 P1：規格 §3） ──────────────────────────
+ *   · public/home.js（**新增**）：三個標籤（新聞／市場／觀察清單）
+ *     ＋ NEWS↔CHART 狀態機 ＋ 15 項指標解讀帶（點指標展開 rationale）
+ *   · public/index.html：新增 #viewHome（含 #homeNews / #homeChartWrap、
+ *     #hcIndStrip、#hcIndDetail）、導覽列新增「主頁」、載入 home.js
+ *   · public/common.js：新增 #/home 路由與 onHome handler、
+ *     showView 處理 viewHome
+ *   · public/styles.css：.hn-* / .hm-* / .hw-* / .hc-* 全套樣式
+ *   · lib/analyzer.js：buildRationale 的六段各加 keys（指標→段落映射）
+ *   · lib/kline.js：新增 WEEK_RANGES（w1y/w2y/w5y/w10y）與 isWeekInterval，
+ *     rangesOf 改為三表分派
+ *   · server.js：/api/kline 的 interval 白名單加入 1wk
+ *
+ *   為什麼必須升版：
+ *     ① SHELL_ASSETS 多了一支必要資產（home.js）。舊 shell 沒有它，
+ *        離線開 #/home 時 #viewHome 的靜態骨架照樣渲染，但內容永遠停在
+ *        「正在載入…」——半殘狀態最難診斷。
+ *     ② common.js 改了（新路由）。舊殼的 common.js 不認識 #/home，
+ *        把「主頁」導到 predict，使用者點導航會停在原地。
+ *     ③ styles.css 改了（主頁全部樣式在裡面）。舊 CSS 會讓三個標籤
+ *        的分頁列沒有樣式、CHART 態的週期按鈕擠成一團。
+ *     ④ lib/kline.js 後端改了，但**不需要**前端升版才能生效——
+ *        列在這裡只為完整記錄本版改動範圍。
+ */
+const VERSION = 'v1.0.61';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -442,6 +748,16 @@ const SHELL_ASSETS = [
   '/lib/trend-core.js',
   '/lib/peak-core.js',
   '/lib/trough-core.js',
+  /**
+   * ⚠ /lib/pattern-core.js **必須**進 SHELL_ASSETS。
+   *
+   * 它要給瀏覽器（app.js 的 drawChart 讀 window.PatternCore）。
+   * 漏收的後果不是「型態圖層壞掉」而是「型態圖層永遠說核心未載入」——
+   * 因為離線時取不到檔案、線上時舊 shell 也可能供應不到，
+   * 而 app.js 有 typeof 守衛，console 完全乾淨。
+   * 那會讓人以為是「這檔股票沒有型態」，實際上是資產沒進快取清單。
+   */
+  '/lib/pattern-core.js',
   '/lib/signal-bundle.js',
   '/common.js',
   /* Phase 3：冷啟動緩衝。
@@ -458,6 +774,19 @@ const SHELL_ASSETS = [
   '/vcp.js',
   '/tracker.js',
   '/watchlist.js',
+  /* 上欄市場脈動 + 左欄常駐觀察清單。
+     必須預快取：這兩塊是**全站常駐**的骨架（每一頁都在），
+     漏收的後果是離線開任何一頁時上欄與左欄一起消失——
+     而它們不是「某一頁的功能」，是介面外框，缺了會讓人以為網站壞了。 */
+  '/pulse.js',
+  /* 主頁（#/home）。
+     必須預快取：它是規格 §2 的模組一，也是導覽列的第一項。
+     漏收的後果特別糟 —— #viewHome 的**骨架是靜態 HTML**，
+     所以分頁列照樣畫得出來，只有內容永遠停在「正在載入…」。
+     使用者會看到一個「有標籤、有版面、但什麼都不出來」的頁面，
+     而且 console 完全乾淨（SA.onRoute 沒人註冊，路由靜默不做事）。
+     這種半殘狀態比整頁空白更難診斷。 */
+  '/home.js',
   '/macro.js',
   '/macro-charts.js',
   /* 首頁的指數互動 K 線圖。
