@@ -109,6 +109,12 @@ const DEFAULT_E2E = [
      預設打 5199，須帶 BASE_URL 或在 5199 上跑。 */
   'tests/e2e-screen-tabs.cjs',
   'tests/e2e-stage2-fixes.cjs',
+  /* 資料新鮮度晶片（v1.0.67）。
+     這支擋的是「畫面看起來正常」的四種失效：首屏先閃綠燈（只有延遲
+     API 才抓得到）、1180 把導覽擠成兩行、手機抽屜貼在頁首下方而不是
+     視窗底部、面板 z-index 被壓住（看得見但點不到）。
+     它預設打 5301，上面 PORTS 已含它。 */
+  'tests/e2e-freshness.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

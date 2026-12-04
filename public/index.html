@@ -67,11 +67,90 @@
     </nav>
 
     <div class="topbar-meta">
+      <!-- 資料新鮮度晶片（規格 docs/specs/feat-freshness-indicator.md §5）
+           ── 為什麼放在 #statusDot 之前 ──
+           兩顆圓點相鄰時，左邊先讀到的是「資料本身新不新」，右邊才是
+           「連線通不通」。順序反過來，使用者會先看到「就緒」而誤以為
+           一切正常——而那正是這個功能要消滅的假安心。
+
+           ── 為什麼是 <button> 而不是 <div> ──
+           它可以點（展開面板），所以必須是真的按鈕：鍵盤可 Tab 到、
+           Enter/Space 可開、螢幕閱讀器會唸出 aria-label。
+           這也順帶滿足硬約束：晶片不是「頁面區塊」，不得用 <h2>/<h3>。
+
+           ── 三層文字 ──
+           .freshness-text（完整）→ 1180 以下換 .freshness-short（只有日期）
+           → 820 以下兩者都隱藏，只留圓點（觸控區仍 44×44）。
+           文字切換全部交給 CSS，JS 只負責填 textContent。 -->
+      <button type="button" id="freshnessChip" class="freshness-chip" data-level="unknown"
+              aria-expanded="false" aria-controls="freshnessPanel"
+              aria-label="資料新鮮度：檢查中">
+        <span class="freshness-dot" aria-hidden="true"></span>
+        <span class="freshness-text" id="freshnessText" aria-live="polite">檢查中</span>
+        <span class="freshness-short" id="freshnessShort" aria-hidden="true">—</span>
+        <span class="freshness-caret" aria-hidden="true">▾</span>
+      </button>
       <span class="dot" id="statusDot"></span>
       <span id="statusText">就緒</span>
     </div>
   </div>
 </header>
+
+<!-- ============ 資料新鮮度面板（規格 §5）============
+     ── 為什麼面板不在 .topbar-meta 裡面 ──
+     規格原本要求晶片與面板都放進 .topbar-meta。實作時發現一件必須
+     偏離的事：`.topbar` 有 `backdrop-filter: saturate(1.6) blur(10px)`，
+     而 **backdrop-filter 會讓該元素成為 position:fixed 子元素的包含區塊**。
+     也就是說，面板若放在 topbar 內，820px 以下的 `bottom: 0` 指的是
+     「topbar 的底部」而不是「視窗底部」——手機抽屜會變成貼在頁首
+     下方的一條細縫，而且桌面預覽完全看不出來。
+
+     所以晶片留在 .topbar-meta（它只需要在頁首被看見），
+     面板與遮罩移到 body 層級（它們需要真的固定在視窗上）。
+     代價是面板的座標要由 JS 依晶片位置算（freshness.js 的 place()），
+     這也讓 1180 以下的「不得溢出視口」可以真的夾住。
+
+     ⚠ 面板標題用 <p> 不用 <h2>：它不是頁面區塊，是頁首元件的內容。
+       用 <h2> 會讓螢幕閱讀器的目錄多一條假段落（規格 §6）。
+     ============================================================ -->
+<div id="freshnessPanel" class="freshness-panel" role="dialog" aria-labelledby="freshnessPanelTitle" hidden>
+  <div class="fp-head">
+    <p class="fp-title" id="freshnessPanelTitle">資料新鮮度</p>
+    <button type="button" id="fpClose" class="fp-close" aria-label="關閉">✕</button>
+  </div>
+  <p class="fp-sum" id="fpSummary">正在向伺服器確認資料狀態…</p>
+  <ul class="fp-rows">
+    <li class="fp-row">
+      <span class="fp-k">資料截止</span>
+      <span class="fp-v" id="fpDataV">—</span>
+      <span class="fp-n" id="fpDataN">檢查中</span>
+    </li>
+    <li class="fp-row">
+      <span class="fp-k">排程</span>
+      <span class="fp-v" id="fpSchedV">—</span>
+      <span class="fp-n" id="fpSchedN">檢查中</span>
+    </li>
+    <li class="fp-row">
+      <span class="fp-k">推播</span>
+      <span class="fp-v" id="fpSendV">—</span>
+      <span class="fp-n" id="fpSendN">檢查中</span>
+    </li>
+    <li class="fp-row">
+      <span class="fp-k">服務</span>
+      <span class="fp-v" id="fpSvcV">—</span>
+      <span class="fp-n" id="fpSvcN">檢查中</span>
+    </li>
+  </ul>
+  <div class="fp-foot">
+    <span class="fp-stamp" id="fpStamp">—</span>
+    <button type="button" id="fpRecheck" class="fp-recheck">重新檢查</button>
+  </div>
+  <!-- 手機底部抽屜的下滑把手（僅 640px 以下顯示）。
+       提供把手不只是裝飾：抽屜蓋住畫面時，使用者需要一個「這裡可以
+       往下收」的視覺提示，否則會去點上方被遮住但看不見的內容。 -->
+  <div class="fp-handle" aria-hidden="true"></div>
+</div>
+<div id="freshnessBackdrop" class="freshness-backdrop" hidden></div>
 
 <main class="wrap">
 
@@ -2687,6 +2766,15 @@
      兩者都不依賴 app.js，但 app.js 會用它們。 -->
 <script src="/swr.js"></script>
 <script src="/wake.js"></script>
+<!-- 資料新鮮度晶片（規格 docs/specs/feat-freshness-indicator.md）。
+     ── 為什麼排在這麼前面 ──
+     它不依賴 SA、不依賴 app.js，只打兩支唯讀端點（/api/health、
+     /api/tracker/status）。排在這裡，晶片可以在其他 30 支模組還在
+     下載時就先把狀態取回來；排在 app.js 之後的話，使用者會盯著
+     「檢查中」看到整頁載完才變色。
+     ⚠ 它絕不可改成呼叫 /api/tracker（會觸發 dailyRun）——
+       tests/freshness-contract.cjs 有一條守門在盯這件事。 -->
+<script src="/freshness.js"></script>
 <!-- 趨勢信號核心：必須排在 app.js 之前。回測腳本 require 的是同一支檔案，
      前端若自己再實作一份，回測報告就不再描述「使用者看到的箭頭」。 -->
 <script src="/lib/trend-core.js"></script>

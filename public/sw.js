@@ -800,8 +800,17 @@
  * ── v1.0.66（篩選空結果清空 #screenBody 殘留列） ────────────
  *   · screen.js：renderResult 與 loadPicks 空結果分支清空 #screenBody
  *     並隱藏 #screenTableWrap，避免前一次篩選/清單的 tr.sc-row 節點殘留。
+ *
+ * ── v1.0.67（資料新鮮度晶片） ───────────────────────────────
+ *   · 新增 public/freshness.js（全新檔案，**必須**進 SHELL_ASSETS）。
+ *     漏收的後果與 digest.js 同型：離線開頁時 fetch 全部失敗，晶片會
+ *     永遠停在灰色「檢查中」。而「一直檢查中」在畫面上看起來就像
+ *     「正在載入」，沒有人會回報——所以它必須進預快取。
+ *   · index.html 在 .topbar-meta 加入晶片、body 層級加入面板，
+ *     styles.css 新增 .freshness-* 與四斷點，皆已改動，必須升版，
+ *     否則舊壳（v1.0.66）會供應沒有晶片的 HTML 搭配新的 CSS。
  */
-const VERSION = 'v1.0.66';
+const VERSION = 'v1.0.67';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -836,6 +845,13 @@ const SHELL_ASSETS = [
      （app.js 有守衛，所以不會報錯，只會「功能悄悄不見」）。 */
   '/swr.js',
   '/wake.js',
+  /* 資料新鮮度晶片（v1.0.67）。
+     必須預快取的理由與 digest.js 同型，但後果更隱蔽：
+     離線時 fetch 一定失敗，晶片會停在灰色「檢查中」而且**不會報錯**
+     （freshness.js 把失敗轉成降級狀態，那是設計上的正確行為）。
+     於是使用者看到的是一個「正在載入」的灰點，而不是「無法確認」的
+     紅點——差別在於前者看起來會自己好，後者不會。 */
+  '/freshness.js',
   '/screen.js',
   /* 今日擇要。與 screen.js 同理：不在預快取裡的話，離線開頁時
      SA.digest 是 undefined，區塊會整塊不見（不會報錯）——
