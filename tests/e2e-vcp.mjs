@@ -1,13 +1,21 @@
 /**
- * VCP 候選池頁 — 端到端驗證
+ * 跳空突破候選池 — 端到端驗證
  *
  * 驗證「使用者真的看得到什麼」，而不是「API 回了什麼」。
  * 這一支要能抓到的問題類型：
- *   · 導航點了沒反應（路由沒接上）
+ *   · 入口點了沒反應（路由沒接上）
  *   · 頁面一片空白（容器存在但沒渲染）
  *   · 說明文字消失（依賴資料才畫 → 空池時整段不見）
  *   · 掃描中毫無回饋（使用者以為當掉）
  *   · 把候選清單誤標成買進建議
+ *
+ * ── 2026-12 P3：入口從獨立頁改成篩選頁的標籤（規格 §5.2）────────
+ * 這支測試因此改了兩件事，兩件都是「產品語意變了，測試必須跟上」：
+ *   ① 導航不再有「跳空突破池」，改驗 #/vcp **轉址**到 #/screen?tab=vcp
+ *      （轉址比導航更該驗：舊書籤是唯一還會用舊網址的入口）
+ *   ② 容器從 #viewVcp 改成 #panel-sc-vcp（標籤面板）
+ * 內容斷言（4 條門檻、3 條排序、不是買進訊號…）一條都沒動——
+ * 那才是「一個都不能刪」的部分。
  *
  * 用法（需要執行中的伺服器）：
  *   npm run test:e2e-vcp                    # 預設打 http://127.0.0.1:5177
@@ -36,34 +44,42 @@ function ok(cond, label, extra) {
   else { fail++; console.log(`  ✗ ${label}` + (extra ? `  ${extra}` : '')); }
 }
 
-console.log('\n=== A. 導航與容器 ===\n');
+console.log('\n=== A. 入口與容器 ===\n');
 
-await p.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
-await p.waitForTimeout(1200);
+/*
+ * 直接打舊網址 #/vcp，驗它有轉到篩選頁的第二個標籤。
+ *
+ * 為什麼驗轉址而不是驗導航項目：
+ *   導航項目是「新訪客怎麼找到它」，轉址是「舊連結還能不能用」。
+ *   規格 §12 只承諾了後者（導覽移除、標籤保留、舊路由 302）。
+ *   而且轉址壞掉的後果更嚴重：使用者點一封兩週前的通知信會落到
+ *   K 線預測頁，以為整個功能消失了。
+ */
+await p.goto(BASE + '/#/vcp', { waitUntil: 'domcontentloaded', timeout: 60000 });
+await p.waitForTimeout(1800);
 
-const navCount = await p.locator('#mainNav [data-route="vcp"]').count();
-ok(navCount === 1, '左側導航有「跳空突破池」項目', `找到 ${navCount} 個`);
-
-// 點導航進頁面
-await p.click('#mainNav [data-route="vcp"]');
-await p.waitForTimeout(1500);
-
-const visible = await p.evaluate(() => {
-  const v = document.getElementById('viewVcp');
-  if (!v) return { exists: false };
+const entered = await p.evaluate(() => {
+  const v = document.getElementById('panel-sc-vcp');
+  const tab = document.querySelector('.sc-tab.is-active');
   return {
-    exists: true,
-    shown: !v.hidden,
-    // 「有內容」的判準：卡片數量 > 0 且高度 > 200px
-    cards: v.querySelectorAll('.card').length,
-    height: v.getBoundingClientRect().height,
     hash: location.hash,
+    tabExists: document.querySelectorAll('.sc-tab').length,
+    activeTab: tab ? tab.getAttribute('data-sctab') : null,
+    panelExists: !!v,
+    shown: v ? !v.hidden : false,
+    // 「有內容」的判準：卡片數量 > 0 且高度 > 200px
+    cards: v ? v.querySelectorAll('.card').length : 0,
+    height: v ? v.getBoundingClientRect().height : 0,
+    navVcp: document.querySelectorAll('#mainNav [data-route="vcp"]').length,
   };
 });
-ok(visible.exists, 'index.html 有 #viewVcp 容器');
-ok(visible.shown, '點導航後 viewVcp 顯示（未 hidden）', `hash=${visible.hash}`);
-ok(visible.cards >= 3, '頁面有多個卡片區塊', `${visible.cards} 張卡`);
-ok(visible.height > 200, '頁面有實際高度（不是空白）', `${Math.round(visible.height)}px`);
+ok(entered.hash === '#/screen?tab=vcp', '#/vcp 轉址到 #/screen?tab=vcp', `hash=${entered.hash}`);
+ok(entered.activeTab === 'vcp', '轉址後選中的是「跳空突破候選」標籤', `active=${entered.activeTab}`);
+ok(entered.panelExists, 'index.html 有 #panel-sc-vcp 容器');
+ok(entered.shown, 'viewScreen 內顯示 VCP 面板（未 hidden）');
+ok(entered.cards >= 3, '頁面有多個卡片區塊', `${entered.cards} 張卡`);
+ok(entered.height > 200, '頁面有實際高度（不是空白）', `${Math.round(entered.height)}px`);
+ok(entered.navVcp === 0, '導覽已不再有獨立入口（降級為標籤）');
 
 console.log('\n=== B. 核心文案（不依賴資料就必須存在）===\n');
 
@@ -72,7 +88,7 @@ const copy = await p.evaluate(() => {
     const el = document.getElementById(id);
     return el ? el.textContent.trim() : '';
   };
-  const v = document.getElementById('viewVcp');
+  const v = document.getElementById('panel-sc-vcp');
   return {
     disclaimer: t('vcpDisclaimer'),
     // 指標說明是「規格」，空池時也必須在
@@ -236,7 +252,7 @@ console.log('\n=== F. 版面與錯誤 ===\n');
 
 // 檢查是否有橫向溢出（表格常見問題）
 const overflow = await p.evaluate(() => {
-  const v = document.getElementById('viewVcp');
+  const v = document.getElementById('panel-sc-vcp');
   if (!v) return null;
   return {
     scrollW: v.scrollWidth,

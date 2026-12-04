@@ -532,6 +532,17 @@
 
   /* ==================== 進場 ==================== */
 
+  /**
+   * 進場：第一次呼叫才真的建 DOM 與打 API，之後只補渲染。
+   *
+   * ── 為什麼改由 screen.js 呼叫，而不再自己註冊路由 ──────────────
+   * 規格 §5.2 把這一頁降級成篩選頁的第二個標籤（#panel-sc-vcp）。
+   * 它不再是獨立路由，所以沒有人會用 onVcp 派發到這裡；
+   * 進入點改成 screen.js 的 setScreenTab('vcp') → SA._vcpEnter()。
+   *
+   * 保留「已載入就不重打」的語意沒有變：切回該標籤不該重掃 500 檔，
+   * 那是 1–2 分鐘的事。狀態留在模組內，切換標籤不影響它。
+   */
   function init() {
     renderDocs();   // 說明先畫，即使資料還沒到
 
@@ -560,12 +571,20 @@
     // 注意：不設 state.polling = false，回來時要接回
   }
 
-  SA.onRoute({
-    onVcp: function () {
-      init();
-      SA.setStatus('跳空突破池', 'ok');
-    },
-  });
+  /*
+   * 提供給 screen.js 的標籤切換呼叫。
+   *
+   * ── 為什麼叫 _vcpEnter 而不是讓 screen.js 直接 require ─────────
+   * 這些模組都是 IIFE、不掛任何東西到 window（刻意的：不污染全域）。
+   * screen.js 需要的只是一個「進場」與一個「離場」的鉤子，用
+   * SA._vcpEnter / SA._vcpLeave 兩個函式就夠，不必把整個 state 攤開。
+   *
+   * ⚠ 不要在這裡再呼叫 SA.onRoute({ onVcp })。screen.js 也註冊了
+   *   onVcp（作為 #/vcp 轉址被擋時的降級路徑），兩個 handler 會互相
+   *   覆蓋——後載入的贏。載入順序是 screen.js 之後才是 vcp.js，
+   *   所以一旦這裡再註冊，screen.js 的降級路徑就會失效。
+   */
+  SA._vcpEnter = init;
 
   // 供 common.js 的路由切換呼叫
   SA._vcpLeave = leave;

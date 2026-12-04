@@ -785,7 +785,114 @@
     meta: null,           // /api/screen/meta 的結果
     picksLoadedAt: null,
     loaded: false,        // 是否已載入過（避免每次切頁都重跑）
+    lastStats: null,      // 最近一次篩選的 stats（漏斗/regime/溫度計共用）
+    tab: 'results',       // results | vcp | cond ← 規格 §5.2 的三標籤
   };
+
+  /* ==================== 三標籤（規格 §5.2）====================
+   *
+   * ── 為什麼另立 sc-tab，而不是沿用 .sub-tab / .home-tab ──────────
+   * .sub-tab 已被 scripts/verify-subtabs.mjs 以「全局恰好 4 個」鎖在
+   * 個股分析頁；.home-tab 被 tests/e2e-home.cjs 鎖在主頁。兩者都是
+   * **已被佔用的測試鉤子**，第三個模組必須用第三個前綴，否則
+   * 一跑全套就會出現「四個子分頁都存在 — 10 個」這種假失敗。
+   * 視覺樣式共用（見 styles.css 的 .sc-tab 群組），選擇器不共用。
+   *
+   * ── 為什麼標籤狀態要同步到 state 與 hash ────────────────────────
+   * 規格 §12 要求 #/vcp 舊路由 302 到 #/screen?tab=vcp。那條路徑
+   * 進來時，dispatch 會把 query.tab 交給 onScreen()，這裡必須照著
+   * 切到對應標籤——否則使用者點舊書籤會落在「篩選結果」，看到一片
+   * 「還沒有結果」，以為 VCP 候選被刪掉了。
+   * 反向也要成立：使用者手動點標籤時改寫 hash，重新整理才會停在
+   * 同一個標籤。改寫用 replace，避免把每個標籤點擊都塞進歷史紀錄。
+   */
+  var SC_TABS = ['results', 'vcp', 'cond'];
+
+  function setScreenTab(tab, opts) {
+    var o = opts || {};
+    if (SC_TABS.indexOf(tab) < 0) tab = 'results';
+    state.tab = tab;
+
+    var i;
+    for (i = 0; i < SC_TABS.length; i++) {
+      var key = SC_TABS[i];
+      var btn = $('tab-sc-' + key);
+      var panel = $('panel-sc-' + key);
+      var on = key === tab;
+      if (btn) {
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        /* roving tabindex：只有選中的那顆在 Tab 序列裡，
+           否則鍵盤使用者要按三次才跳過分頁列。 */
+        btn.tabIndex = on ? 0 : -1;
+      }
+      /* 一定要用 hidden 屬性而不是只切 class：面板裡有表格，
+         只設 display:none 會讓寬度量成 0，切回來時欄位對齊全跑掉
+         （tests/screen-table-format.cjs 量的就是 boundingRect）。 */
+      if (panel) panel.hidden = !on;
+    }
+
+    /* ── 切到 VCP 標籤時才叫它載入 ────────────────────────────
+       500 檔 × 5 年日線要 1–2 分鐘。一進篩選頁就自動跑，等於每次
+       看名單都要陪跑一次掃描；而且多數人根本不是來看 VCP 的。
+       所以改成「第一次切到該標籤才載入」，載過就快取。 */
+    if (tab === 'vcp' && typeof SA._vcpEnter === 'function') {
+      SA._vcpEnter();
+    }
+
+    /* 篩選條件標籤：漏斗/regime/溫度計的資料跟著最近一次篩選結果走。
+       若已經有結果，切過去要立刻補畫（它們在結果卡內被 render 過，
+       但面板在 hidden 狀態下畫出來的寬度是 0，圓環與長條都會失真）。 */
+    if (tab === 'cond' && state.lastStats) {
+      requestAnimationFrame(function () {
+        renderRegime(state.lastStats);
+        renderThermo(state.lastStats);
+        renderFunnel(state.lastStats);
+      });
+    }
+
+    if (!o.silent) syncTabHash(tab);
+    return tab;
+  }
+
+  /**
+   * 把目前標籤寫回 hash：`#/screen?tab=vcp`。
+   *
+   * 為什麼 results 要寫成不帶參數的 #/screen：
+   *   預設狀態不該在網址上留痕。`#/screen?tab=results` 與 `#/screen`
+   *   是同一件事，留著只是讓分享出去的連結多一段噪音。
+   */
+  function syncTabHash(tab) {
+    var want = tab === 'results' ? '#/screen' : '#/screen?tab=' + tab;
+    if (String(location.hash) === want) return;
+    try {
+      history.replaceState(null, '', location.pathname + location.search + want);
+    } catch (e) {
+      location.hash = want;   // file:// 或舊瀏覽器降級
+    }
+  }
+
+  function bindScreenTabs() {
+    SC_TABS.forEach(function (t) {
+      var btn = $('tab-sc-' + t);
+      if (!btn || btn.dataset.bound) return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', function () { setScreenTab(t); });
+      /* 左右方向鍵切換：role=tablist 的標準鍵盤行為 */
+      btn.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft'
+          && ev.key !== 'Right' && ev.key !== 'Left') return;
+        ev.preventDefault();
+        var idx = SC_TABS.indexOf(t);
+        var next = ev.key === 'ArrowRight' || ev.key === 'Right'
+          ? SC_TABS[(idx + 1) % SC_TABS.length]
+          : SC_TABS[(idx - 1 + SC_TABS.length) % SC_TABS.length];
+        setScreenTab(next);
+        var nb = $('tab-sc-' + next);
+        if (nb) nb.focus();
+      });
+    });
+  }
 
   /* ==================== 篩選條件 ==================== */
   function readForm() {
@@ -1044,8 +1151,27 @@
       $('screenResult').hidden = false;
       $('screenEmpty').hidden = true;
       $('screenTableWrap').hidden = true;
+      /* 載入中就不該再喊「還沒有結果」——兩塊同時出現等於自相矛盾。 */
+      hideIdle();
       clearScreenError();
     }
+  }
+
+  /**
+   * 「還沒有結果」空檯面（#scIdle）的顯示控制。
+   *
+   * 為什麼需要兩支而不是一個 toggle：
+   *   顯示時機只有一個（進頁面且尚未有結果），但隱藏時機有三個
+   *   （開始載入、渲染出結果、顯示空狀態）。給一個 toggle 會讓
+   *   三個呼叫點各自記「現在該是 true 還是 false」，早晚有人記錯。
+   */
+  function showIdle() {
+    var el = $('scIdle');
+    if (el) el.hidden = false;
+  }
+  function hideIdle() {
+    var el = $('scIdle');
+    if (el) el.hidden = true;
   }
 
   /* ==================== 執行篩選 ==================== */
@@ -1103,6 +1229,26 @@
     state.lastQuery = o;
     state.sortBy = o.sortBy || state.sortBy;
     state.sortDir = o.sortDir || state.sortDir;
+
+    /*
+     * 篩選結果一定在「篩選結果」標籤裡。
+     *
+     * 為什麼要主動切回去：使用者可能停在「跳空突破候選」或「篩選條件」
+     * 標籤上按表單的「開始篩選」。不切的話，他會看到按鈕轉了 10 秒、
+     * 然後……什麼都沒變（結果畫在被藏起來的面板裡）。
+     * 這是「按了有反應但看不到」的典型靜默失敗。
+     */
+    /*
+     * ⚠ 這裡**不能**傳 silent:true。
+     *
+     * silent 的意思是「只換畫面，不改網址」，原本用來避免深連結進頁時
+     * 把使用者的網址覆寫掉。但這裡是使用者主動按下「開始篩選」——
+     * 畫面已經切到結果了，網址卻還停在 ?tab=cond，於是：
+     *   · 重新整理後又回到條件頁，看起來像結果不見了
+     *   · 複製網址分享給別人，對方點開看到的是條件頁不是那份名單
+     * 面板與網址必須一致，所以讓它照常同步。
+     */
+    if (state.tab !== 'results') setScreenTab('results');
 
     setLoading(true, '正在逐檔分析（' + (o.market === 'all' ? '全部市場' : o.market === 'hk' ? '港股' : '美股') + '）…');
 
@@ -1587,6 +1733,7 @@
     var wrap = $('screenFunnelWrap');
     var box = $('screenFunnel');
     if (!box) return;
+    var hint = $('scCondHint');
 
     var f = st.funnel;
     /*
@@ -1595,12 +1742,18 @@
      * 為什麼「空框」比「不出現」糟：空框看起來像載入失敗或壞掉，
      * 使用者會開始找問題；不出現則明確表示「這一輪沒有這個資訊」。
      * 而漏斗資料的存在與否是可判定的（f.universe 有值），不需要猜。
+     *
+     * 但要留下導引句：整塊空的時候「篩選條件」標籤就什麼都沒有，
+     * 使用者會以為點錯或壞了。所以沒有資料 → 導引句在；
+     * 有資料 → 導引句收起來（同一句話不必說兩次）。
      */
     if (!f || !f.universe) {
       if (wrap) wrap.hidden = true;
+      if (hint) hint.hidden = false;
       return;
     }
     if (wrap) wrap.hidden = false;
+    if (hint) hint.hidden = true;
 
     var meta = $('screenFunnelMeta');
     if (meta) {
@@ -1726,6 +1879,9 @@
     var st = res.stats || {};
     // staleness 可能來自 res，也可能是本地重排時從 state 取回
     var stale = res.staleness || state.lastStaleness || null;
+    /* 有結果了，「還沒有結果」那塊就必須收起來——否則它會出現在
+       統計列與表格之上，使用者會以為篩選沒生效。 */
+    hideIdle();
     $('screenResult').hidden = false;
     $('screenTableWrap').hidden = true;
     $('screenEmpty').hidden = true;
@@ -2353,6 +2509,7 @@
      */
 
     bindSort();
+    bindScreenTabs();
   }
 
   /* ==================== 初始化（切到選股頁時） ==================== */
@@ -2361,6 +2518,11 @@
     state.loaded = true;
 
     bindEvents();
+
+    /* 「還沒有結果」只在真的沒有結果時亮著。每次進頁面都先問一次
+       「今日清單有沒有」，那一輪會決定要不要收起來（見下方 loadPicks
+       快路徑與 renderResult）。這裡先亮，是為了避免空白面板。 */
+    if (!state.rows.length && $('screenResult') && $('screenResult').hidden) showIdle();
 
     /* 環境溫度計：一次載入即快取在模組內，切回選股頁不重抓。
        伺服器端有 10 分鐘 TTL，所以這裡再抓一次通常也是快取命中。
@@ -2427,10 +2589,40 @@
   }
 
   /* ==================== 註冊路由 ==================== */
+  /**
+   * 進場：套用標籤 + 跑初始化。
+   *
+   * ── 為什麼 onScreen 現在吃 query ────────────────────────────
+   * `#/screen?tab=vcp` 是 #/vcp 舊路由的轉址目標（規格 §12）。
+   * 一定要在**第一次進場**就套用，不能只在「已經載入過」的後續切換
+   * 才處理——舊書籤就是第一次進場。
+   *
+   * ── 為什麼 init() 之前先切標籤 ───────────────────────────────
+   * init() 會依「今日清單有沒有」決定要不要顯示結果卡。若先 init
+   * 再切標籤，VCP 標籤的使用者會經歷一次「結果卡閃現」。先切標籤
+   * 至少讓可見的面板是對的；結果卡本身仍由 hidden 控制，不會閃。
+   */
   SA.onRoute({
-    onScreen: function () {
+    onScreen: function (query) {
+      bindScreenTabs();
+      var want = (query && query.tab) || state.tab || 'results';
+      /* silent：由路由進來的切換不要改寫 hash，否則一進站就把
+         #/vcp 改寫成 #/screen 之後，dispatch 的 sig 去重會與這裡打架。 */
+      setScreenTab(want, { silent: true });
       init();
       SA.setStatus('選股', 'ok');
+    },
+    /*
+     * #/vcp 的殘留入口。
+     *
+     * common.js 遇到 #/vcp 會立刻 location.replace 到 #/screen?tab=vcp，
+     * 正常情況下不會走到這裡。留著它是為了「replace 被瀏覽器擋掉」
+     * 這條極端路徑：那時 dispatch 會降級成 screen 再派發，內容仍可看。
+     */
+    onVcp: function () {
+      bindScreenTabs();
+      setScreenTab('vcp', { silent: true });
+      init();
     },
   });
 

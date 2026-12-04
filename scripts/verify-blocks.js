@@ -32,13 +32,21 @@ var BASELINE = {
 };
 
 /* 各視圖的基準，用來定位「是哪一頁少了東西」。
-   只驗總數的話，某頁少一張、另一頁多一張也會過關——那不是我們要的。 */
+   只驗總數的話，某頁少一張、另一頁多一張也會過關——那不是我們要的。
+
+   ── 2026-12 P3：viewScreen 吸收 viewVcp ──────────────────────
+   規格 §5.2 把「跳空突破池」從獨立頁降級為篩選頁的第二個標籤，
+   所以 viewVcp 這個容器不再存在，它的 5 個 H2 全部平移進 viewScreen。
+   基準不能只是「把 viewVcp 那行刪掉」——那等於放行 5 張 VCP 卡被刪，
+   而「一個都不能刪」正是這支腳本存在的理由。
+   所以合併後的 viewScreen 基準提到 8 / 3（原 3 + VCP 5），
+   VCP 那 5 張卡從此由 viewScreen 這一行看守。
+ */
 var VIEW_BASELINE = {
   viewChart: { h2: 18, h3: 12 },
-  viewScreen: { h2: 3, h3: 3 },
+  viewScreen: { h2: 8, h3: 3 },   // 篩選結果 + 篩選條件（3）+ VCP 候選（5）
   viewTracker: { h2: 3, h3: 0 },
   viewWatch: { h2: 1, h3: 0 },
-  viewVcp: { h2: 5, h3: 0 },
   viewMacro: { h2: 7, h3: 0 },
   viewRrg: { h2: 6, h3: 5 },
 };

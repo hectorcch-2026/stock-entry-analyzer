@@ -730,8 +730,61 @@
  *        的分頁列沒有樣式、CHART 態的週期按鈕擠成一團。
  *     ④ lib/kline.js 後端改了，但**不需要**前端升版才能生效——
  *        列在這裡只為完整記錄本版改動範圍。
+ *
+ * ── v1.0.62（P2 錨點列 ＋ 六項缺陷修正） ──────────────────────
+ *   · public/app.js：新增標籤內二級錨點列（buildAnchors /
+ *     applyAnchorOffset / syncAnchorActive）；MODES 四個 preset 補齊
+ *     全部 12 個非豁免圖層鍵並加入 assertModesComplete()；
+ *     setupCanvas 加上 MAX_DPR=2 上限；hover 重繪改用 rAF 合併
+ *   · public/index.html：#viewChart 內新增 #subAnchors；
+ *     #interpLlmSpin 補上初始 hidden
+ *   · public/styles.css：.sub-anchors / .sub-anchor 樣式；
+ *     .tf-btn.active 與 .thermo-* 的 --text-1（未定義 token）改為 --text；
+ *     .workbench 預設改兩欄、三欄規則收進 @media (min-width:1181px)；
+ *     刪除無主的跨市場 .cm-* 樣式 602 行
+ *   · public/pulse.js：右欄有無內容時同步 .is-rail-right-on
+ *
+ *   為什麼必須升版：
+ *     ① styles.css 改了（尤其是 .workbench 欄數與 .tf-btn.active 的
+ *        底色）。舊 CSS 配上新 app.js 會出現「選中的週期按鈕是白底
+ *        白字」——按鈕看得到、文字看不到，使用者會以為功能壞了。
+ *     ② app.js 多了錨點與 MODES 檢查，index.html 多了 #subAnchors。
+ *        舊 app.js 不會建錨點列，新 HTML 只會留一個空的 nav。
+ *     ③ pulse.js 與 .workbench 的欄數是成對的：舊 pulse.js 不會加
+ *        .is-rail-right-on，右欄即使有資料也會被擠在兩欄版面裡。
+ *
+ * ── v1.0.63（P3 篩選頁三標籤：結果／候選／條件） ────────────────
+ *   · public/index.html：#viewScreen 改成三標籤（篩選結果 / 跳空突破
+ *     候選 / 篩選條件）。表單留在標籤列**之上**（它是控制面，不是內容）；
+ *     漏斗與溫度計移入「篩選條件」；整個 #viewVcp 併入「跳空突破候選」
+ *     並刪除原容器；導覽列移除「跳空突破池」。
+ *   · public/common.js：新增 parseQuery（location.search 不含 hash 後的
+ *     query，必須自己拆）；#/vcp 以 location.replace 302 導向
+ *     #/screen?tab=vcp；dispatch 的 sig 加入 tab 以免切標籤被去重；
+ *     showView 由 8 個容器減為 7 個。
+ *   · public/screen.js：新增 setScreenTab / syncTabHash / bindScreenTabs
+ *     與 SC_TABS；runScreen 會先切回結果標籤（否則在條件頁按「開始篩選」
+ *     會看到什麼都沒發生）；renderFunnel 的提示句與漏斗互斥顯示。
+ *   · public/vcp.js：不再自己註冊路由（會覆蓋 screen.js 的 onVcp 回退），
+ *     改為暴露 SA._vcpEnter / SA._vcpLeave。
+ *   · public/styles.css：新增 .sc-tab / .sc-panel / .sc-idle / .sc-cond-hint
+ *     樣式（與 .sub-tab、.home-tab 各自獨立，選擇器鉤子不共用）。
+ *
+ *   為什麼必須升版：
+ *     ① index.html 結構大改。舊殼的 HTML 沒有 .sc-tabs，也還帶著
+ *        #viewVcp —— 配上新的 common.js（showView 只認 7 個容器），
+ *        使用者會看到「跳空突破池」這個已經被移除的導覽項點不動。
+ *     ② common.js 改了路由與 query 解析。舊殼不認 ?tab=，深連結
+ *        分享出去只會落到結果頁，對方以為清單是空的。
+ *     ③ screen.js 改了載入流程（setLoading 會隱藏 idle、runScreen 會
+ *        切標籤）。舊 screen.js 在新 HTML 上執行，三個面板會同時顯示。
+ *     ④ styles.css 改了。舊 CSS 沒有 .sc-tab，三個標籤會變成裸按鈕。
+ *
+ *     ⚠ 這一版**沒有**刪掉任何分析模型：VCP 的 6 張卡、漏斗、溫度計、
+ *       市場環境全部還在，只是換了位置。verify-blocks 的 H2 基準已把
+ *       viewScreen 由 3 提到 8，總數 63 → 64（多出來的那 1 個是 RRG）。
  */
-const VERSION = 'v1.0.61';
+const VERSION = 'v1.0.63';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

@@ -96,6 +96,18 @@ const DEFAULT_E2E = [
         截圖上只看到「跳過去了」，內容其實藏在列後面。
      預設打 5199，須帶 BASE_URL 或在 5199 上跑。 */
   'tests/e2e-anchors.cjs',
+  /* 六項「畫面沒壞、console 也沒錯」的缺陷：未定義的 --text-1 token、
+     空轉 spinner、右欄強制佔位、.cm-* 前綴衝突、MODES 漏鍵殘留、
+     DPR 無上限與畫布撐破容器。每一項都只能靠斷言鎖住。 */
+  'tests/e2e-fixes.cjs',
+  /* P3：篩選頁三標籤（結果／候選／條件）與 #/vcp 搬遷。
+     這一輪全是「搬家」，畫面本來就正常，所以只靠肉眼驗不出來。
+     它鎖四件事：① VCP 的 6 張卡搬完還在（少一張沒人會發現）
+     ② 切標籤時面板／hash／aria 三者同步（不同步就分享到錯分頁）
+     ③ 舊的 #/vcp 連結仍導向新位置（舊書籤與通知信唯一的入口）
+     ④ 三套分頁鉤子不撞名（.sub-tab / .home-tab / .sc-tab）。
+     預設打 5199，須帶 BASE_URL 或在 5199 上跑。 */
+  'tests/e2e-screen-tabs.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

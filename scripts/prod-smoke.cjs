@@ -165,7 +165,26 @@ const ok = (c, m) => {
     + ' riskPct=' + th.riskPct + ' cached=' + th.cached
   );
   ok(th.ok === true, '端點回應 ok');
-  ok(Array.isArray(th.factors) && th.factors.length === 3, '三因子齊備（' + (th.factors || []).length + ' 項）');
+  /*
+   * 因子數不再寫死。
+   *
+   * 原本鎖 length === 3，但後來加了第 4 個因子（指數共振 confluence，
+   * 見 closeout「移除跨市場共振頁，指數互動 K 線圖改掛首頁」）。
+   * 寫死 3 的後果是：真的少了一個因子時，測試紅；但紅的理由會是
+   * 「多了一個因子」——兩個方向共用同一個紅燈，於是所有人都開始
+   * 忽略它。這裡改驗「有關鍵因子且每個都有狀態」——
+   * 少一個會紅，多一個不會誤報，而新增的因子也自動納入檢查。
+   */
+  const thKeys = (th.factors || []).map((f) => f.key);
+  ok(
+    Array.isArray(th.factors) && th.factors.length >= 3 &&
+      ['trend', 'credit', 'vol'].every((k) => thKeys.includes(k)),
+    '核心三因子齊備（實得 ' + th.factors.length + ' 項：' + thKeys.join(',') + '）',
+  );
+  ok(
+    (th.factors || []).every((f) => f && f.state && f.label),
+    '每個因子都有狀態與名稱',
+  );
   ok(th.riskPct != null, '有 riskPct（' + th.riskPct + '）');
   /*
    * 溫度計的設計約束：三因子各自陳述，不合成單一分數。
@@ -218,8 +237,16 @@ const ok = (c, m) => {
   });
   console.log('    底線：' + card.hint);
   ok(card.pill.length > 0, '徽章有文字（' + card.pill + '）');
-  ok(card.rows.length === 3, '三列因子（實得 ' + card.rows.length + '）');
+  /*
+   * 列數不再寫死 3。
+   *
+   * 第 4 個因子（指數共振）上線後，寫死 3 會變成「多做一個因子就紅」。
+   * 改驗「至少三列，且每一列都畫出來了」——少畫、漏畫照樣抓得到，
+   * 而因子變多時測試不會擋路。
+   */
+  ok(card.rows.length >= 3, '至少三列因子（實得 ' + card.rows.length + '）');
   ok(card.rows.every((r) => r.state.length > 0), '每列都有狀態文字');
+  ok(card.rows.every((r) => r.label.length > 0), '每列都有因子名稱');
   ok(card.rows.every((r) => r.h > 0 && r.h < 100), '每列高度合理（<100px）');
   ok(!/無法判定/.test(card.pill), '資料可用時不該顯示「無法判定」');
 

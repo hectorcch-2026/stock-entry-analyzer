@@ -207,8 +207,14 @@ async function waitReady(ms = 40000) {
     page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
 
     /* ==================== 1. 已移除的控制項不該還在 ==================== */
-    await page.goto(`${BASE}/#/screen`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(1200);
+    /*
+     * 控制項現在都住在「篩選條件」標籤裡，所以直接深連結到那一頁。
+     * 用 count() 驗「元素不存在」不受可見性影響，但 #fMarket 要驗
+     * isEnabled()，那需要元素真的在畫面上 —— 停在結果頁會拿到 false。
+     */
+    await page.goto(`${BASE}/#/screen?tab=cond`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#screenForm', { state: 'visible', timeout: 30000 });
+    await page.waitForTimeout(800);
 
     /*
      * 留著一個不起作用的勾選框，比留著一個壞掉的按鈕更糟：
@@ -245,12 +251,18 @@ async function waitReady(ms = 40000) {
      *
      * 同樣的原因讓上一行的 locator.waitFor 沒問題：那支的簽名是
      * waitFor(options)，options 本來就在第二位。
+     *
+     * ⚠ 2026-12 P3：這裡**不能**再等 screenFunnelWrap 變可見。
+     *   漏斗已搬進「篩選條件」標籤（#panel-sc-cond），而那個面板
+     *   預設是 hidden 的。等一個「父層 hidden 所以永遠不可見」的
+     *   元素，會一直等到 180 秒逾時，然後看起來像「漏斗壞了」。
+     *   正確的完成訊號是「載入層收起來」——那代表這一輪跑完了。
      */
     await page.waitForFunction(
       () => {
-        const w = document.getElementById('screenFunnelWrap');
         const ld = document.getElementById('screenLoading');
-        return w && !w.hidden && (!ld || ld.hidden);
+        const rows = document.querySelectorAll('#screenBody tr.sc-row');
+        return (!ld || ld.hidden) && rows.length > 0;
       },
       null,
       { timeout: 180000 }
@@ -259,6 +271,30 @@ async function waitReady(ms = 40000) {
     ok('結果卡顯示', await page.locator('#screenResult').isVisible());
 
     /* ==================== 3. Gate 漏斗 ==================== */
+    /*
+     * 漏斗在第二個標籤裡。先切過去再驗可見性——
+     * 不切就量到的會是 0×0（父層 hidden），那是量測方式錯，不是功能錯。
+     */
+    await page.locator('.sc-tab[data-sctab="cond"]').click();
+    await page.waitForTimeout(400);
+
+    /* 標籤切換本身也要驗：它是這一輪重構的核心，壞了會靜默 */
+    const tabState = await page.evaluate(() => {
+      const active = document.querySelector('.sc-tab.is-active');
+      const panels = [...document.querySelectorAll('.sc-panel')]
+        .filter((e) => !e.hidden).map((e) => e.id);
+      return {
+        active: active ? active.getAttribute('data-sctab') : null,
+        visiblePanels: panels,
+        hash: location.hash,
+        count: document.querySelectorAll('.sc-tab').length,
+      };
+    });
+    ok('三標籤存在且切換正確', tabState.count === 3 && tabState.active === 'cond'
+      && tabState.visiblePanels.join() === 'panel-sc-cond',
+    `${tabState.count} 個，可見 ${tabState.visiblePanels.join(',')}`);
+    ok('篩選條件標籤的網址可分享', tabState.hash === '#/screen?tab=cond', tabState.hash);
+
     const wrapVisible = await page.locator('#screenFunnelWrap').isVisible();
     ok('漏斗區塊可見（有漏斗資料時必須出現）', wrapVisible);
 
@@ -311,6 +347,17 @@ async function waitReady(ms = 40000) {
       (noteText || '').slice(0, 70));
 
     /* ==================== 4. 結果表的版塊欄 ==================== */
+    /*
+     * 切回「篩選結果」。表格現在住在 panel-sc-results 裡，
+     * 停在條件頁量 #screenTableWrap thead 只會得到不可見 ——
+     * 那是標籤狀態的錯，不是欄位不見了。順手也驗了回切：
+     * 切得過去、切得回來，標籤列才算真的能用。
+     */
+    await page.locator('.sc-tab[data-sctab="results"]').click();
+    await page.waitForTimeout(250);
+    ok('切回「篩選結果」後表格區塊可見',
+      await page.locator('#screenTableWrap').isVisible());
+
     const rows = await page.locator('#screenBody tr.sc-row').count();
     ok('結果表有資料列', rows > 0, `${rows} 列`);
 

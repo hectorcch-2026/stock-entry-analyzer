@@ -2077,11 +2077,51 @@
     cEma8: '#2962ff', cEma21: '#f2a900', cSma50: '#4caf50', cSma100: '#ff9800', cSma200: '#f23645',
   };
 
+  /**
+   * 畫布的 DPR 上限。
+   *
+   * ── 為什麼不直接用 window.devicePixelRatio ──────────────────
+   * 高階手機的 DPR 可達 3～3.5。以本圖為例，寬 558 CSS px 的畫布
+   * 在 DPR 3 下是 1674×1260 = 210 萬像素，而 drawChart() 每次 hover、
+   * 每次縮放都會整張重畫（含 250 根 K 線 + 14 個圖層 + 走勢填充）。
+   * 成本與像素數成正比，於是「換一支手機就開始掉格」——
+   * 而開發機通常是 DPR 1～2，永遠重現不出來。
+   *
+   * 上限 2 的取捨：2 倍已是 Retina 後肉眼難辨差異的門檻，
+   * 再上去只是把同樣的線畫在更多像素上。以 3 降到 2 為例，
+   * 像素數少 56%、繪製成本約砍半，視覺上幾乎無感。
+   *
+   * ⚠ 這個值同時被放大 overlay 使用（若日後實作），
+   *   確保兩張圖的清晰度一致，不會出現「小圖清楚、放大變糊」。
+   */
+  var MAX_DPR = 2;
+
+  function effectiveDpr() {
+    var raw = window.devicePixelRatio || 1;
+    return raw > MAX_DPR ? MAX_DPR : raw;
+  }
+
   function setupCanvas() {
     var cv = $('priceChart');
-    var dpr = window.devicePixelRatio || 1;
+    var dpr = effectiveDpr();
     var rect = cv.getBoundingClientRect();
-    var w = Math.max(320, rect.width);
+    /*
+     * ⚠ 這裡原本寫 Math.max(320, rect.width)，是「畫布至少要 320 寬」
+     *   的意思——但 canvas 的 width 屬性是**像素數**，不是 CSS 寬度。
+     *   在 390px 手機上（三欄收成單欄 + 卡片內距後，實際可用寬只有 270px）
+     *   這一行的結果是：canvas.width = 320×2 = 640，而 CSS 寬仍是 270。
+     *   瀏覽器把 640px 的點陣圖塞進 270px 的盒子，而且 canvas 的
+     *   內在尺寸會**撐開**版面 → 整頁水平溢出 262px。
+     *   症狀是「手機版可以左右滑、右邊多出一大片空白」，
+     *   而 drawChart 一切正常、console 乾淨。
+     *
+     * 修法：下限改成「不小於 1」，真正的寬度由 CSS 決定（width:100%）。
+     *   CSS 給 270 就畫 270，不再由 JS 擅自設定一個比容器大的最小值。
+     *   rect.width 為 0（面板 hidden 中）時才退回一個合理值，
+     *   且用 clientWidth（含小數的真實寬）優先。
+     */
+    var cssW = rect.width || cv.clientWidth || 0;
+    var w = cssW > 0 ? cssW : 320;
     var h = rect.height || 420;
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);
@@ -5674,16 +5714,40 @@
   /**
    * A1：三種模式對應框架的三層濾網。
    * 模式只決定「哪些圖層該開」，不改變任何計算。
+   *
+   * ⚠ 每個 preset 必須**完整列出 state.overlays 的每一個鍵**。
+   *   這裡踩過一次：原本三種基本模式只寫了 7 個鍵
+   *   （ma/trend/levels/vp/fvg/boll/vol），而 state.overlays 實際有 14 個。
+   *   因為 applyMode 只覆寫 preset 裡存在的 key，沒寫到的鍵就**保留上一次的值**。
+   *   於是「先按四工具（cmma/fib/chan/gaps 全開）→ 再按日線結構」
+   *   之後，四工具的通道與 Fib 還留在圖上，而模式按鈕已經顯示「日線結構」。
+   *   畫面看起來像模式壞了，其實是狀態沒被完整覆蓋。
+   *
+   *   這種 bug 特別難查，因為它只在「切換順序」上出錯：
+   *   重新整理後直接按日線結構是正常的。所以修法不是補資料，是補齊鍵。
+   *
+   * ⚠ 唯一刻意不歸模式管的鍵是 `peak` / `trough`（見下方長註解），
+   *   它們必須**明確寫成 false 或保留**，不能靠「沒寫到所以不動」來達成，
+   *   否則讀 code 的人無法分辨「這是設計」還是「這是漏寫」。
    */
   var MODES = {
     // 第一層（日線）：看防守區在哪。留下結構與成本分佈，關掉短均線與布林。
     // trend 保留開啟：日線本來就是看「這波轉折發生在哪」的主要週期。
-    structure: { ma: false, trend: true, levels: true, vp: true, fvg: true, boll: false, vol: false },
+    structure: {
+      ma: false, trend: true, levels: true, vp: true, fvg: true, boll: false, vol: false,
+      cmma: false, fib: false, chan: false, gaps: false, pattern: false,
+    },
     // 第二層（1H／15M）：看是真跌破還是掃損。留下支撐壓力與缺口。
     // trend 關閉：EMA 交叉在日線以下週期雜訊太多，短線容易被假信號誤導。
-    confirm: { ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: true },
+    confirm: {
+      ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: true,
+      cmma: false, fib: false, chan: false, gaps: false, pattern: false,
+    },
     // 第三層（5M）：看現在該不該扣扳機。幾乎全部關掉，只留決策線與缺口。
-    execute: { ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: false },
+    execute: {
+      ma: false, trend: false, levels: true, vp: false, fvg: true, boll: false, vol: false,
+      cmma: false, fib: false, chan: false, gaps: false, pattern: false,
+    },
     /**
      * 四工具模式：一次看齊「五均線 + 八階 Fib + 平行通道 + 缺口／內包」。
      *
@@ -5706,21 +5770,57 @@
      */
     tools: {
       ma: false, trend: true, levels: true, vp: false, fvg: false, boll: false, vol: true,
-      cmma: true, fib: true, chan: true, gaps: true,
+      cmma: true, fib: true, chan: true, gaps: true, pattern: false,
     },
   };
 
   /**
-   * 模式**刻意不控制 `peak` 圖層**。
+   * 模式**刻意不控制**的圖層：`peak` / `trough`。
    *
    * 理由：模式回答的是「我現在在做哪一層的決策」（日線結構／小時確認／
-   * 分鐘進場），而見頂信號回答的是「這檔股票目前有沒有頭部風險」——
+   * 分鐘進場），而見頂／見底信號回答的是「這檔股票目前的頭部或底部風險」——
    * 後者跟你在哪個週期操作無關。把一個三週前形成的結構破壞頂
    * 因為切到 5 分鐘模式就隱藏起來，會讓人在最需要警覺的時候看不到它。
    *
-   * 所以 `applyMode` 只覆寫 preset 裡有的 key，`peak` 一律保留使用者
-   * 自己的選擇。這不是漏寫，是設計。
+   * ⚠ 為什麼要寫成一份清單，而不是「preset 裡剛好沒寫到」：
+   *   兩者在執行結果上一樣，在可維護性上完全相反。
+   *   沒有這份清單時，讀 code 的人無法分辨某個鍵是「設計上不管」
+   *   還是「改版時漏掉了」——而本檔已經真的漏過一次
+   *   （見 MODES 上方的說明）。有了清單，`assertModesComplete()`
+   *   才能把「除了這兩個，其餘每個鍵都必須被每個 preset 覆寫」
+   *   變成一條會自己失敗的斷言，而不是一句註解。
    */
+  var MODE_EXEMPT = ['peak', 'trough'];
+
+  /**
+   * 開發期自我檢查：MODES 的每個 preset 必須覆寫所有非豁免的圖層鍵。
+   *
+   * 這條檢查的價值在於**它會失敗**。原本的 bug（切模式後殘留上一模式的
+   * 圖層）不會讓任何測試紅燈、不會寫 console、畫面也只是「東西比較多」，
+   * 只能靠人眼發現。把契約寫成斷言後，以後新增圖層鍵若忘了加進 preset，
+   * 開啟 DevTools 就會立刻看到，而不是等使用者回報「模式壞了」。
+   *
+   * 只在有 console 的環境提示，不 throw：這是提示，不是防護牆，
+   * 不該因為一個漏寫就讓整個圖表不畫。
+   */
+  function assertModesComplete() {
+    var keys = Object.keys(state.overlays).filter(function (k) {
+      return MODE_EXEMPT.indexOf(k) < 0;
+    });
+    var missing = [];
+    Object.keys(MODES).forEach(function (name) {
+      var preset = MODES[name];
+      keys.forEach(function (k) {
+        if (!Object.prototype.hasOwnProperty.call(preset, k)) missing.push(name + '.' + k);
+      });
+    });
+    if (missing.length && typeof console !== 'undefined' && console.warn) {
+      console.warn('[MODES] 下列圖層鍵未被模式覆寫，切換時會殘留上一模式的值：'
+        + missing.join(', ')
+        + '（若為刻意保留，請加入 MODE_EXEMPT）');
+    }
+    return missing;
+  }
 
   /**
    * 更新 <details> 摺疊標題上的「N 項開啟」。
@@ -5744,6 +5844,10 @@
   function applyMode(name) {
     var preset = MODES[name];
     if (!preset) return;
+    /* 逐鍵覆寫 preset 的內容；若某鍵只存在於 state.overlays 而不在
+       preset（且不在豁免清單），代表 MODES 漏寫——assertModesComplete
+       會在啟動時警告。這裡不主動補 false，因為那會把「漏寫」掩蓋掉，
+       讓同一個錯誤安靜地繼續存在。 */
     Object.keys(preset).forEach(function (k) { state.overlays[k] = preset[k]; });
     // 同步 tab 按鈕的高亮狀態
     // 只同步「資料圖層」鈕：`#raToolBtn` 雖然也是 .tab，但它代表的是
@@ -6284,6 +6388,35 @@
     /** 是否為窄螢幕（資訊改用下方固定列，避免手指遮擋） */
     function isNarrow() { return window.innerWidth <= 900; }
 
+    /**
+     * hover 重繪的 rAF 節流。
+     *
+     * ── 為什麼只有這裡需要節流 ────────────────────────────────
+     * mousemove 的觸發率由裝置決定：一般滑鼠 60～125Hz，
+     * 高回報率電競滑鼠可到 1000Hz。每一次都同步呼叫 drawChart()，
+     * 等於在一秒內把 250 根 K 線 + 14 個圖層重畫最多 1000 次，
+     * 而其中 94% 的畫格使用者根本看不到（螢幕只更新 60 次）。
+     *
+     * 其餘 20 多個 drawChart() 呼叫點（切區間、切模式、載入完成）
+     * 都是**低頻且需要同步生效**的：改完立刻要能讀到新的 __geom，
+     * 否則測試與後續計算會拿到上一幀的幾何。所以節流只加在 hover，
+     * 不動全域語義——這是「只修真正熱的那一條路」。
+     *
+     * ── 為什麼要記 pending 狀態而不是直接 return ───────────────
+     * 若在同一幀內連續 mousemove 只畫第一次，游標會停在舊的 K 線
+     * 位置上（畫面與滑鼠脫節）。正確做法是「一幀最多畫一次，
+     * 但一定畫在最後一次的位置」，所以先更新 state.hoverIndex，
+     * 再用 rAF 合併重繪。
+     */
+    var hoverRaf = 0;
+    function scheduleHoverPaint() {
+      if (hoverRaf) return;                 // 本幀已排入，等它執行
+      hoverRaf = requestAnimationFrame(function () {
+        hoverRaf = 0;
+        drawChart();
+      });
+    }
+
     function onMove(clientX, clientY) {
       var g = state.chartGeom;
       if (!g) return;
@@ -6293,7 +6426,9 @@
       var idx = Math.round((x - g.padL - g.slot / 2) / g.slot);
       idx = Math.max(0, Math.min(g.n - 1, idx));
       state.hoverIndex = idx;
-      drawChart();
+      /* 先更新 hoverIndex 再排程：即使本幀已排過，下一次執行時
+         讀到的仍是「最新一次」的游標位置，不會漏掉最後一格。 */
+      scheduleHoverPaint();
       showInfo(idx, rect, g);
     }
 
@@ -6368,6 +6503,11 @@
       if (dragState.active) return;
       state.hoverIndex = null;
       tip.hidden = true;
+      /* 取消尚未執行的 hover 重繪。若不做這件事，游標離開後
+         那一幀的 rAF 仍會跑一次，畫出的卻是「hoverIndex 已被清空」
+         的狀態——等於多畫一次空圖，而且會讓測試量到一個多餘的
+         重繪（見 e2e 對重繪次數的斷言）。 */
+      if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
       drawChart();
     });
 
@@ -7287,6 +7427,10 @@
        （ma/levels/vp/fvg/trend = true）。兩者一旦不同，摺疊標題
        就在說謊——而它是使用者在展開前唯一的資訊來源。 */
     updateLayersCount();
+    /* 啟動時檢查一次模式契約：新增圖層鍵卻忘了加進 MODES 時，
+       這裡會直接說出是哪個鍵漏了。放在 init 而非每次 applyMode，
+       因為漏寫是「程式碼問題」，修一次就好，不必每次切模式都檢查。 */
+    assertModesComplete();
 
     registerServiceWorker();
     maybeShowIOSTip();

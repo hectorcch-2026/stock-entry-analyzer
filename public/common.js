@@ -153,11 +153,36 @@
    */
   var ROUTES = { home: 'home', predict: 'predict', screen: 'screen', vcp: 'vcp', macro: 'macro', rrg: 'rrg', watch: 'watch', detail: 'detail' };
 
+  /**
+   * 取查詢字串裡的參數。
+   *
+   * 為什麼 hash 路由也要解析 query：
+   *   規格 §5.2 / §12 要求 `#/screen?tab=vcp` 這種「帶標籤的深連結」。
+   *   hash 裡的 query 不會進 location.search（那才是伺服器收到的部分），
+   *   所以要自己從 `#/screen?tab=vcp` 這一段切出來。
+   *   用 URLSearchParams 而不是手寫 regex，是因為它已經處理好
+   *   跳脫字元與重複鍵（取第一個）。
+   */
+  function parseQuery(seg) {
+    var q = String(seg || '');
+    var i = q.indexOf('?');
+    if (i < 0) return {};
+    var out = {};
+    try {
+      new URLSearchParams(q.slice(i + 1)).forEach(function (v, k) { out[k] = v; });
+    } catch (e) { /* 格式壞掉就當作沒有參數 */ }
+    return out;
+  }
+
   function parseHash() {
     var h = String(location.hash || '').replace(/^#\/?/, '');
-    if (!h) return { name: 'predict', symbol: null };
+    if (!h) return { name: 'predict', symbol: null, query: {} };
     var parts = h.split('/').filter(Boolean);
     var head = parts[0];
+    /* query 掛在第一段尾巴上：`screen?tab=vcp` → head 會是 'screen?tab=vcp' */
+    var query = parseQuery(head);
+    var qm = head.indexOf('?');
+    if (qm >= 0) head = head.slice(0, qm);
     /*
      * #/home ── 規格 §2 的主頁。
      *
@@ -168,16 +193,29 @@
      *   而這些都不是本階段要處理的事（P3/P4 之後再評估切換預設）。
      *   #/home 現在是**明確可達**的路由：導覽列與主頁內互鏈都指向它。
      */
-    if (head === 'home') return { name: 'home', symbol: null };
-    if (head === 'screen') return { name: 'screen', symbol: null };
-    if (head === 'vcp') return { name: 'vcp', symbol: null };
-    if (head === 'tracker') return { name: 'tracker', symbol: null };
-    if (head === 'watch') return { name: 'watch', symbol: null };
-    if (head === 'rrg') return { name: 'rrg', symbol: null };
+    if (head === 'home') return { name: 'home', symbol: null, query: query };
+    if (head === 'screen') return { name: 'screen', symbol: null, query: query };
+    /*
+     * #/vcp ── 規格 §5.2 / §12：跳空突破池已降級為篩選頁的第二個標籤。
+     *
+     * 為什麼仍然解析成 name:'vcp' 而不是直接在這裡回 screen：
+     *   dispatch 收到 'vcp' 時才知道「這是舊連結」，才能把 hash **改寫**
+     *   成 #/screen?tab=vcp（replace 而非 push，避免留下一個點不動的
+     *   上一頁）。若在這裡就謊報成 screen，dispatch 無從得知要改寫，
+     *   使用者會停在 #/vcp 上、內容卻是篩選頁 —— 分享出去還是舊網址。
+     *
+     * 為什麼還要保留這條路由不能刪：
+     *   通知信、書籤、以及推介頁都可能有 #/vcp。刪掉它等於讓那些連結
+     *   落到 parseHash 的預設分支（predict），使用者會以為東西不見了。
+     */
+    if (head === 'vcp') return { name: 'vcp', symbol: null, query: query };
+    if (head === 'tracker') return { name: 'tracker', symbol: null, query: query };
+    if (head === 'watch') return { name: 'watch', symbol: null, query: query };
+    if (head === 'rrg') return { name: 'rrg', symbol: null, query: query };
     if (head === 'macro') {
-      return { name: 'macro', symbol: parts[1] ? decodeURIComponent(parts[1]) : null };
+      return { name: 'macro', symbol: parts[1] ? decodeURIComponent(parts[1]) : null, query: query };
     }
-    if (head === 'detail') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null };
+    if (head === 'detail') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null, query: query };
     /*
      * #/stock/:symbol —— 規格 §2 指定的個股分析路由。
      *
@@ -190,8 +228,8 @@
      * 對 showView 而言兩者共用同一個 #viewChart 容器（見 dispatch 的
      *   fallback），所以符合 tests 對「每個路由都要對應到既有容器」的要求。
      */
-    if (head === 'stock') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null };
-    return { name: 'predict', symbol: null };
+    if (head === 'stock') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null, query: query };
+    return { name: 'predict', symbol: null, query: query };
   }
 
   SA.currentRoute = parseHash;
@@ -224,7 +262,6 @@
     var home = document.getElementById('viewHome');
     var chart = document.getElementById('viewChart');
     var screen = document.getElementById('viewScreen');
-    var vcp = document.getElementById('viewVcp');
     var tracker = document.getElementById('viewTracker');
     var macro = document.getElementById('viewMacro');
     var rrgView = document.getElementById('viewRrg');
@@ -232,31 +269,70 @@
     if (home) home.hidden = name !== 'home';
     if (chart) chart.hidden = name !== 'chart';
     if (screen) screen.hidden = name !== 'screen';
-    if (vcp) vcp.hidden = name !== 'vcp';
     if (tracker) tracker.hidden = name !== 'tracker';
     if (macro) macro.hidden = name !== 'macro';
     if (rrgView) rrgView.hidden = name !== 'rrg';
     if (watch) watch.hidden = name !== 'watch';
   }
 
+  /**
+   * #/vcp → #/screen?tab=vcp（規格 §12 的 302）
+   *
+   * ── 為什麼用 replace 而不是 assignment ─────────────────────
+   * location.replace 不留下歷史紀錄，所以使用者按「上一頁」會回到
+   * 他真正來的地方，而不是卡在 #/vcp 與 #/screen 之間來回彈。
+   * 用 location.hash = ... 的話每一次都會多一筆紀錄。
+   *
+   * ── 為什麼 redirect 完還要 return，不能繼續往下跑 ───────────
+   * 改 hash 會觸發 hashchange → dispatch 再跑一次，那一次才會
+   * 顯示篩選頁並呼叫 onScreen。若這裡不 return，同一輪會先用
+   * 'vcp' 這個名字跑一次 sig 去重與 handler 派發——而 onVcp 現在
+   * 已經被 screen.js 接管（見 screen.js 的 onVcp 別名），會變成
+   * 兩個 handler 搶同一份 DOM。
+   */
+  function redirectVcp() {
+    var target = '#/screen?tab=vcp';
+    if (String(location.hash) === target) return false;
+    if (location.replace) location.replace(String(location.pathname) + String(location.search) + target);
+    else location.hash = target;
+    return true;
+  }
+
   var lastDispatched = '';
 
   function dispatch() {
     var r = parseHash();
+
+    /* 舊路由先轉址，這一輪就結束（下一輪由 hashchange 接手）。 */
+    if (r.name === 'vcp') {
+      if (redirectVcp()) return;
+      /* 已經在 #/screen?tab=vcp 卻還解析成 vcp，代表改寫沒生效
+         （例如 location.replace 被擋）。降級為 screen，讓內容至少能看，
+         不要停在一個不存在的容器上。 */
+      r = { name: 'screen', symbol: null, query: { tab: 'vcp' } };
+    }
+
     var view = r.name === 'home' ? 'home'
       : r.name === 'screen' ? 'screen'
-      : (r.name === 'vcp' ? 'vcp'
-        : (r.name === 'tracker' ? 'tracker'
-          : (r.name === 'macro' ? 'macro'
-            : (r.name === 'rrg' ? 'rrg' : (r.name === 'watch' ? 'watch' : 'chart')))));
+      : (r.name === 'tracker' ? 'tracker'
+        : (r.name === 'macro' ? 'macro'
+          : (r.name === 'rrg' ? 'rrg' : (r.name === 'watch' ? 'watch' : 'chart'))));
     showView(view);
     setActiveNav(r.name);
-    var sig = r.name + '|' + (r.symbol || '');
+    /*
+     * 簽章要含 query。
+     *
+     * 為什麼：#/screen?tab=vcp 與 #/screen 的 name 都是 screen，
+     * 只用 name|symbol 的話，從「結果」切到「VCP 候選」時 sig 不變，
+     * dispatch 會在去重那行直接 return —— 標籤切了，資料卻沒載。
+     * 這正是首頁模組踩過的同一種坑（見 home.js 的 TABS 說明）。
+     */
+    var sig = r.name + '|' + (r.symbol || '') + '|' + (r.query.tab || '');
     // 同一個 hash 重複觸發時不重跑（避免 hashchange 與手動呼叫互相重複請求）
     if (sig === lastDispatched) return;
 
     /*
-     * 離開 VCP 頁時停掉它的輪詢計時器。
+     * 離開 VCP 標籤時停掉它的輪詢計時器。
      *
      * 為什麼要專門處理：VCP 的掃描要 1–2 分鐘，使用者很可能切去
      * 別的頁面等。若不停止輪詢，那個計時器會在使用者已經不看的時候
@@ -264,17 +340,22 @@
      *
      * 注意只清計時器、不清 state.polling —— 切回來時才知道
      * 「上次還在掃」，可以接回進度顯示。
+     *
+     * P3 之後 VCP 不再是獨立路由，而是 screen 頁的一個標籤，
+     * 所以判斷條件從「name 是不是 vcp」改成「是不是停在 vcp 標籤」。
      */
-    var wasVcp = lastDispatched.indexOf('vcp|') === 0;
-    if (wasVcp && r.name !== 'vcp' && typeof SA._vcpLeave === 'function') {
+    var wasVcpTab = lastDispatched.indexOf('vcp|') === 0
+      || /^screen\|[^|]*\|vcp$/.test(lastDispatched);
+    var isVcpTab = r.name === 'vcp' || (r.name === 'screen' && r.query.tab === 'vcp');
+    if (wasVcpTab && !isVcpTab && typeof SA._vcpLeave === 'function') {
       SA._vcpLeave();
     }
 
     lastDispatched = sig;
 
     if (r.name === 'home' && handlers.onHome) handlers.onHome();
-    else if (r.name === 'screen' && handlers.onScreen) handlers.onScreen();
-    else if (r.name === 'vcp' && handlers.onVcp) handlers.onVcp();
+    else if (r.name === 'screen' && handlers.onScreen) handlers.onScreen(r.query);
+    else if (r.name === 'vcp' && handlers.onVcp) handlers.onVcp(r.query);
     else if (r.name === 'tracker' && handlers.onTracker) handlers.onTracker();
     else if (r.name === 'macro' && handlers.onMacro) handlers.onMacro(r.symbol);
     else if (r.name === 'rrg' && handlers.onRrg) handlers.onRrg();

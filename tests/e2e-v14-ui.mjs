@@ -50,6 +50,27 @@ async function waitView(id, timeout = 60000) {
   );
 }
 
+/**
+ * 切到「篩選條件」標籤（P3 之後表單住在那裡）。
+ *
+ * 為什麼需要它：篩選表單已收進 #panel-sc-cond，預設停在「篩選結果」，
+ * 該面板是 hidden。Playwright 的 fill / selectOption 會等元素可見，
+ * 所以不先切標籤就會卡到逾時 —— 而訊息是「元素找不到」，很容易
+ * 被誤讀成「欄位被刪了」。
+ *
+ * 已經是 cond 就什麼都不做（可重複呼叫，不必在每個區塊前後配對）。
+ */
+async function ensureCondTab() {
+  const at = await page.evaluate(() => {
+    const a = document.querySelector('.sc-tab.is-active');
+    return a ? a.getAttribute('data-sctab') : null;
+  });
+  if (at !== 'cond') {
+    await page.click('.sc-tab[data-sctab="cond"]');
+    await page.waitForTimeout(300);
+  }
+}
+
 try {
   console.log(`\nv1.4 新功能 UI 驗證 — ${BASE}\n`);
 
@@ -270,6 +291,7 @@ try {
   // 未必能湊到符合條件的標的，測試就會卡在「結果表為空」。這裡把評分門檻
   // 降到 0、距買區放寬，確保一定能取得資料列 —— 本測試要驗的是
   // 「表格能正確渲染與排序」，不是「篩選條件挑得準」。
+  await ensureCondTab();
   await page.selectOption('#fMarket', 'us');
   await page.fill('#fMinScore', '0');
   await page.fill('#fMaxDistAtr', '50');
@@ -380,6 +402,8 @@ try {
   } else {
     pass('後端已自動夾取至合法值並回傳（走空狀態分支）');
   }
+  // #screenReset 在表單裡，而表單只在「篩選條件」標籤可見
+  await ensureCondTab();
   await page.click('#screenReset');
   await page.waitForTimeout(400);
 
@@ -388,6 +412,7 @@ try {
   // 這裡用 market=hk 是為了**確定**拿到空集合：標的池已限定美股，
   // hk 必定回空並顯示「僅納入美國交易所上市個股」的說明。
   // 這比用「極嚴苛評分條件」更可靠 —— 後者仍可能因上游某檔恰好達標而失敗。
+  await ensureCondTab();
   await page.selectOption('#fMarket', 'hk');
   await page.fill('#fMinScore', '100');
   await page.fill('#fMaxDistAtr', '0.01');
@@ -406,6 +431,8 @@ try {
     const tbl = await page.isVisible('#screenTableWrap');
     tbl ? pass('嚴苛條件下有結果（非空白畫面）') : fail('無資料時既無空狀態也無結果表');
   }
+  // #screenReset 在表單裡，而表單只在「篩選條件」標籤可見
+  await ensureCondTab();
   await page.click('#screenReset');
   await page.waitForTimeout(400);
 
@@ -478,8 +505,47 @@ try {
   const mOver2 = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   mOver2 <= 0 ? pass('手機版選股頁無水平溢出', `${mOver2}`) : fail('手機版選股頁溢出', `${mOver2}px`);
 
-  const mFormVisible = await m.isVisible('#screenForm');
-  mFormVisible ? pass('手機版篩選表單可見') : fail('手機版篩選表單不可見');
+  /*
+   * P3 之後進「AI 選股」預設停在「篩選結果」，表單在第三個標籤裡，
+   * 所以「一進頁表單就要可見」這個斷言已經不成立 —— 那不是缺陷，
+   * 是這一輪刻意的版面（規格 §5.1：標籤列在最上面，三標籤先被看見）。
+   * 手機上更該如此：先給標籤，而不是先給一張 876px 的表單。
+   *
+   * 改驗兩件在手機上真正會壞的事：
+   *   ① 三個標籤在 375px 下看得到、點得到（否則表單根本到不了）
+   *   ② 切到條件頁後表單真的出現，且不溢出
+   */
+  const mTabs = await m.evaluate(() => {
+    const bs = [...document.querySelectorAll('.sc-tab')];
+    return {
+      n: bs.length,
+      visible: bs.filter((b) => b.getBoundingClientRect().height > 0).length,
+      active: (document.querySelector('.sc-tab.is-active') || {}).getAttribute
+        ? document.querySelector('.sc-tab.is-active').getAttribute('data-sctab') : null,
+    };
+  });
+  mTabs.n === 3 && mTabs.visible === 3
+    ? pass('手機版三個標籤都看得到', `${mTabs.visible}/3`)
+    : fail('手機版標籤顯示不全', JSON.stringify(mTabs));
+  mTabs.active === 'results'
+    ? pass('手機版預設停在「篩選結果」', String(mTabs.active))
+    : fail('手機版預設標籤', String(mTabs.active));
+
+  await m.click('.sc-tab[data-sctab="cond"]');
+  await m.waitForTimeout(500);
+  const mForm = await m.evaluate(() => {
+    const f = document.getElementById('screenForm');
+    const r = f ? f.getBoundingClientRect() : null;
+    return {
+      vis: r ? r.height > 0 && r.width > 0 : false,
+      h: r ? Math.round(r.height) : 0,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  mForm.vis ? pass('手機版切到條件頁後表單可見', `${mForm.h}px`) : fail('手機版表單仍不可見');
+  mForm.overflow <= 1
+    ? pass('手機版條件頁不溢出', `${mForm.overflow}`)
+    : fail('手機版條件頁溢出', `${mForm.overflow}px`);
 
   await m.screenshot({ path: 'tests/out-v14-mobile.png', fullPage: false });
   pass('已截圖', 'tests/out-v14-mobile.png');

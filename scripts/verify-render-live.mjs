@@ -126,7 +126,30 @@ const meta = await page.evaluate(async () => {
   const j = await r.json();
   return j;
 });
-rec('篩選母體 154 檔', meta.ok && meta.pool?.total === 154, `total=${meta.pool?.total}（港股 ${meta.pool?.hk} / 美股 ${meta.pool?.us}）`);
+/*
+ * 母體規模不再寫死。
+ *
+ * 原本斷言 total === 154，那是母體擴容前的常數；擴到 500 檔之後
+ * 這條就永遠紅，而它紅的理由跟「母體壞了」毫無關係 ——
+ * 一條只會因為「資料長大了」而失敗的斷言，最後一定被人改成新的
+ * 魔術數字，然後再腐化一次。
+ *
+ * 改驗結構不變量：母體總數要等於它自己宣告的目標規模，
+ * 且各市場分項相加要等於總數。母體被截斷、少載、或分項對不上，
+ * 照樣抓得到；而它健康地長大時不會誤報。
+ */
+const pool = meta.pool || {};
+const poolSum = (pool.hk || 0) + (pool.us || 0);
+rec(
+  `篩選母體 ${pool.total} 檔且自洽`,
+  meta.ok === true &&
+    typeof pool.total === 'number' &&
+    pool.total > 0 &&
+    pool.total === pool.targetSize &&
+    poolSum === pool.total &&
+    pool.degraded !== true,
+  `total=${pool.total} target=${pool.targetSize} hk=${pool.hk} us=${pool.us} 相加=${poolSum} degraded=${pool.degraded}`,
+);
 
 const t0 = Date.now();
 await page.click('#screenBtn');

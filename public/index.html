@@ -59,7 +59,6 @@
       <a href="#/home" data-route="home" class="nav-item">主頁</a>
       <a href="#/predict" data-route="predict" class="nav-item active">K 線預測</a>
       <a href="#/screen" data-route="screen" class="nav-item">AI 選股</a>
-      <a href="#/vcp" data-route="vcp" class="nav-item">跳空突破池</a>
       <a href="#/tracker" data-route="tracker" class="nav-item">推介追蹤</a>
       <a href="#/watch" data-route="watch" class="nav-item">觀察清單</a>
       <a href="#/macro" data-route="macro" class="nav-item">宏觀與基本面</a>
@@ -1289,439 +1288,622 @@
   <!-- ============ 檢視二：AI 選股 ============ -->
   <div id="viewScreen" hidden>
 
-    <!-- 篩選條件 -->
-    <section class="card screen-form-card" aria-label="選股條件設定">
-      <header class="card-head">
-        <h2>篩選條件</h2>
-        <span class="badge badge-neutral" id="poolBadge">標的池 —</span>
-      </header>
+    <!-- ==================== 三標籤列（規格 §5.1）====================
+         為什麼標籤用 .sc-tab 而不是既有的 .sub-tab / .home-tab：
 
-      <form id="screenForm" class="screen-form" autocomplete="off" novalidate>
-        <div class="sf-grid">
-          <label class="sf-field">
-            <span class="sf-k">市場</span>
-            <select id="fMarket" class="sf-input">
-              <option value="us">美股（標的池僅含美股）</option>
-              <option value="all">全部（同美股）</option>
-              <option value="hk">港股（母體不含，將回空）</option>
-            </select>
-          </label>
+         .sub-tab 已被 scripts/verify-subtabs.mjs 以「全局 .sub-tab 恰好 4 個」
+         鎖在個股分析頁；.home-tab 被 tests/e2e-home.cjs 鎖在主頁。
+         兩者都是**已被佔用的測試鉤子**，共用視覺樣式可以，共用選擇器不行。
+         所以第三個模組用第三個前置字，再由 CSS 讓三者長得一樣。
 
-          <label class="sf-field">
-            <span class="sf-k">技術評分 ≥</span>
-            <input id="fMinScore" class="sf-input" type="number" min="0" max="100" step="1" value="55" inputmode="numeric">
-          </label>
+         ── 為什麼標籤列在最上面，表單收進「篩選條件」標籤（規格 §5.1）──
+         第一版把表單留在標籤列**之上**（理由是「改完立刻看結果」），
+         但表單卡實測 876px，於是標籤列被推到 y=1472 ——
+         1440×900 的視窗裡，使用者開頁**完全看不到有三個標籤**，
+         這一輪重構的效益等於零。規格 §5.1 的示意圖畫的是標籤列在
+         中欄最頂端，§5.2 也明確把 14 個參數列在「篩選條件」之下。
 
-          <label class="sf-field">
-            <span class="sf-k">距買區 ≤（ATR 倍數）</span>
-            <input id="fMaxDistAtr" class="sf-input" type="number" min="0" max="50" step="0.5" value="3" inputmode="decimal">
-          </label>
+         代價與處置：
+           ① 重新篩選變成「切到篩選條件 → 按開始篩選」兩步。為了不讓
+              使用者切回去才看到結果，screen.js 的 runScreen() 會在
+              提交後自動切回「篩選結果」。
+           ② 既有測試原本 fill('#fMinScore') 後直接按 '#screenBtn'。
+              因為我刻意讓這兩個元素**仍留在同一個 form 內**，
+              `#screenForm` 這條路徑沒斷 —— 但欄位現在位於 hidden 的
+              面板裡，Playwright 的 fill 需要元素可見，所以測試要先切
+              到 cond 標籤。這是本輪唯一需要改測試的地方。
+       ============================================================ -->
+    <div class="sc-tabs" role="tablist" aria-label="股票篩選分頁">
+      <button class="sc-tab is-active" id="tab-sc-results" role="tab" aria-selected="true" aria-controls="panel-sc-results" data-sctab="results" type="button"><span class="sc-tab-t">篩選結果</span><span class="sc-tab-s">今日名單與排序</span></button>
+      <button class="sc-tab" id="tab-sc-vcp" role="tab" aria-selected="false" aria-controls="panel-sc-vcp" data-sctab="vcp" tabindex="-1" type="button"><span class="sc-tab-t">跳空突破候選</span><span class="sc-tab-s">4 條硬門檻</span></button>
+      <button class="sc-tab" id="tab-sc-cond" role="tab" aria-selected="false" aria-controls="panel-sc-cond" data-sctab="cond" tabindex="-1" type="button"><span class="sc-tab-t">篩選條件</span><span class="sc-tab-s">環境與資格漏斗</span></button>
+    </div>
 
-          <label class="sf-field">
-            <span class="sf-k">股價 ≥</span>
-            <input id="fMinPrice" class="sf-input" type="number" min="0" step="0.5" value="1" inputmode="decimal">
-          </label>
-
-          <label class="sf-field">
-            <span class="sf-k">波動上限（ATR%）</span>
-            <input id="fMaxAtrPct" class="sf-input" type="number" min="0.1" max="100" step="0.1" value="12" inputmode="decimal">
-          </label>
-
-          <label class="sf-field">
-            <span class="sf-k">結果筆數上限</span>
-            <input id="fLimit" class="sf-input" type="number" min="1" max="200" step="1" value="30" inputmode="numeric">
-          </label>
-        </div>
-
-        <div class="sf-row">
-          <label class="sf-check">
-            <input type="checkbox" id="fRequirePred">
-            <span>僅保留「K 線區間預測可用」的標的（會明顯變慢）</span>
-          </label>
-        </div>
-
+    <div class="sc-panel" id="panel-sc-results" role="tabpanel" aria-labelledby="tab-sc-results">
         <!--
-          風險控制：帳戶規模與單筆風險預算。
+          未執行篩選時的空檯面。
 
-          這兩欄**不影響篩選結果**，只用來把「停損」換算成「買幾股」。
-          放在這裡而不是另一頁，是因為使用者看到名單的當下就要決定買多少；
-          離開這一頁去查計算器，實際上就是不會算。
-
-          ⚠ 語意必須寫清楚：單筆風險是「帳戶最大虧損百分比」，
-          不是「部位佔帳戶百分比」。兩者差 7 倍（見 lib/gate.js 的說明），
-          而畫面上兩句話都讀得通，所以標籤不能只寫「風險 %」。
+          為什麼需要它：#screenResult 在第一次篩選之前是 hidden 的，
+          若標籤面板裡什麼都沒有，使用者點進「篩選結果」會看到一片空白，
+          分不出「還沒跑」與「壞了」。這塊在載入或第一次出結果後由
+          screen.js 收起來（見 setScreenTab / setLoading）。
         -->
-        <div class="sf-flow-row">
-          <label class="sf-inline">
-            <span class="sf-k">帳戶規模（USD）</span>
-            <input id="fEquity" class="sf-input" type="number" min="1000" max="1000000000" step="1000" value="100000" inputmode="numeric">
-          </label>
-          <label class="sf-inline">
-            <span class="sf-k">單筆最大虧損（帳戶 %）</span>
-            <input id="fRiskPct" class="sf-input" type="number" min="0.1" max="10" step="0.1" value="1" inputmode="decimal">
-          </label>
+        <div class="sc-idle" id="scIdle">
+          <p class="sc-idle-t">還沒有結果</p>
+          <p class="sc-idle-b">調整上方的條件後按「開始篩選」；若今日清單已產生，會直接載入（毫秒級）。</p>
         </div>
 
-        <!--
-          跳空突破標記（2026-12 新增；原名「VCP 突破標記」，2026-12 改名消歧義）
+      <!-- 篩選結果 -->
+      <section class="card screen-result-card" id="screenResult" aria-label="篩選結果" hidden>
+        <header class="card-head">
+          <h2>篩選結果</h2>
+          <span class="badge badge-neutral" id="screenStatsBadge">—</span>
+        </header>
 
-          為什麼要一個勾選框而不是預設開啟：
-            這個型態的有效性有明確的時間集中性——實測 n=12，2023–2024
-            佔 9 筆且報酬 +55~64%，2025–2026 的 3 筆平均只有 6%（低於
-            同期基線）。預設關閉讓「要不要看」是一個明確的決定，
-            而不是預設塞給使用者再在角落寫免責聲明。
+        <div class="screen-stats" id="screenStats"></div>
 
-          為什麼說明文字寫這麼長：
-            這個勾選框會改變篩選結果——開啟後，符合跳空突破的標的
-            可以不受「距買區」上限限制（見 lib/screener.js 的豁免說明）。
-            一個會改變結果的開關，必須在勾選當下就講清楚它改變了什麼，
-            不能藏在文件裡。
+        <div class="screen-reasons" id="screenReasons" hidden></div>
 
-          ⚠ 它與下方「進場型態」的「VCP 突破」不是同一件事：
-            這裡的「跳空突破」＝跳空 + RVOL + CLV + BBW 分位（lib/vcp.js），
-            那裡的「VCP」＝ATR/箱體收縮後樞軸突破（v3.0，lib/pattern-core.js）。
-            兩者過去都叫「VCP」，同一列會出現兩個「VCP」徽章。
-        -->
-        <div class="sf-row sf-vcp-row">
-          <label class="sf-check">
-            <input type="checkbox" id="fVcp">
-            <span><strong>標記跳空突破</strong>（放量跳空，與下方 VCP 型態不同）</span>
-          </label>
-          <p class="sf-vcp-note">
-            開啟後：① 符合四條門檻（跳空 ≥2.5%、相對量 ≥1.8x、收盤位置 ≥0.80、布林寬度分位 &lt;15%）
-            的標的會加上 <span class="vcpbadge is-hit is-inline"><span class="vcpbadge-mark">跳空</span><span class="vcpbadge-score">88</span></span> 徽章；
-            ② 這些標的<strong>不受「距買區」上限限制</strong>——突破當日價格必然遠離下方買區，
-            那是型態定義而不是缺陷（實測 50% 的突破日 distAtr &gt; 3.0）。
-            <br>
-            <span class="sf-vcp-warn">跳空突破只是型態標記，不是買進訊號，也不參與技術評分與排序。</span>
-          </p>
+        <div class="screen-loading" id="screenLoading" hidden aria-live="polite">
+          <div class="skeleton-line w40"></div>
+          <div class="skeleton-line w70"></div>
+          <p class="loading-text" id="screenLoadingText">正在逐檔分析…</p>
         </div>
 
-        <!--
-          見底品質篩選（2026-12）。
-
-          ── 為什麼這是一個獨立開關，不是預設開啟 ──────────────
-          它會把 500 檔篩到約 83 檔（16.6%），這是**策略層的選擇**，
-          不是資料正確性問題。預設開啟等於替使用者決定了選股哲學
-          （左側 vs 右側），那不是我該決定的事。
-
-          ── 為什麼說明文字要寫出實測檔數 ────────────────────
-          「開啟後會剩 83 檔」是使用者最需要知道的事。若不寫，
-          他會納悶「為什麼清單突然變這麼短」，然後以為功能壞了。
-          寫出數字，他知道這是預期行為，也知道要放寬哪裡。
-        -->
-        <div class="sf-row sf-trough-row">
-          <label class="sf-check">
-            <input type="checkbox" id="fTrough">
-            <span><strong>只看見底結構</strong>（新鮮見底 + 趨勢階梯 + 波動收斂）</span>
-          </label>
-          <p class="sf-trough-note">
-            開啟後只保留同時滿足三條件的標的：① 見底後 <strong>20 根內</strong>；
-            ② 價格 &gt; MA50 且 MA50 &gt; MA150 且 MA150 <strong>斜率向上</strong>；
-            ③ 近 10 根振幅 <strong>不到近 40 根的 60%</strong>（賣壓枯竭）。
-            實測 500 檔母體通過約 <strong>83 檔</strong>。
-            <br>
-            每列會顯示形狀如
-            <span class="troughbadge is-strong is-inline"><span class="troughbadge-mark">結構</span><span class="troughbadge-score">92.3</span></span>
-            的徽章，以及「距 3 根 · 18.6% → 3.7% · 高於底 +11.1%」。
-            <br>
-            <span class="sf-trough-warn">這是結構品質評分，不含部位規模與大盤環境——進場決策仍須經風控層。</span>
-          </p>
-          <div class="sf-trough-min">
-            <label class="sf-check">
-              <input type="number" id="fTroughMin" min="0" max="100" step="1" value="0" inputmode="numeric">
-              <span>只看分數 ≥ 此值（0 = 不設限；<strong>88</strong> 約剩 13 檔）</span>
-            </label>
-          </div>
+        <div class="screen-empty" id="screenEmpty" hidden>
+          <p class="se-title">沒有符合條件的標的</p>
+          <p class="se-body" id="screenEmptyBody"></p>
+          <div class="se-actions" id="screenEmptyActions"></div>
         </div>
 
-        <!--
-          進場型態篩選（2026-12，規格 v3.0）。
+        <div class="table-wrap" id="screenTableWrap" hidden>
+          <table class="screen-table">
+            <thead>
+              <tr>
+                <th class="st-sym">代碼 / 名稱</th>
+                <!--
+                  版塊欄只有一欄（所屬版塊），沒有「版塊名次」。
+                  名次屬於已停用的 RRG 前置流程——它回答的是「這個版塊在
+                  11 個 ETF 之間排第幾」，而那個排名現在不影響任何決策。
+                  留著它等於給使用者一個看起來重要、實際無用的數字。
+                -->
+                <th class="st-sector">所屬版塊</th>
+                <th class="num st-sort" data-sort="aiScore">綜合評分 <span class="sort-ind"></span></th>
+                <th class="num st-sort" data-sort="price">現價 <span class="sort-ind"></span></th>
+                <th class="num st-sort" data-sort="changePct">漲跌 <span class="sort-ind"></span></th>
+                <th class="num st-sort" data-sort="score">技術評分 <span class="sort-ind"></span></th>
+                <th class="num st-sort" data-sort="distAtr">距買區 <span class="sort-ind"></span></th>
+                <th class="num st-sort" data-sort="atrPct">波動 <span class="sort-ind"></span></th>
+                <th class="num st-sort" data-sort="rrRatio">盈虧比 <span class="sort-ind"></span></th>
+                <!--
+                  見底品質欄（2026-12）。
 
-          ── 為什麼與「見底結構」分開，不合併成一個開關 ──────────
-          「見底結構」問的是「這個底部值不值得看」（左側，還沒漲）；
-          「進場型態」問的是「今天是不是進場點」（右側，已經在動）。
-          一檔股票可以底部結構極佳但今天沒有訊號（還沒突破），
-          也可以今天剛突破但底部結構普通。合併就無法表達
-          「我只要今天有訊號的」這個獨立且常見的需求。
+                  為什麼放在盈虧比之後、部位之前：
+                    它回答的是「這個進場點的結構有多好」，屬於**進場品質**，
+                    而「部位/目標」是**執行細節**。順序上先判斷值不值得，
+                    再決定買多少——把見底欄放在部位前面，閱讀順序才對。
 
-          ── 為什麼預設關閉，而且說明必須寫出實測檔數 ────────────
-          四型態任一命中在 S&P 500 母體的機率是「個位數檔／500」。
-          預設開啟會讓選股頁常常一片空白，使用者會以為壞了。
-          寫出數字，他才知道一片空白是預期行為，而不是故障。
+                  為什麼有 data-sort：
+                    見底分數是可以排序的「好壞」指標（與股數不同）。
+                    排序鍵 troughScore / troughBarsSince / troughAbovePct
+                    都已在後端 SORTABLE 中，前端點欄頭即可用。
+                -->
+                <th class="num st-sort st-trough" data-sort="troughScore" title="新鮮見底 + 趨勢階梯 + 波動收斂，三者同時成立才有分數">見底 <span class="sort-ind"></span></th>
+                <!--
+                  進場型態欄（2026-12，規格 v3.0）。
 
-          ── 為什麼四個型態用勾選而不是下拉 ──────────────────────
-          使用者常要看「兩個最強的」（HTF + VCP），有時要看「全部」。
-          勾選可以多選、也可以全不勾（= 不限型態）；下拉得做多選 UI，
-          而原生 <select multiple> 的可用性在行動裝置上很差。
-        -->
-        <div class="sf-row sf-pattern-row">
-          <label class="sf-check">
-            <input type="checkbox" id="fPattern">
-            <span><strong>只看有進場型態</strong>（今日最新一根出現訊號）</span>
-          </label>
-          <p class="sf-pattern-note">
-            由 v3.0 掃描引擎判定，四種型態：
-            <strong>VCP 突破</strong>（波動率三級收縮後放量突破）、
-            <strong>高緊旗形</strong>（急升後高位窄幅整理再突破）、
-            <strong>回踩吞沒</strong>（均線支撐的看漲吞沒 K 線）、
-            <strong>威科夫震倉</strong>（假跌破後收回）。
-            <br>
-            全數訊號都已先過三道全域濾網：股價 ≥ <strong>$5</strong> 且 20 日均額 ≥
-            <strong>$1000 萬</strong>、止損空間 <strong>≤ 8%</strong>、資料需 ≥ <strong>260 根</strong>日線。
-            <br>
-            <span class="sf-pattern-warn">型態成立代表「今天是進場點」，不代表該買——仍需經風控層。</span>
-            <br>
-            <span class="sf-pattern-distinct">此處的「VCP」指波動收縮型態，與上方「跳空突破」<strong>不是同一套判定</strong>。</span>
-          </p>
-          <div class="sf-pattern-types">
-            <span class="sf-pattern-types-label">限定型態（不勾 = 不限）：</span>
-            <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="HTF"><span>高緊旗形</span></label>
-            <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="VCP"><span>VCP 突破</span></label>
-            <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="ENGULF"><span>回踩吞沒</span></label>
-            <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="SPRING"><span>威科夫震倉</span></label>
-          </div>
-          <!--
-            準命中（2026-12 新增）。
+                  為什麼緊接在「見底」之後：
+                    兩者是一組對照——見底回答「底部值不值得看」（左側），
+                    型態回答「今天是不是進場點」（右側）。並排讓使用者
+                    一眼看出這檔是「底部好但還沒動」還是「已經在動了」。
 
-            為什麼需要這個開關：v3.0 的 VCP / 高緊旗形極嚴格，實測
-            495 檔 × 2 年日線各 0 次完整命中。若只收「完整成立」，
-            開了型態篩選幾乎永遠是空清單，使用者會以為功能壞了。
-            勾選後改為「完整成立，或差 3 條以內」都收，並在型態欄
-            以虛線徽章 + 分數（如 5/8）標明還差幾條。
+                  為什麼有 data-sort：
+                    pattern 與 patternRisk 都已在後端 SORTABLE 中。
+                    pattern 按型態強度排（HTF > VCP > ENGULF > SPRING），
+                    patternRisk 按止損空間由小到大排。前端 sortRows 有
+                    同一份 PATTERN_RANK，本地重排才會一致。
+                -->
+                <th class="num st-sort st-pattern" data-sort="pattern" title="今天有哪一種進場型態；點欄頭按型態強度排序（高緊旗形 > VCP > 回踩吞沒 > 威科夫震倉）">型態 <span class="sort-ind"></span></th>
+                <!--
+                  交易計畫欄：建議股數（主）+ 目標價（次）。
+                  刻意不下 data-sort —— 股數不是一個可以排序的「好壞」指標
+                  （它取決於帳戶規模與停損距離，不是標的品質）。
+                  給它排序會讓使用者以為「股數多 = 好」，那是錯的。
+                -->
+                <th class="num st-plan" title="建議股數依帳戶規模與停損距離換算；懸停任一列可看出場規則">部位 / 目標</th>
+                <!--
+                  行動建議欄（2026-12）。
 
-            ⚠ 這不是放寬型態定義：完整成立仍是唯一的「成立」判定，
-              差 3 條的只是被一起列出來，且一定標示「差 N 條」。
-          -->
-          <label class="sf-check sf-pattern-near">
-            <input type="checkbox" id="fPatternNear">
-            <span>同時顯示<strong>準備中</strong>的型態（差 3 條以內）</span>
-          </label>
+                  為什麼放在「技術面」之前、「部位」之後：
+                    讀一列資料的順序是「哪一檔 → 現價多少 → 離買點多遠
+                    → 買多少 → **所以該做什麼** → 系統怎麼評價」。
+                    行動建議是前面所有數字的結論，所以排在它們之後、
+                    而「技術面」評語之前——評語是對股票的描述，
+                    行動才是使用者要執行的東西。
+
+                  為什麼有 data-sort：
+                    可以按代碼排序，但**不按「好壞」排**。
+                    AVOID_CHASE 與 BREAKOUT_CONFIRM 不是同一個尺度的
+                    高低分，排序會暗示前者「比較差」——而實際上
+                    前者只是「現在不能買」，不代表標的不好。
+                -->
+                <th class="st-act-advice" title="依風控、劇本與倉位統合後的可執行建議">行動建議</th>
+                <th class="st-verdict">技術面</th>
+                <th class="st-act"></th>
+              </tr>
+            </thead>
+            <tbody id="screenBody"></tbody>
+          </table>
         </div>
 
-        <div class="sf-actions">
-          <button type="submit" id="screenBtn" class="primary-btn" formnovalidate>
-            <span class="btn-label">開始篩選</span>
+        <p class="screen-note" id="screenNote" hidden></p>
+      </section>
+
+      <!-- 錯誤 -->
+      <section id="screenError" class="error-card" hidden role="alert" aria-live="assertive">
+        <div class="error-head">
+          <span class="error-icon" aria-hidden="true">⚠️</span>
+          <strong id="screenErrorTitle">篩選失敗</strong>
+        </div>
+        <p id="screenErrorMessage" class="error-message"></p>
+        <p id="screenErrorHint" class="error-hint"></p>
+        <div id="screenErrorActions" class="error-actions"></div>
+      </section>
+
+      <!-- 排程說明 -->
+      <section class="card schedule-card" aria-label="每日清單產生方式">
+        <header class="card-head"><h2>每日清單怎麼產生</h2></header>
+        <p class="sc-body">
+          本服務不依賴背景排程。每次有人開啟本頁，系統會檢查「今日收盤後是否已產生清單」，
+          沒有就<strong>當場補跑一次</strong>並存檔；同一天後續訪問直接讀檔（毫秒級）。
+        </p>
+        <ul class="sc-list" id="scheduleInfo">
+          <li><span class="sc-k">收盤緩衝</span><span class="sc-v" id="scSettle">—</span></li>
+          <li><span class="sc-k">今日清單</span><span class="sc-v" id="scToday">—</span></li>
+          <li><span class="sc-k">歷史清單</span><span class="sc-v" id="scHistory">—</span></li>
+          <li><span class="sc-k">進程內定時</span><span class="sc-v" id="scCron">—</span></li>
+        </ul>
+        <p class="sc-body sc-why">
+          為什麼不用固定排程：免費方案閒置 15 分鐘會休眠，進程內的計時器到時不會執行，
+          醒來後時間已跳過。改用「訪問觸發 + 當日鎖」後，休眠再久，第一個訪問者也會把當日清單補上。
+        </p>
+      </section>
+    </div><!-- /#panel-sc-results -->
+
+    <!-- ==================== 標籤二：跳空突破候選 ====================
+         回收原本的 #/vcp 獨立頁（規格 §5.2）。內容 100% 保留：
+         候選清單 + 被拒原因 + 4 條硬性門檻 + 3 條排序依據，一張都沒少。
+         #/vcp 舊路由由 common.js 轉址到 #/screen?tab=vcp。
+         ============================================================ -->
+    <div class="sc-panel" id="panel-sc-vcp" role="tabpanel" aria-labelledby="tab-sc-vcp" hidden>
+      <!-- 標題與狀態 -->
+      <section class="card vcp-head-card" aria-label="跳空突破候選池狀態">
+        <header class="card-head">
+          <h2>跳空突破 — 候選池</h2>
+          <span class="badge badge-neutral" id="vcpKey">—</span>
+        </header>
+
+        <p class="vcp-disclaimer" id="vcpDisclaimer">
+          這是候選清單，不是買進訊號。4 條硬門檻只做資格篩選，排序分只做池內先後。
+        </p>
+
+        <div class="vcp-statusbar">
+          <span class="vcp-st" id="vcpState">準備中…</span>
+          <button type="button" id="vcpRefresh" class="ghost-btn">
+            <span class="btn-label">重新掃描</span>
             <span class="spinner" hidden></span>
           </button>
-          <button type="button" id="screenReset" class="ghost-btn">恢復預設</button>
-          <button type="button" id="screenPicks" class="ghost-btn">載入每日清單</button>
         </div>
 
-        <p class="hint-line" id="screenHint">
-          篩選是在本機伺服器即時計算：標的池為在美國交易所上市的 <span id="poolCountHint">500</span> 檔個股（含中概股，不另排除）。條件放寬可得到更多結果。
+        <!-- 掃描進度（只在 running 時顯示）。500 檔要 1-2 分鐘，沒有進度條會像當掉 -->
+        <div class="vcp-progress" id="vcpProgress" hidden aria-live="polite">
+          <div class="vcp-prog-label">
+            <span id="vcpProgText">正在掃描…</span>
+            <span id="vcpProgPct">0%</span>
+          </div>
+          <div class="vcp-prog-track"><div class="vcp-prog-fill" id="vcpProgFill"></div></div>
+          <p class="vcp-prog-note">
+            正在抓取 500 檔的 5 年日線並計算 BBW 分位，約需 1–2 分鐘。
+            這段時間可以切到別頁，回來時會自動接上。
+          </p>
+        </div>
+
+        <p class="vcp-stale" id="vcpStale" hidden></p>
+      </section>
+
+      <!-- 統計摘要 -->
+      <section class="card vcp-stat-card" id="vcpStatCard" hidden aria-label="掃描統計">
+        <ul class="vcp-stat-grid">
+          <li><span class="vcp-sk">評估標的</span><strong class="vcp-sv" id="vcpStUniverse">—</strong></li>
+          <li><span class="vcp-sk">通過硬門檻</span><strong class="vcp-sv" id="vcpStQualified">—</strong></li>
+          <li><span class="vcp-sk">被拒</span><strong class="vcp-sv" id="vcpStRejected">—</strong></li>
+          <li><span class="vcp-sk">抓取失敗</span><strong class="vcp-sv" id="vcpStFailed">—</strong></li>
+          <li><span class="vcp-sk">掃描耗時</span><strong class="vcp-sv" id="vcpStDuration">—</strong></li>
+        </ul>
+        <p class="vcp-stat-note" id="vcpStatNote"></p>
+      </section>
+
+      <!-- 候選清單 -->
+      <section class="card vcp-list-card" aria-label="跳空突破候選清單">
+        <header class="card-head">
+          <h2>候選清單</h2>
+          <span class="badge badge-neutral" id="vcpListBadge">—</span>
+        </header>
+
+        <div class="vcp-empty" id="vcpEmpty" hidden>
+          <p class="ve-title" id="vcpEmptyTitle">今日沒有候選</p>
+          <p class="ve-body" id="vcpEmptyBody">
+            4 條硬門檻全部成立的標的才會進入清單。多數交易日確實一檔都沒有——
+            這不是故障，是這個模型的常態。
+          </p>
+        </div>
+
+        <div class="table-wrap" id="vcpTableWrap" hidden>
+          <table class="vcp-table">
+            <thead>
+              <tr>
+                <th class="vcp-c-rank">排名</th>
+                <th>代號</th>
+                <th class="vcp-c-num">收盤</th>
+                <th class="vcp-c-num">! 跳空</th>
+                <th class="vcp-c-num">! RVOL</th>
+                <th class="vcp-c-num">! CLV</th>
+                <th class="vcp-c-num">! BBW 分位</th>
+                <th class="vcp-c-num">! 排序分</th>
+              </tr>
+            </thead>
+            <tbody id="vcpRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 被拒統計 -->
+      <section class="card vcp-rej-card" id="vcpRejCard" hidden aria-label="被拒原因統計">
+        <header class="card-head">
+          <h2>被拒原因</h2>
+          <span class="badge badge-neutral" id="vcpRejBadge">—</span>
+        </header>
+        <p class="vcp-rej-note">一檔可同時缺多條，故加總大於被拒總數，這是正常的。</p>
+        <ul class="vcp-rej-list" id="vcpRejList"></ul>
+      </section>
+
+      <!-- 指標說明：硬門檻 4 條 -->
+      <section class="card vcp-doc-card" aria-label="硬性門檻說明">
+        <header class="card-head">
+          <h2>! 硬性門檻（4 條，全部成立才進候選池）</h2>
+        </header>
+        <p class="vcp-doc-lead">
+          這些是「資格」，不是分數。任一條不成立就不進清單，沒有補償機制。
+          全部皆為當日可觀測（只用突破日及之前的資料）。
         </p>
-      </form>
-    </section>
+        <dl class="vcp-doc-list" id="vcpHardDocs"></dl>
+      </section>
 
-    <!-- 篩選結果 -->
-    <section class="card screen-result-card" id="screenResult" aria-label="篩選結果" hidden>
-      <header class="card-head">
-        <h2>篩選結果</h2>
-        <span class="badge badge-neutral" id="screenStatsBadge">—</span>
-      </header>
+      <!-- 指標說明：排序 3 條 -->
+      <section class="card vcp-doc-card" aria-label="排序依據說明">
+        <header class="card-head">
+          <h2>! 排序依據（3 條，只在候選池內部決定先後）</h2>
+        </header>
+        <p class="vcp-doc-lead">
+          這些不淘汰任何人。分數低只是排在後面，仍然是一筆候選。
+          分數高低不代表勝率高低——它只代表「在這一批候選裡相對較好」。
+        </p>
+        <dl class="vcp-doc-list" id="vcpRankDocs"></dl>
+        <p class="vcp-doc-foot">
+          權重來自實測（S&amp;P 500 × 5 年，n=163），不是憑感覺配的。
+          均線糾結度是唯一顯著的特徵，但方向與直覺相反：越不糾結，後續 60 日報酬反而越好。
+        </p>
+      </section>
+    </div><!-- /#panel-sc-vcp -->
 
-      <div class="screen-stats" id="screenStats"></div>
+    <!-- ==================== 標籤三：篩選條件 ====================
+         市場環境 / 環境溫度計 / 資格漏斗。
+         三者都是「為什麼只剩 N 檔」的答案，與結果表分開放，
+         結果表就不必為了幾行診斷文字讓出第一屏。
+         ============================================================ -->
+    <div class="sc-panel" id="panel-sc-cond" role="tabpanel" aria-labelledby="tab-sc-cond" hidden>
+      <!-- 篩選條件 -->
+      <section class="card screen-form-card" aria-label="選股條件設定">
+        <header class="card-head">
+          <h2>篩選條件</h2>
+          <span class="badge badge-neutral" id="poolBadge">標的池 —</span>
+        </header>
 
-      <div class="screen-reasons" id="screenReasons" hidden></div>
+        <form id="screenForm" class="screen-form" autocomplete="off" novalidate>
+          <div class="sf-grid">
+            <label class="sf-field">
+              <span class="sf-k">市場</span>
+              <select id="fMarket" class="sf-input">
+                <option value="us">美股（標的池僅含美股）</option>
+                <option value="all">全部（同美股）</option>
+                <option value="hk">港股（母體不含，將回空）</option>
+              </select>
+            </label>
 
-      <!--
-        選股漏斗：每一道資格門檻淘汰了幾檔。
-        取代原本的「表 A：版塊輪動」與「表 B：標的池建立」——那兩張表
-        描述的是已經停用的三階段流程。留下它們只是好看的空白。
+            <label class="sf-field">
+              <span class="sf-k">技術評分 ≥</span>
+              <input id="fMinScore" class="sf-input" type="number" min="0" max="100" step="1" value="55" inputmode="numeric">
+            </label>
 
-        為什麼這個漏斗值得占版面：
-          使用者最常問的問題是「為什麼只有 N 檔」。舊版只能回答「因為版塊」，
-          那是策略選擇；新版能回答「因為 20 日均額不足的有 187 檔、K 線根數
-          不足的有 94 檔」，那是可查證的資料狀態。後者才能引導行動。
-      -->
-      <div class="sector-flow-wrap" id="screenFunnelWrap" hidden>
+            <label class="sf-field">
+              <span class="sf-k">距買區 ≤（ATR 倍數）</span>
+              <input id="fMaxDistAtr" class="sf-input" type="number" min="0" max="50" step="0.5" value="3" inputmode="decimal">
+            </label>
+
+            <label class="sf-field">
+              <span class="sf-k">股價 ≥</span>
+              <input id="fMinPrice" class="sf-input" type="number" min="0" step="0.5" value="1" inputmode="decimal">
+            </label>
+
+            <label class="sf-field">
+              <span class="sf-k">波動上限（ATR%）</span>
+              <input id="fMaxAtrPct" class="sf-input" type="number" min="0.1" max="100" step="0.1" value="12" inputmode="decimal">
+            </label>
+
+            <label class="sf-field">
+              <span class="sf-k">結果筆數上限</span>
+              <input id="fLimit" class="sf-input" type="number" min="1" max="200" step="1" value="30" inputmode="numeric">
+            </label>
+          </div>
+
+          <div class="sf-row">
+            <label class="sf-check">
+              <input type="checkbox" id="fRequirePred">
+              <span>僅保留「K 線區間預測可用」的標的（會明顯變慢）</span>
+            </label>
+          </div>
+
+          <!--
+            風險控制：帳戶規模與單筆風險預算。
+
+            這兩欄**不影響篩選結果**，只用來把「停損」換算成「買幾股」。
+            放在這裡而不是另一頁，是因為使用者看到名單的當下就要決定買多少；
+            離開這一頁去查計算器，實際上就是不會算。
+
+            ⚠ 語意必須寫清楚：單筆風險是「帳戶最大虧損百分比」，
+            不是「部位佔帳戶百分比」。兩者差 7 倍（見 lib/gate.js 的說明），
+            而畫面上兩句話都讀得通，所以標籤不能只寫「風險 %」。
+          -->
+          <div class="sf-flow-row">
+            <label class="sf-inline">
+              <span class="sf-k">帳戶規模（USD）</span>
+              <input id="fEquity" class="sf-input" type="number" min="1000" max="1000000000" step="1000" value="100000" inputmode="numeric">
+            </label>
+            <label class="sf-inline">
+              <span class="sf-k">單筆最大虧損（帳戶 %）</span>
+              <input id="fRiskPct" class="sf-input" type="number" min="0.1" max="10" step="0.1" value="1" inputmode="decimal">
+            </label>
+          </div>
+
+          <!--
+            跳空突破標記（2026-12 新增；原名「VCP 突破標記」，2026-12 改名消歧義）
+
+            為什麼要一個勾選框而不是預設開啟：
+              這個型態的有效性有明確的時間集中性——實測 n=12，2023–2024
+              佔 9 筆且報酬 +55~64%，2025–2026 的 3 筆平均只有 6%（低於
+              同期基線）。預設關閉讓「要不要看」是一個明確的決定，
+              而不是預設塞給使用者再在角落寫免責聲明。
+
+            為什麼說明文字寫這麼長：
+              這個勾選框會改變篩選結果——開啟後，符合跳空突破的標的
+              可以不受「距買區」上限限制（見 lib/screener.js 的豁免說明）。
+              一個會改變結果的開關，必須在勾選當下就講清楚它改變了什麼，
+              不能藏在文件裡。
+
+            ⚠ 它與下方「進場型態」的「VCP 突破」不是同一件事：
+              這裡的「跳空突破」＝跳空 + RVOL + CLV + BBW 分位（lib/vcp.js），
+              那裡的「VCP」＝ATR/箱體收縮後樞軸突破（v3.0，lib/pattern-core.js）。
+              兩者過去都叫「VCP」，同一列會出現兩個「VCP」徽章。
+          -->
+          <div class="sf-row sf-vcp-row">
+            <label class="sf-check">
+              <input type="checkbox" id="fVcp">
+              <span><strong>標記跳空突破</strong>（放量跳空，與下方 VCP 型態不同）</span>
+            </label>
+            <p class="sf-vcp-note">
+              開啟後：① 符合四條門檻（跳空 ≥2.5%、相對量 ≥1.8x、收盤位置 ≥0.80、布林寬度分位 &lt;15%）
+              的標的會加上 <span class="vcpbadge is-hit is-inline"><span class="vcpbadge-mark">跳空</span><span class="vcpbadge-score">88</span></span> 徽章；
+              ② 這些標的<strong>不受「距買區」上限限制</strong>——突破當日價格必然遠離下方買區，
+              那是型態定義而不是缺陷（實測 50% 的突破日 distAtr &gt; 3.0）。
+              <br>
+              <span class="sf-vcp-warn">跳空突破只是型態標記，不是買進訊號，也不參與技術評分與排序。</span>
+            </p>
+          </div>
+
+          <!--
+            見底品質篩選（2026-12）。
+
+            ── 為什麼這是一個獨立開關，不是預設開啟 ──────────────
+            它會把 500 檔篩到約 83 檔（16.6%），這是**策略層的選擇**，
+            不是資料正確性問題。預設開啟等於替使用者決定了選股哲學
+            （左側 vs 右側），那不是我該決定的事。
+
+            ── 為什麼說明文字要寫出實測檔數 ────────────────────
+            「開啟後會剩 83 檔」是使用者最需要知道的事。若不寫，
+            他會納悶「為什麼清單突然變這麼短」，然後以為功能壞了。
+            寫出數字，他知道這是預期行為，也知道要放寬哪裡。
+          -->
+          <div class="sf-row sf-trough-row">
+            <label class="sf-check">
+              <input type="checkbox" id="fTrough">
+              <span><strong>只看見底結構</strong>（新鮮見底 + 趨勢階梯 + 波動收斂）</span>
+            </label>
+            <p class="sf-trough-note">
+              開啟後只保留同時滿足三條件的標的：① 見底後 <strong>20 根內</strong>；
+              ② 價格 &gt; MA50 且 MA50 &gt; MA150 且 MA150 <strong>斜率向上</strong>；
+              ③ 近 10 根振幅 <strong>不到近 40 根的 60%</strong>（賣壓枯竭）。
+              實測 500 檔母體通過約 <strong>83 檔</strong>。
+              <br>
+              每列會顯示形狀如
+              <span class="troughbadge is-strong is-inline"><span class="troughbadge-mark">結構</span><span class="troughbadge-score">92.3</span></span>
+              的徽章，以及「距 3 根 · 18.6% → 3.7% · 高於底 +11.1%」。
+              <br>
+              <span class="sf-trough-warn">這是結構品質評分，不含部位規模與大盤環境——進場決策仍須經風控層。</span>
+            </p>
+            <div class="sf-trough-min">
+              <label class="sf-check">
+                <input type="number" id="fTroughMin" min="0" max="100" step="1" value="0" inputmode="numeric">
+                <span>只看分數 ≥ 此值（0 = 不設限；<strong>88</strong> 約剩 13 檔）</span>
+              </label>
+            </div>
+          </div>
+
+          <!--
+            進場型態篩選（2026-12，規格 v3.0）。
+
+            ── 為什麼與「見底結構」分開，不合併成一個開關 ──────────
+            「見底結構」問的是「這個底部值不值得看」（左側，還沒漲）；
+            「進場型態」問的是「今天是不是進場點」（右側，已經在動）。
+            一檔股票可以底部結構極佳但今天沒有訊號（還沒突破），
+            也可以今天剛突破但底部結構普通。合併就無法表達
+            「我只要今天有訊號的」這個獨立且常見的需求。
+
+            ── 為什麼預設關閉，而且說明必須寫出實測檔數 ────────────
+            四型態任一命中在 S&P 500 母體的機率是「個位數檔／500」。
+            預設開啟會讓選股頁常常一片空白，使用者會以為壞了。
+            寫出數字，他才知道一片空白是預期行為，而不是故障。
+
+            ── 為什麼四個型態用勾選而不是下拉 ──────────────────────
+            使用者常要看「兩個最強的」（HTF + VCP），有時要看「全部」。
+            勾選可以多選、也可以全不勾（= 不限型態）；下拉得做多選 UI，
+            而原生 <select multiple> 的可用性在行動裝置上很差。
+          -->
+          <div class="sf-row sf-pattern-row">
+            <label class="sf-check">
+              <input type="checkbox" id="fPattern">
+              <span><strong>只看有進場型態</strong>（今日最新一根出現訊號）</span>
+            </label>
+            <p class="sf-pattern-note">
+              由 v3.0 掃描引擎判定，四種型態：
+              <strong>VCP 突破</strong>（波動率三級收縮後放量突破）、
+              <strong>高緊旗形</strong>（急升後高位窄幅整理再突破）、
+              <strong>回踩吞沒</strong>（均線支撐的看漲吞沒 K 線）、
+              <strong>威科夫震倉</strong>（假跌破後收回）。
+              <br>
+              全數訊號都已先過三道全域濾網：股價 ≥ <strong>$5</strong> 且 20 日均額 ≥
+              <strong>$1000 萬</strong>、止損空間 <strong>≤ 8%</strong>、資料需 ≥ <strong>260 根</strong>日線。
+              <br>
+              <span class="sf-pattern-warn">型態成立代表「今天是進場點」，不代表該買——仍需經風控層。</span>
+              <br>
+              <span class="sf-pattern-distinct">此處的「VCP」指波動收縮型態，與上方「跳空突破」<strong>不是同一套判定</strong>。</span>
+            </p>
+            <div class="sf-pattern-types">
+              <span class="sf-pattern-types-label">限定型態（不勾 = 不限）：</span>
+              <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="HTF"><span>高緊旗形</span></label>
+              <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="VCP"><span>VCP 突破</span></label>
+              <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="ENGULF"><span>回踩吞沒</span></label>
+              <label class="sf-check sf-check-inline"><input type="checkbox" name="fPatternType" value="SPRING"><span>威科夫震倉</span></label>
+            </div>
+            <!--
+              準命中（2026-12 新增）。
+
+              為什麼需要這個開關：v3.0 的 VCP / 高緊旗形極嚴格，實測
+              495 檔 × 2 年日線各 0 次完整命中。若只收「完整成立」，
+              開了型態篩選幾乎永遠是空清單，使用者會以為功能壞了。
+              勾選後改為「完整成立，或差 3 條以內」都收，並在型態欄
+              以虛線徽章 + 分數（如 5/8）標明還差幾條。
+
+              ⚠ 這不是放寬型態定義：完整成立仍是唯一的「成立」判定，
+                差 3 條的只是被一起列出來，且一定標示「差 N 條」。
+            -->
+            <label class="sf-check sf-pattern-near">
+              <input type="checkbox" id="fPatternNear">
+              <span>同時顯示<strong>準備中</strong>的型態（差 3 條以內）</span>
+            </label>
+          </div>
+
+          <div class="sf-actions">
+            <button type="submit" id="screenBtn" class="primary-btn" formnovalidate>
+              <span class="btn-label">開始篩選</span>
+              <span class="spinner" hidden></span>
+            </button>
+            <button type="button" id="screenReset" class="ghost-btn">恢復預設</button>
+            <button type="button" id="screenPicks" class="ghost-btn">載入每日清單</button>
+          </div>
+
+          <p class="hint-line" id="screenHint">
+            篩選是在本機伺服器即時計算：標的池為在美國交易所上市的 <span id="poolCountHint">500</span> 檔個股（含中概股，不另排除）。條件放寬可得到更多結果。
+          </p>
+        </form>
+      </section>
+        <p class="sc-cond-hint" id="scCondHint">
+          執行一次篩選後，這裡會列出市場環境、環境溫度計與每一道資格門檻淘汰了幾檔。
+        </p>
+
         <!--
-          市場狀態（regime）。
-          刻意放在漏斗「之前」，因為它描述的是整個環境，而漏斗描述
-          的是本輪的處理結果——先看環境，再看結果，順序才符合因果。
+          選股漏斗：每一道資格門檻淘汰了幾檔。
+          取代原本的「表 A：版塊輪動」與「表 B：標的池建立」——那兩張表
+          描述的是已經停用的三階段流程。留下它們只是好看的空白。
 
-          這裡不加 hidden，由 JS 決定顯示或隱藏，理由是它的可見性
-          取決於資料是否可用（unknown 時仍要顯示，因為「不知道」
-          本身是使用者需要知道的資訊）。
+          為什麼這個漏斗值得占版面：
+            使用者最常問的問題是「為什麼只有 N 檔」。舊版只能回答「因為版塊」，
+            那是策略選擇；新版能回答「因為 20 日均額不足的有 187 檔、K 線根數
+            不足的有 94 檔」，那是可查證的資料狀態。後者才能引導行動。
         -->
-        <div class="sf-block" id="screenRegimeWrap" hidden>
-          <h3 class="sf-block-title">
-            市場環境
-            <span class="sf-block-sub" id="screenRegimeSub"></span>
-          </h3>
-          <div class="regime-line">
-            <span class="regime-pill" id="screenRegimePill"></span>
-            <span class="regime-detail" id="screenRegimeDetail"></span>
+        <div class="sector-flow-wrap" id="screenFunnelWrap" hidden>
+          <!--
+            市場狀態（regime）。
+            刻意放在漏斗「之前」，因為它描述的是整個環境，而漏斗描述
+            的是本輪的處理結果——先看環境，再看結果，順序才符合因果。
+
+            這裡不加 hidden，由 JS 決定顯示或隱藏，理由是它的可見性
+            取決於資料是否可用（unknown 時仍要顯示，因為「不知道」
+            本身是使用者需要知道的資訊）。
+          -->
+          <div class="sf-block" id="screenRegimeWrap" hidden>
+            <h3 class="sf-block-title">
+              市場環境
+              <span class="sf-block-sub" id="screenRegimeSub"></span>
+            </h3>
+            <div class="regime-line">
+              <span class="regime-pill" id="screenRegimePill"></span>
+              <span class="regime-detail" id="screenRegimeDetail"></span>
+            </div>
+            <p class="sf-coverage" id="screenRegimeHint"></p>
           </div>
-          <p class="sf-coverage" id="screenRegimeHint"></p>
-        </div>
 
-        <!-- ============ 市場環境溫度計 ============
-             為什麼獨立於「市場環境」而不是塞進同一張卡：
+          <!-- ============ 市場環境溫度計 ============
+               為什麼獨立於「市場環境」而不是塞進同一張卡：
 
-             上面那個 regime 只看價格與均線（技術面）。溫度計多看
-             信用利差與波動率——那兩個更早轉向，也更容易在均線
-             還沒反應時就惡化。兩者是**不同的證據**，合併成一張卡
-             會讓使用者以為它們是同一件事的兩個部分。
+               上面那個 regime 只看價格與均線（技術面）。溫度計多看
+               信用利差與波動率——那兩個更早轉向，也更容易在均線
+               還沒反應時就惡化。兩者是**不同的證據**，合併成一張卡
+               會讓使用者以為它們是同一件事的兩個部分。
 
-             這裡刻意不顯示任何 0–100 的綜合分數，只列三個因子
-             各自的狀態與原始值＋門檻。理由是：分數需要權重，
-             而權重需要回測驗證；三因子頻率與樣本區間都不同，
-             硬套權重會生出一個「看起來精確、實際無法驗證」的數字。
-             使用者要的是「該不該用滿風險預算」，不是一個假分數。
+               這裡刻意不顯示任何 0–100 的綜合分數，只列三個因子
+               各自的狀態與原始值＋門檻。理由是：分數需要權重，
+               而權重需要回測驗證；三因子頻率與樣本區間都不同，
+               硬套權重會生出一個「看起來精確、實際無法驗證」的數字。
+               使用者要的是「該不該用滿風險預算」，不是一個假分數。
 
-             由 JS 決定 hidden，理由與上面相同：unknown 也要顯示，
-             「不知道」本身是資訊。 -->
-        <div class="sf-block" id="thermoWrap" hidden>
-          <h3 class="sf-block-title">
-            環境溫度計
-            <span class="sf-block-sub" id="thermoSub"></span>
-          </h3>
-          <div class="regime-line">
-            <span class="regime-pill" id="thermoPill"></span>
-            <span class="regime-detail" id="thermoSummary"></span>
+               由 JS 決定 hidden，理由與上面相同：unknown 也要顯示，
+               「不知道」本身是資訊。 -->
+          <div class="sf-block" id="thermoWrap" hidden>
+            <h3 class="sf-block-title">
+              環境溫度計
+              <span class="sf-block-sub" id="thermoSub"></span>
+            </h3>
+            <div class="regime-line">
+              <span class="regime-pill" id="thermoPill"></span>
+              <span class="regime-detail" id="thermoSummary"></span>
+            </div>
+            <div class="thermo-factors" id="thermoFactors"></div>
+            <p class="sf-coverage" id="thermoHint"></p>
           </div>
-          <div class="thermo-factors" id="thermoFactors"></div>
-          <p class="sf-coverage" id="thermoHint"></p>
+
+          <div class="sf-block">
+            <h3 class="sf-block-title">
+              資格漏斗
+              <span class="sf-block-sub" id="screenFunnelMeta"></span>
+            </h3>
+            <div class="funnel" id="screenFunnel"></div>
+            <p class="sf-coverage" id="screenFunnelNote"></p>
+          </div>
         </div>
-
-        <div class="sf-block">
-          <h3 class="sf-block-title">
-            資格漏斗
-            <span class="sf-block-sub" id="screenFunnelMeta"></span>
-          </h3>
-          <div class="funnel" id="screenFunnel"></div>
-          <p class="sf-coverage" id="screenFunnelNote"></p>
-        </div>
-      </div>
-
-      <div class="screen-loading" id="screenLoading" hidden aria-live="polite">
-        <div class="skeleton-line w40"></div>
-        <div class="skeleton-line w70"></div>
-        <p class="loading-text" id="screenLoadingText">正在逐檔分析…</p>
-      </div>
-
-      <div class="screen-empty" id="screenEmpty" hidden>
-        <p class="se-title">沒有符合條件的標的</p>
-        <p class="se-body" id="screenEmptyBody"></p>
-        <div class="se-actions" id="screenEmptyActions"></div>
-      </div>
-
-      <div class="table-wrap" id="screenTableWrap" hidden>
-        <table class="screen-table">
-          <thead>
-            <tr>
-              <th class="st-sym">代碼 / 名稱</th>
-              <!--
-                版塊欄只有一欄（所屬版塊），沒有「版塊名次」。
-                名次屬於已停用的 RRG 前置流程——它回答的是「這個版塊在
-                11 個 ETF 之間排第幾」，而那個排名現在不影響任何決策。
-                留著它等於給使用者一個看起來重要、實際無用的數字。
-              -->
-              <th class="st-sector">所屬版塊</th>
-              <th class="num st-sort" data-sort="aiScore">綜合評分 <span class="sort-ind"></span></th>
-              <th class="num st-sort" data-sort="price">現價 <span class="sort-ind"></span></th>
-              <th class="num st-sort" data-sort="changePct">漲跌 <span class="sort-ind"></span></th>
-              <th class="num st-sort" data-sort="score">技術評分 <span class="sort-ind"></span></th>
-              <th class="num st-sort" data-sort="distAtr">距買區 <span class="sort-ind"></span></th>
-              <th class="num st-sort" data-sort="atrPct">波動 <span class="sort-ind"></span></th>
-              <th class="num st-sort" data-sort="rrRatio">盈虧比 <span class="sort-ind"></span></th>
-              <!--
-                見底品質欄（2026-12）。
-
-                為什麼放在盈虧比之後、部位之前：
-                  它回答的是「這個進場點的結構有多好」，屬於**進場品質**，
-                  而「部位/目標」是**執行細節**。順序上先判斷值不值得，
-                  再決定買多少——把見底欄放在部位前面，閱讀順序才對。
-
-                為什麼有 data-sort：
-                  見底分數是可以排序的「好壞」指標（與股數不同）。
-                  排序鍵 troughScore / troughBarsSince / troughAbovePct
-                  都已在後端 SORTABLE 中，前端點欄頭即可用。
-              -->
-              <th class="num st-sort st-trough" data-sort="troughScore" title="新鮮見底 + 趨勢階梯 + 波動收斂，三者同時成立才有分數">見底 <span class="sort-ind"></span></th>
-              <!--
-                進場型態欄（2026-12，規格 v3.0）。
-
-                為什麼緊接在「見底」之後：
-                  兩者是一組對照——見底回答「底部值不值得看」（左側），
-                  型態回答「今天是不是進場點」（右側）。並排讓使用者
-                  一眼看出這檔是「底部好但還沒動」還是「已經在動了」。
-
-                為什麼有 data-sort：
-                  pattern 與 patternRisk 都已在後端 SORTABLE 中。
-                  pattern 按型態強度排（HTF > VCP > ENGULF > SPRING），
-                  patternRisk 按止損空間由小到大排。前端 sortRows 有
-                  同一份 PATTERN_RANK，本地重排才會一致。
-              -->
-              <th class="num st-sort st-pattern" data-sort="pattern" title="今天有哪一種進場型態；點欄頭按型態強度排序（高緊旗形 > VCP > 回踩吞沒 > 威科夫震倉）">型態 <span class="sort-ind"></span></th>
-              <!--
-                交易計畫欄：建議股數（主）+ 目標價（次）。
-                刻意不下 data-sort —— 股數不是一個可以排序的「好壞」指標
-                （它取決於帳戶規模與停損距離，不是標的品質）。
-                給它排序會讓使用者以為「股數多 = 好」，那是錯的。
-              -->
-              <th class="num st-plan" title="建議股數依帳戶規模與停損距離換算；懸停任一列可看出場規則">部位 / 目標</th>
-              <!--
-                行動建議欄（2026-12）。
-
-                為什麼放在「技術面」之前、「部位」之後：
-                  讀一列資料的順序是「哪一檔 → 現價多少 → 離買點多遠
-                  → 買多少 → **所以該做什麼** → 系統怎麼評價」。
-                  行動建議是前面所有數字的結論，所以排在它們之後、
-                  而「技術面」評語之前——評語是對股票的描述，
-                  行動才是使用者要執行的東西。
-
-                為什麼有 data-sort：
-                  可以按代碼排序，但**不按「好壞」排**。
-                  AVOID_CHASE 與 BREAKOUT_CONFIRM 不是同一個尺度的
-                  高低分，排序會暗示前者「比較差」——而實際上
-                  前者只是「現在不能買」，不代表標的不好。
-              -->
-              <th class="st-act-advice" title="依風控、劇本與倉位統合後的可執行建議">行動建議</th>
-              <th class="st-verdict">技術面</th>
-              <th class="st-act"></th>
-            </tr>
-          </thead>
-          <tbody id="screenBody"></tbody>
-        </table>
-      </div>
-
-      <p class="screen-note" id="screenNote" hidden></p>
-    </section>
-
-    <!-- 錯誤 -->
-    <section id="screenError" class="error-card" hidden role="alert" aria-live="assertive">
-      <div class="error-head">
-        <span class="error-icon" aria-hidden="true">⚠️</span>
-        <strong id="screenErrorTitle">篩選失敗</strong>
-      </div>
-      <p id="screenErrorMessage" class="error-message"></p>
-      <p id="screenErrorHint" class="error-hint"></p>
-      <div id="screenErrorActions" class="error-actions"></div>
-    </section>
-
-    <!-- 排程說明 -->
-    <section class="card schedule-card" aria-label="每日清單產生方式">
-      <header class="card-head"><h2>每日清單怎麼產生</h2></header>
-      <p class="sc-body">
-        本服務不依賴背景排程。每次有人開啟本頁，系統會檢查「今日收盤後是否已產生清單」，
-        沒有就<strong>當場補跑一次</strong>並存檔；同一天後續訪問直接讀檔（毫秒級）。
-      </p>
-      <ul class="sc-list" id="scheduleInfo">
-        <li><span class="sc-k">收盤緩衝</span><span class="sc-v" id="scSettle">—</span></li>
-        <li><span class="sc-k">今日清單</span><span class="sc-v" id="scToday">—</span></li>
-        <li><span class="sc-k">歷史清單</span><span class="sc-v" id="scHistory">—</span></li>
-        <li><span class="sc-k">進程內定時</span><span class="sc-v" id="scCron">—</span></li>
-      </ul>
-      <p class="sc-body sc-why">
-        為什麼不用固定排程：免費方案閒置 15 分鐘會休眠，進程內的計時器到時不會執行，
-        醒來後時間已跳過。改用「訪問觸發 + 當日鎖」後，休眠再久，第一個訪問者也會把當日清單補上。
-      </p>
-    </section>
+    </div><!-- /#panel-sc-cond -->
 
   </div><!-- /#viewScreen -->
+
 
   <!-- ============ 檢視二之二：每日精選推介追蹤 ============ -->
   <div id="viewTracker" hidden>
@@ -1945,141 +2127,22 @@
 
   </div><!-- /#viewWatch -->
 
-  <!-- ============ 檢視：跳空突破候選池 ============
-       這是一份【候選清單】，不是買進訊號。
-       頁面上的每一處說明都刻意保留「不是訊號」這四個字，
-       因為這個模型最容易被誤用的方式，就是被當成「今天買這些」。
+  <!-- ============ 原本的 #viewVcp 獨立頁（2026-12 已回收）============
+       它的內容整個搬進 #viewScreen 的第二個標籤（#panel-sc-vcp），
+       一張卡都沒少。舊路由 #/vcp 由 common.js 轉址到 #/screen?tab=vcp，
+       所以書籤與通知信裡的舊連結仍然會走到同一份內容。
 
-       ⚠ 命名消歧義（2026-12）：
-         這一頁的「跳空突破」與 AI 選股的「VCP 突破」是**兩套不同的
-         策略**，只是共用「量能放大」這一個想法：
-           跳空突破（本頁）＝ 跳空 ≥2.5% + RVOL ≥1.8x + CLV ≥0.80
-                            + BBW 分位 <15%
-           VCP 突破（v3.0）＝ ATR/箱體收縮 + 樞軸突破 + 量能枯竭
-         兩者過去都叫「VCP」，在同一列上會出現兩個「VCP」徽章，
-         使用者無法分辨。現改為「跳空」與「VCP」兩個詞。 -->
-  <div id="viewVcp" hidden>
+       ⚠ 為什麼把整個 viewVcp 容器刪掉，而不是留一個空殼：
+         留著它就得在 showView() 裡繼續維護第八個容器，而它永遠不會
+         被顯示（#/vcp 在 dispatch 就被轉走）。一個永遠 hidden 的容器
+         只會讓下一個人以為「還有一頁沒搬完」。
+         容器不在了，common.js 的 getElementById 取到 null 也是無害的。
 
-    <!-- 標題與狀態 -->
-    <section class="card vcp-head-card" aria-label="跳空突破候選池狀態">
-      <header class="card-head">
-        <h2>跳空突破 — 候選池</h2>
-        <span class="badge badge-neutral" id="vcpKey">—</span>
-      </header>
+       ⚠ 這段註解刻意不寫出那個 div 的 id 字面值：
+         scripts/verify-blocks.js 用 /<div id="(view[A-Za-z]+)"/ 切視圖，
+         連註解裡的字串都會被當成一個新視圖，於是多出一個 0 標題的
+         幽靈視圖，基準線當場 FAIL。註解也是 HTML 的一部分。 -->
 
-      <p class="vcp-disclaimer" id="vcpDisclaimer">
-        這是候選清單，不是買進訊號。4 條硬門檻只做資格篩選，排序分只做池內先後。
-      </p>
-
-      <div class="vcp-statusbar">
-        <span class="vcp-st" id="vcpState">準備中…</span>
-        <button type="button" id="vcpRefresh" class="ghost-btn">
-          <span class="btn-label">重新掃描</span>
-          <span class="spinner" hidden></span>
-        </button>
-      </div>
-
-      <!-- 掃描進度（只在 running 時顯示）。500 檔要 1-2 分鐘，沒有進度條會像當掉 -->
-      <div class="vcp-progress" id="vcpProgress" hidden aria-live="polite">
-        <div class="vcp-prog-label">
-          <span id="vcpProgText">正在掃描…</span>
-          <span id="vcpProgPct">0%</span>
-        </div>
-        <div class="vcp-prog-track"><div class="vcp-prog-fill" id="vcpProgFill"></div></div>
-        <p class="vcp-prog-note">
-          正在抓取 500 檔的 5 年日線並計算 BBW 分位，約需 1–2 分鐘。
-          這段時間可以切到別頁，回來時會自動接上。
-        </p>
-      </div>
-
-      <p class="vcp-stale" id="vcpStale" hidden></p>
-    </section>
-
-    <!-- 統計摘要 -->
-    <section class="card vcp-stat-card" id="vcpStatCard" hidden aria-label="掃描統計">
-      <ul class="vcp-stat-grid">
-        <li><span class="vcp-sk">評估標的</span><strong class="vcp-sv" id="vcpStUniverse">—</strong></li>
-        <li><span class="vcp-sk">通過硬門檻</span><strong class="vcp-sv" id="vcpStQualified">—</strong></li>
-        <li><span class="vcp-sk">被拒</span><strong class="vcp-sv" id="vcpStRejected">—</strong></li>
-        <li><span class="vcp-sk">抓取失敗</span><strong class="vcp-sv" id="vcpStFailed">—</strong></li>
-        <li><span class="vcp-sk">掃描耗時</span><strong class="vcp-sv" id="vcpStDuration">—</strong></li>
-      </ul>
-      <p class="vcp-stat-note" id="vcpStatNote"></p>
-    </section>
-
-    <!-- 候選清單 -->
-    <section class="card vcp-list-card" aria-label="跳空突破候選清單">
-      <header class="card-head">
-        <h2>候選清單</h2>
-        <span class="badge badge-neutral" id="vcpListBadge">—</span>
-      </header>
-
-      <div class="vcp-empty" id="vcpEmpty" hidden>
-        <p class="ve-title" id="vcpEmptyTitle">今日沒有候選</p>
-        <p class="ve-body" id="vcpEmptyBody">
-          4 條硬門檻全部成立的標的才會進入清單。多數交易日確實一檔都沒有——
-          這不是故障，是這個模型的常態。
-        </p>
-      </div>
-
-      <div class="table-wrap" id="vcpTableWrap" hidden>
-        <table class="vcp-table">
-          <thead>
-            <tr>
-              <th class="vcp-c-rank">排名</th>
-              <th>代號</th>
-              <th class="vcp-c-num">收盤</th>
-              <th class="vcp-c-num">! 跳空</th>
-              <th class="vcp-c-num">! RVOL</th>
-              <th class="vcp-c-num">! CLV</th>
-              <th class="vcp-c-num">! BBW 分位</th>
-              <th class="vcp-c-num">! 排序分</th>
-            </tr>
-          </thead>
-          <tbody id="vcpRows"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- 被拒統計 -->
-    <section class="card vcp-rej-card" id="vcpRejCard" hidden aria-label="被拒原因統計">
-      <header class="card-head">
-        <h2>被拒原因</h2>
-        <span class="badge badge-neutral" id="vcpRejBadge">—</span>
-      </header>
-      <p class="vcp-rej-note">一檔可同時缺多條，故加總大於被拒總數，這是正常的。</p>
-      <ul class="vcp-rej-list" id="vcpRejList"></ul>
-    </section>
-
-    <!-- 指標說明：硬門檻 4 條 -->
-    <section class="card vcp-doc-card" aria-label="硬性門檻說明">
-      <header class="card-head">
-        <h2>! 硬性門檻（4 條，全部成立才進候選池）</h2>
-      </header>
-      <p class="vcp-doc-lead">
-        這些是「資格」，不是分數。任一條不成立就不進清單，沒有補償機制。
-        全部皆為當日可觀測（只用突破日及之前的資料）。
-      </p>
-      <dl class="vcp-doc-list" id="vcpHardDocs"></dl>
-    </section>
-
-    <!-- 指標說明：排序 3 條 -->
-    <section class="card vcp-doc-card" aria-label="排序依據說明">
-      <header class="card-head">
-        <h2>! 排序依據（3 條，只在候選池內部決定先後）</h2>
-      </header>
-      <p class="vcp-doc-lead">
-        這些不淘汰任何人。分數低只是排在後面，仍然是一筆候選。
-        分數高低不代表勝率高低——它只代表「在這一批候選裡相對較好」。
-      </p>
-      <dl class="vcp-doc-list" id="vcpRankDocs"></dl>
-      <p class="vcp-doc-foot">
-        權重來自實測（S&amp;P 500 × 5 年，n=163），不是憑感覺配的。
-        均線糾結度是唯一顯著的特徵，但方向與直覺相反：越不糾結，後續 60 日報酬反而越好。
-      </p>
-    </section>
-
-  </div><!-- /#viewVcp -->
 
   <!-- ============ 檢視三：宏觀與基本面 ============ -->
   <div id="viewMacro" hidden>
@@ -2245,7 +2308,12 @@
           <div class="ic-head-actions">
             <button type="button" class="btn btn-sm btn-ghost" id="interpLlmBtn"
                     aria-describedby="interpLlmHint">
-              <span class="spinner" id="interpLlmSpin" aria-hidden="true"></span>
+              <!-- ⚠ 初始必須 hidden。macro.js 只在按下「AI 潤飾」時
+                   spin.hidden=false，結束時設回 true；若這裡不先給 hidden，
+                   開頁的預設狀態是「可見」，使用者一進宏觀頁就會看到
+                   一顆永遠在轉、卻沒有任何人啟動的圈圈。
+                   這是最容易被忽略的一類 bug：它不報錯，只是在說謊。 -->
+              <span class="spinner" id="interpLlmSpin" aria-hidden="true" hidden></span>
               <span class="btn-label">AI 潤飾</span>
             </button>
             <span class="badge" id="interpMode">—</span>

@@ -355,10 +355,34 @@ const THERMO_UNAVAILABLE = {
     /* ══════════════ F. 行動版可讀性 ══════════════ */
     console.log('\nF. 行動版佈局');
 
+    /*
+     * 溫度計現在住在「篩選條件」標籤裡。量幾何之前必須先切過去——
+     * 父層 hidden 時每一列 getBoundingClientRect() 都是 0，
+     * 「高度 ≤100」「沒有重疊」會雙雙**空過**：測試亮綠燈，卻什麼都沒量。
+     * 假綠比真紅危險，所以下面還加了一條「至少量到非零高度」的守門。
+     */
+    await page.locator('.sc-tab[data-sctab="cond"]').click();
+    await page.waitForTimeout(300);
+
     thermoMode = 'headwind';
     await page.setViewportSize({ width: 375, height: 812 });
     await page.evaluate(async () => { await window.SA.thermo.load(true); });
-    await page.waitForTimeout(700);
+    /*
+     * 這裡要老實說明一件事：這個「空過」不是 P3 造成的。
+     * 改版前 #thermoWrap 就已經包在 #screenFunnelWrap（同樣 hidden）裡面，
+     * 而這支測試從頭到尾沒按過「開始篩選」，所以兩個祖先都是 hidden，
+     * 這一節量到的其實一直是 0,0,0 ——
+     * 也就是說，「手機版不重疊／不爆行」長期是空過的綠燈。
+     *
+     * 本節要驗的是溫度計**自己的**響應式版面，不是漏斗的可見性閘門。
+     * 因此直接把量測前提（父層可見）鋪好，再量。這樣 375px 下的
+     * 真實排版才進得了 viewport，斷言才有意義。
+     */
+    await page.evaluate(() => {
+      const fw = document.getElementById('screenFunnelWrap');
+      if (fw) fw.hidden = false;
+    });
+    await page.waitForTimeout(400);
 
     const mobile = await page.evaluate(() => {
       const wrap = document.getElementById('thermoWrap');
@@ -379,6 +403,7 @@ const THERMO_UNAVAILABLE = {
       });
       return {
         rowHeights: rows.map((r) => Math.round(r.getBoundingClientRect().height)),
+        rowCount: rows.length,
         overlaps,
         hOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
         wrapVisible: wrap ? !wrap.hidden : false,
@@ -387,6 +412,13 @@ const THERMO_UNAVAILABLE = {
 
     ok(mobile.wrapVisible, '手機版溫度計仍顯示');
     ok(!mobile.hOverflow, '手機版無水平溢出');
+    /*
+     * 守門：三列都必須量到非零高度。
+     * 少這條，下面兩條斷言在「區塊被 hidden 包住」時會空過——
+     * 0 高度不重疊、0 也不超過 100，全部輕鬆通過。
+     */
+    ok(mobile.rowCount === 3 && mobile.rowHeights.every((h) => h > 0),
+      '三列都實際量到高度（防空過）', `rows=${mobile.rowCount} ${mobile.rowHeights.join(',')}`);
     ok(mobile.overlaps.length === 0, '手機版各元素不重疊', mobile.overlaps.join(', '));
     /*
      * 單列高度上限：這條鎖的是「說明文字被塞進窄欄而爆高」那個 bug。

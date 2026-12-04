@@ -123,9 +123,25 @@
     var body = $('railRightBody');
     if (!rail || !body) return;
     var items = (data && data.items) || [];
-    if (!items.length) return;   // 完全沒資料就不佔位
+    /* 沒資料時要「主動收回」右欄，不能只是 return。
+       否則上一次成功加的 .is-rail-right-on 會留著，
+       形成一條 300px 的空欄位。 */
+    if (!items.length) {
+      rail.hidden = true;
+      var wb0 = $('workbench');
+      if (wb0) wb0.classList.remove('is-rail-right-on');
+      return;
+    }
     body.innerHTML = railEnvHtml(data);
     rail.hidden = false;
+    /* ── 為什麼要同步通知 .workbench ─────────────────────────────
+       grid 的軌道數是寫在容器上的，子元素 hidden 不會讓軌道消失。
+       若只把 rail.hidden 設成 false 而不加這個類別，右欄會沿用
+       「兩欄」的版面被擠成一條細長的空殼（內容在 0 寬的軌道裡）。
+       反過來，只加類別而不解除 hidden 也不行：那會留下 300px 空白。
+       兩件事必須成對發生，所以放在同一處、緊鄰彼此。 */
+    var wb = $('workbench');
+    if (wb) wb.classList.add('is-rail-right-on');
   }
 
   function renderPulse(data) {
@@ -175,7 +191,16 @@
       .then(function (data) { renderPulse(data); })
       .catch(function () {
         /* 上欄取數失敗不該影響任何一頁。靜默即可——
-           狀態燈（topbar-meta）會反映整體連線狀態。 */
+           狀態燈（topbar-meta）會反映整體連線狀態。
+
+           但右欄的「有內容」狀態必須撤回：上一次成功時加了
+           .is-rail-right-on，若這次失敗而不清掉，使用者會看到一個
+           300px 寬、標題寫著「延伸資訊」卻空無一物的欄位。
+           那比沒有右欄更糟——它看起來像壞掉。 */
+        var wb = $('workbench');
+        var rail = $('railRight');
+        if (wb) wb.classList.remove('is-rail-right-on');
+        if (rail) rail.hidden = true;
       });
   }
 

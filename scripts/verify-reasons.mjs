@@ -14,8 +14,13 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e.message)));
 
-await page.goto(BASE + '/#/screen', { waitUntil: 'domcontentloaded' });
-await page.waitForSelector('#screenForm');
+/*
+ * 表單住在「篩選條件」標籤裡，預設停在「篩選結果」——
+ * 停在結果頁時 #fMinScore 是 hidden，page.fill 會等到逾時。
+ * 用深連結直接進條件頁。
+ */
+await page.goto(BASE + '/#/screen?tab=cond', { waitUntil: 'domcontentloaded' });
+await page.waitForSelector('#screenForm', { state: 'visible', timeout: 60000 });
 
 // 用極嚴苛條件製造「必然無結果」，才會走到原因說明區塊
 await page.fill('#fMinScore', '99');
