@@ -1039,11 +1039,13 @@ t('K7 分頁 sticky 偏移需避開頂欄', () => {
   assert.ok(m, '找不到 .sub-tabs sticky 規則');
   /* 注意不能直接抓第一個 /top:\s*\d+px/：
      命中的會是 margin-top: 16px（margin 不是偏移）。
-     必須要求前面是空白或分號，排除 margin-top / padding-top。 */
-  const top = m[0].match(/(?:^|[\s;])top:\s*(\d+)px/);
+     必須要求前面是空白或分號，排除 margin-top / padding-top。
+     支援靜態 top: <N>px 與動態 top: calc(var(--header-h, <N>px) ...) 兩種寫法。 */
+  const top = m[0].match(/(?:^|[\s;])top:\s*(?:(\d+)px|calc\(\s*var\(\s*--header-h\s*,\s*(\d+)px\s*\))/);
   assert.ok(top, '.sub-tabs 未設定 sticky 的 top 偏移');
-  assert.ok(parseInt(top[1], 10) >= 50,
-    `sticky top 需避開頂欄高度（實測 62px），實得 ${top[1]}px`);
+  const topPx = parseInt(top[1] || top[2], 10);
+  assert.ok(topPx >= 50,
+    `sticky top 需避開頂欄高度（實測 62px），實得 ${topPx}px`);
 });
 
 /* ============================================================

@@ -1892,6 +1892,7 @@
     hideIdle();
     $('screenResult').hidden = false;
     $('screenTableWrap').hidden = true;
+    $('screenBody').innerHTML = '';
     $('screenEmpty').hidden = true;
     $('screenReasons').hidden = true;
     $('screenNote').hidden = true;
@@ -2416,6 +2417,8 @@
               SA.setStatus('已補跑今日清單', 'ok');
             } else {
               $('screenResult').hidden = false;
+              $('screenTableWrap').hidden = true;
+              $('screenBody').innerHTML = '';
               $('screenEmpty').hidden = false;
               $('screenEmptyBody').textContent = '今日清單沒有符合條件的標的（' + (res2.reason || '') + '）。';
               SA.setStatus('今日無資料', 'err');

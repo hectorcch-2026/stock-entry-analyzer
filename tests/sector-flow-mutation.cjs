@@ -27,6 +27,44 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+const sleepSab = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(sleepSab, 0, 0, ms);
+}
+
+/**
+ * Windows 上短時間連續寫檔偶爾會遇到防毒／索引器短暫鎖檔，
+ * 噴出 UNKNOWN / EPERM / EBUSY / EACCES。加上短退避重試，
+ * 避免變異測試因為系統檔案鎖而假失敗或無法還原。
+ */
+function writeFileSafe(filePath, content, encoding = 'utf8') {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let fd = null;
+    try {
+      fd = fs.openSync(filePath, 'w');
+      let written = 0;
+      while (written < buf.length) {
+        written += fs.writeSync(fd, buf, written, buf.length - written);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch {}
+      }
+      if (!e || !['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'].includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
 const ROOT = path.join(__dirname, '..');
 const GATE = path.join(ROOT, 'lib', 'gate.js');
 const SCREENER = path.join(ROOT, 'lib', 'screener.js');
@@ -128,8 +166,8 @@ function fileMutation(label, file, from, to) {
       const next = norm.replace(f, t);
       // 還原成原本的行尾風格
       const out = crlf ? next.replace(/\n/g, '\r\n') : next;
-      fs.writeFileSync(file, out, 'utf8');
-      return () => fs.writeFileSync(file, orig, 'utf8');
+      writeFileSafe(file, out, 'utf8');
+      return () => writeFileSafe(file, orig, 'utf8');
     },
   });
 }

@@ -44,8 +44,31 @@ function ok(cond, name, detail) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
+  let seededSymbol = null;
 
   try {
+    /* 若前一輪測試（如 e2e-watchlist）清空了 data/watchlist.json，
+       先補一檔非 SYMBOL 的標的，讓「D. 左欄連動換檔」自給自足，並在 finally 清掉。 */
+    try {
+      const cur = await (await fetch(`${BASE}/api/watchlist`)).json();
+      const items = Array.isArray(cur.items) ? cur.items : [];
+      const hasOther = items.some((it) => String(it.symbol || '').toUpperCase() !== SYMBOL.toUpperCase());
+      if (!hasOther) {
+        const candidate = SYMBOL.toUpperCase() === 'MSFT' ? 'NVDA' : 'MSFT';
+        const postRes = await fetch(`${BASE}/api/watchlist`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol: candidate }),
+        });
+        const postJson = await postRes.json().catch(() => ({}));
+        if (postRes.ok && postJson.ok !== false) {
+          seededSymbol = candidate;
+        }
+      }
+    } catch (_) {
+      /* 若檢查失敗仍續跑，讓下方斷言如實回報 */
+    }
+
     await page.goto(BASE + '/#/stock/' + encodeURIComponent(SYMBOL), { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#result:not([hidden])', { timeout: 90000 });
     await page.waitForTimeout(2500);
@@ -127,6 +150,7 @@ function ok(cond, name, detail) {
     /* ---- D. 左欄連動 ---- */
     console.log('\nD. 左欄連動換檔');
     await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForSelector('#railWtList .rail-item', { timeout: 10000 }).catch(() => {});
     const railCount = await page.evaluate(() => document.querySelectorAll('#railWtList .rail-item').length);
     ok(railCount > 0, '左欄有觀察清單列可點', `${railCount} 列`);
 
@@ -195,6 +219,11 @@ function ok(cond, name, detail) {
 
     ok(errs.length === 0, '無 JS 執行期錯誤', errs.slice(0, 2).join(' | '));
   } finally {
+    if (seededSymbol) {
+      await fetch(`${BASE}/api/watchlist?symbol=${encodeURIComponent(seededSymbol)}`, {
+        method: 'DELETE',
+      }).catch(() => {});
+    }
     await browser.close();
   }
 

@@ -20,6 +20,46 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const sleepSab = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(sleepSab, 0, 0, ms);
+}
+
+const RETRY_CODES = ['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'];
+
+/**
+ * Windows 上短時間連續寫檔偶爾會遇到防毒／索引器短暫鎖檔，
+ * 噴出 UNKNOWN / EPERM / EBUSY / EACCES。加上短退避重試，
+ * 避免變異測試因為系統檔案鎖而假失敗或無法還原。
+ */
+function writeFileSafe(filePath, content, encoding = 'utf8') {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let fd = null;
+    try {
+      fd = fs.openSync(filePath, 'w');
+      let written = 0;
+      while (written < buf.length) {
+        written += fs.writeSync(fd, buf, written, buf.length - written);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch {}
+      }
+      if (!e || !RETRY_CODES.includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'lib', 'picks-tracker.js');
 const FX_SRC = path.join(ROOT, 'lib', 'fx.js');
@@ -122,7 +162,7 @@ originals.set(SRC, fs.readFileSync(SRC, 'utf8'));
 originals.set(FX_SRC, fs.readFileSync(FX_SRC, 'utf8'));
 
 function restoreAll() {
-  for (const [f, src] of originals) fs.writeFileSync(f, src, 'utf8');
+  for (const [f, src] of originals) writeFileSafe(f, src, 'utf8');
 }
 
 let pass = 0;
@@ -151,7 +191,7 @@ try {
 
     let r;
     try {
-      fs.writeFileSync(file, base0.replace(m.find, m.replace), 'utf8');
+      writeFileSafe(file, base0.replace(m.find, m.replace), 'utf8');
       r = runTest();
     } finally {
       restoreAll();   // 立刻還原，避免測試殘留被改壞的原始碼

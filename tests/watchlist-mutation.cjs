@@ -30,6 +30,44 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const sleepSab = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(sleepSab, 0, 0, ms);
+}
+
+/**
+ * Windows 上短時間連續寫檔偶爾會遇到防毒／索引器短暫鎖檔，
+ * 噴出 UNKNOWN / EPERM / EBUSY / EACCES。加上短退避重試，
+ * 避免變異測試因為系統檔案鎖而假失敗或無法還原。
+ */
+function writeFileSafe(filePath, content, encoding = 'utf8') {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let fd = null;
+    try {
+      fd = fs.openSync(filePath, 'w');
+      let written = 0;
+      while (written < buf.length) {
+        written += fs.writeSync(fd, buf, written, buf.length - written);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch {}
+      }
+      if (!e || !['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'].includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
 const SRC = path.join(__dirname, '..', 'lib', 'watchlist.js');
 const TEST = path.join(__dirname, 'watchlist-unit.cjs');
 
@@ -69,12 +107,12 @@ function mutate(label, from, to) {
   }
   const mutated = original.slice(0, idx) + to + original.slice(idx + from.length);
   assert.notStrictEqual(mutated, original, '變異必須真的改變內容');
-  fs.writeFileSync(SRC, mutated, 'utf8');
+  writeFileSafe(SRC, mutated, 'utf8');
   try {
     const r = runUnit();
     return r;
   } finally {
-    fs.writeFileSync(SRC, original, 'utf8');
+    writeFileSafe(SRC, original, 'utf8');
   }
 }
 

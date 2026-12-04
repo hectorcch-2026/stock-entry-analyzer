@@ -188,6 +188,8 @@
     function onKeyDown(e) {
       if (released) return;
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         if (typeof onClose === 'function') onClose();
         return;
       }
@@ -232,19 +234,21 @@
   /* ---------------- Sticky 層高度動態量測 ---------------- */
   function measureStickyHeights() {
     var root = document.documentElement;
-    if (!root) return;
-    var topbar = document.querySelector('.topbar');
-    var pulseBar = document.getElementById('pulseBar');
-    var subTabs = document.querySelector('.sub-tabs');
-    var headerH = topbar ? Math.round(topbar.getBoundingClientRect().height) : 62;
+    if (!root || !root.style || typeof root.style.setProperty !== 'function') return;
+    var topbar = document.querySelector ? document.querySelector('.topbar') : null;
+    var pulseBar = document.getElementById ? document.getElementById('pulseBar') : null;
+    var subTabs = document.querySelector ? document.querySelector('.sub-tabs') : null;
+    var headerH = (topbar && typeof topbar.getBoundingClientRect === 'function')
+      ? Math.round(topbar.getBoundingClientRect().height)
+      : 62;
     if (!headerH || headerH < 1) headerH = 62;
     var pulseH = 0;
-    if (pulseBar && !pulseBar.hidden) {
+    if (pulseBar && !pulseBar.hidden && typeof pulseBar.getBoundingClientRect === 'function') {
       pulseH = Math.round(pulseBar.getBoundingClientRect().height);
     }
     root.style.setProperty('--header-h', headerH + 'px');
     root.style.setProperty('--pulse-h', pulseH + 'px');
-    if (subTabs) {
+    if (subTabs && typeof subTabs.getBoundingClientRect === 'function') {
       var stH = Math.round(subTabs.getBoundingClientRect().height);
       if (stH > 0) root.style.setProperty('--subtabs-h', stH + 'px');
     }
@@ -256,14 +260,16 @@
     measureStickyHeights();
     if (typeof global.ResizeObserver === 'function') {
       var ro = new global.ResizeObserver(function () { measureStickyHeights(); });
-      var topbar = document.querySelector('.topbar');
-      var pulseBar = document.getElementById('pulseBar');
-      var subTabs = document.querySelector('.sub-tabs');
-      if (topbar) ro.observe(topbar);
-      if (pulseBar) ro.observe(pulseBar);
-      if (subTabs) ro.observe(subTabs);
+      var topbar = document.querySelector ? document.querySelector('.topbar') : null;
+      var pulseBar = document.getElementById ? document.getElementById('pulseBar') : null;
+      var subTabs = document.querySelector ? document.querySelector('.sub-tabs') : null;
+      if (topbar && typeof topbar.getBoundingClientRect === 'function') ro.observe(topbar);
+      if (pulseBar && typeof pulseBar.getBoundingClientRect === 'function') ro.observe(pulseBar);
+      if (subTabs && typeof subTabs.getBoundingClientRect === 'function') ro.observe(subTabs);
     }
-    global.addEventListener('resize', measureStickyHeights);
+    if (typeof global.addEventListener === 'function') {
+      global.addEventListener('resize', measureStickyHeights);
+    }
   }
 
   if (document.readyState === 'loading') {

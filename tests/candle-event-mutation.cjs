@@ -26,6 +26,46 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const sleepSab = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(sleepSab, 0, 0, ms);
+}
+
+const RETRY_CODES = ['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'];
+
+/**
+ * Windows 上短時間連續寫檔偶爾會遇到防毒／索引器短暫鎖檔，
+ * 噴出 UNKNOWN / EPERM / EBUSY / EACCES。加上短退避重試，
+ * 避免變異測試因為系統檔案鎖而假失敗或無法還原。
+ */
+function writeFileSafe(filePath, content, encoding = 'utf8') {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let fd = null;
+    try {
+      fd = fs.openSync(filePath, 'w');
+      let written = 0;
+      while (written < buf.length) {
+        written += fs.writeSync(fd, buf, written, buf.length - written);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch {}
+      }
+      if (!e || !RETRY_CODES.includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
 const SRC = path.join(__dirname, '..', 'lib', 'candle-chart.js');
 const TEST = path.join(__dirname, 'candle-event-markers.cjs');
 const ROOT = path.join(__dirname, '..');
@@ -61,8 +101,8 @@ function mutate(label, from, to) {
     ok(`${label}｜變異可套用`, false, '變異沒有改變內容');
     return null;
   }
-  fs.writeFileSync(SRC, mutated, 'utf8');
-  try { return run(); } finally { fs.writeFileSync(SRC, original, 'utf8'); }
+  writeFileSafe(SRC, mutated, 'utf8');
+  try { return run(); } finally { writeFileSafe(SRC, original, 'utf8'); }
 }
 
 console.log('\n事件標記變異測試：把正確程式改成錯誤版本，確認測試會變紅\n');

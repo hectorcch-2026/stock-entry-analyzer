@@ -789,8 +789,19 @@
  *   · 同步更新 public/index.html、styles.css 與各前端模組（路由三欄/兩欄、
  *     Sticky 高度、圖表離屏緩衝與觸控、1H 區域分析、AI 委員會新聞脈絡、
  *     觀察清單快速新增與無障礙焦點修正），須升版以強制更新舊殼。
+ *
+ * ── v1.0.65（Gate 1/2 缺陷修復：Esc 冒泡、Sticky 輕量 DOM 防護、行動導航與無障礙標籤） ──
+ *   · common.js：SA.trapFocus 處理 Escape 時呼叫 preventDefault/stopPropagation，
+ *     measureStickyHeights / initStickyObserver 防護 getBoundingClientRect 與 style.setProperty。
+ *   · home.js：#homeChartWrap keydown 檢查 defaultPrevented 避免重複觸發 backToNews。
+ *   · styles.css：640px 以下恢復 .main-nav 換行排版，確保 390/360/320px 五項全可見。
+ *   · index.html：#railWtAddInput 改以 aria-label 標註，移除造成寬度溢出的 .sr-only label。
+ *
+ * ── v1.0.66（篩選空結果清空 #screenBody 殘留列） ────────────
+ *   · screen.js：renderResult 與 loadPicks 空結果分支清空 #screenBody
+ *     並隱藏 #screenTableWrap，避免前一次篩選/清單的 tr.sc-row 節點殘留。
  */
-const VERSION = 'v1.0.64';
+const VERSION = 'v1.0.66';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

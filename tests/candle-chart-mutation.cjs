@@ -22,6 +22,64 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const sleepSab = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(sleepSab, 0, 0, ms);
+}
+
+const RETRY_CODES = ['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'];
+
+/**
+ * Windows 上短時間連續寫檔偶爾會遇到防毒／索引器短暫鎖檔，
+ * 噴出 UNKNOWN / EPERM / EBUSY / EACCES。加上短退避重試，
+ * 避免變異測試因為系統檔案鎖而假失敗或無法還原。
+ */
+function writeFileSafe(filePath, content, encoding = 'utf8') {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let fd = null;
+    try {
+      fd = fs.openSync(filePath, 'w');
+      let written = 0;
+      while (written < buf.length) {
+        written += fs.writeSync(fd, buf, written, buf.length - written);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch {}
+      }
+      if (!e || !RETRY_CODES.includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
+function copyFileSafe(srcPath, destPath) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      const data = fs.readFileSync(srcPath);
+      writeFileSafe(destPath, data);
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (!e || !RETRY_CODES.includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
 const ROOT = path.join(__dirname, '..');
 const PNG_SRC = path.join(ROOT, 'lib', 'png.js');
 const CHART_SRC = path.join(ROOT, 'lib', 'candle-chart.js');
@@ -260,52 +318,72 @@ console.log('  ✓ 基準：原始碼測試全數通過\n');
 // 備份兩個檔案
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
 const backups = new Map();
-for (const f of [PNG_SRC, CHART_SRC]) {
-  const b = path.join(BACKUP_DIR, `${path.basename(f)}.orig`);
-  fs.copyFileSync(f, b);
-  backups.set(f, b);
-}
 const originals = new Map();
 for (const f of [PNG_SRC, CHART_SRC]) {
   originals.set(f, fs.readFileSync(f, 'utf8'));
+  const b = path.join(BACKUP_DIR, `${path.basename(f)}.orig`);
+  copyFileSafe(f, b);
+  backups.set(f, b);
 }
 
 function restoreAll() {
-  for (const [f, b] of backups) fs.copyFileSync(b, f);
+  for (const [f, b] of backups) {
+    if (fs.existsSync(b)) {
+      copyFileSafe(b, f);
+    } else if (originals.has(f)) {
+      writeFileSafe(f, originals.get(f), 'utf8');
+    }
+  }
+}
+
+function cleanupBackup() {
+  for (const b of backups.values()) {
+    try {
+      if (fs.existsSync(b)) fs.unlinkSync(b);
+    } catch {}
+  }
+  try {
+    if (fs.existsSync(BACKUP_DIR) && fs.readdirSync(BACKUP_DIR).length === 0) {
+      fs.rmdirSync(BACKUP_DIR);
+    }
+  } catch {}
 }
 
 let caught = 0;
 let missed = 0;
 
-for (const m of MUTATIONS) {
-  const src = originals.get(m.file);
-  const occurrences = src.split(m.find).length - 1;
-  if (occurrences !== 1) {
-    console.log(`  ! 跳過「${m.name}」— find 出現 ${occurrences} 次（需恰好 1 次）`);
-    missed += 1;
-    continue;
-  }
+try {
+  for (const m of MUTATIONS) {
+    const src = originals.get(m.file);
+    const occurrences = src.split(m.find).length - 1;
+    if (occurrences !== 1) {
+      console.log(`  ! 跳過「${m.name}」— find 出現 ${occurrences} 次（需恰好 1 次）`);
+      missed += 1;
+      continue;
+    }
 
-  fs.writeFileSync(m.file, src.replace(m.find, m.replace), 'utf8');
+    writeFileSafe(m.file, src.replace(m.find, m.replace), 'utf8');
 
-  let res;
-  try {
-    res = runTest();
-  } finally {
-    restoreAll();
-  }
+    let res;
+    try {
+      res = runTest();
+    } finally {
+      restoreAll();
+    }
 
-  if (res.pass) {
-    missed += 1;
-    console.log(`  ✗ 未被測出：${m.name}`);
-    console.log(`      ${m.why}`);
-  } else {
-    caught += 1;
-    console.log(`  ✓ 已測出：${m.name}`);
+    if (res.pass) {
+      missed += 1;
+      console.log(`  ✗ 未被測出：${m.name}`);
+      console.log(`      ${m.why}`);
+    } else {
+      caught += 1;
+      console.log(`  ✓ 已測出：${m.name}`);
+    }
   }
+} finally {
+  restoreAll();
+  cleanupBackup();
 }
-
-restoreAll();
 
 console.log(`\n捕捉 ${caught} / ${MUTATIONS.length} 個變異，漏接 ${missed} 個\n`);
 

@@ -295,13 +295,9 @@ function buildLocalNewsAiFallback(sym) {
   };
 }
 
-const mainCtx = IS_LOCAL
-  ? await browser.newContext({ viewport: { width: 1280, height: 1100 }, serviceWorkers: 'block' })
-  : await browser.newContext({ viewport: { width: 1280, height: 1100 } });
-const page = await mainCtx.newPage();
-
-if (IS_LOCAL) {
-  await page.route('**/api/stock-news-ai**', async (route) => {
+async function installLocalNewsAiFallback(targetPage) {
+  if (!IS_LOCAL) return;
+  await targetPage.route('**/api/stock-news-ai**', async (route) => {
     try {
       const resp = await route.fetch();
       if (resp.ok()) {
@@ -324,6 +320,13 @@ if (IS_LOCAL) {
     });
   });
 }
+
+const mainCtx = IS_LOCAL
+  ? await browser.newContext({ viewport: { width: 1280, height: 1100 }, serviceWorkers: 'block' })
+  : await browser.newContext({ viewport: { width: 1280, height: 1100 } });
+const page = await mainCtx.newPage();
+
+await installLocalNewsAiFallback(page);
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
@@ -983,45 +986,49 @@ section('H 行動版 390px');
 
 await check('H1 個股頁 390px：無溢出、量表與清單可讀', async () => {
   const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const merr = [];
-  m.on('pageerror', (e) => merr.push(e.message));
-  await m.goto(BASE + '/#/detail/' + encodeURIComponent(SYMBOL), { waitUntil: 'domcontentloaded', timeout: 90000 });
-  await m.waitForTimeout(7000);
-  await waitCardSettled(m, 'newsAi');
-  await goNewsTab(m);   // 同上：不切分頁量到的寬度是 0
+  try {
+    await installLocalNewsAiFallback(m);
+    const merr = [];
+    m.on('pageerror', (e) => merr.push(e.message));
+    await m.goto(BASE + '/#/detail/' + encodeURIComponent(SYMBOL), { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await m.waitForTimeout(7000);
+    await waitCardSettled(m, 'newsAi');
+    await goNewsTab(m);   // 同上：不切分頁量到的寬度是 0
 
-  const r = await m.evaluate(() => {
-    const card = document.getElementById('newsAiCard');
-    const b = card.getBoundingClientRect();
-    let worst = 0;
-    card.querySelectorAll('*').forEach((el) => {
-      const r2 = el.getBoundingClientRect();
-      if (r2.width === 0) return;
-      if (r2.right - b.right > worst) worst = r2.right - b.right;
+    const r = await m.evaluate(() => {
+      const card = document.getElementById('newsAiCard');
+      const b = card.getBoundingClientRect();
+      let worst = 0;
+      card.querySelectorAll('*').forEach((el) => {
+        const r2 = el.getBoundingClientRect();
+        if (r2.width === 0) return;
+        if (r2.right - b.right > worst) worst = r2.right - b.right;
+      });
+      const names = Array.from(document.querySelectorAll('#newsAiDrivers .news-ai-drv-name'))
+        .map((n) => ({ t: n.textContent.trim(), sw: n.scrollWidth, cw: n.clientWidth }));
+      return {
+        docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+        scrollW: document.documentElement.scrollWidth,
+        clientW: document.documentElement.clientWidth,
+        worst: Math.round(worst),
+        gaugeW: Math.round(document.getElementById('newsAiGauge').getBoundingClientRect().width),
+        items: document.querySelectorAll('#newsAiList li').length,
+        names,
+        events: document.querySelectorAll('#newsAiEvents li').length,
+      };
     });
-    const names = Array.from(document.querySelectorAll('#newsAiDrivers .news-ai-drv-name'))
-      .map((n) => ({ t: n.textContent.trim(), sw: n.scrollWidth, cw: n.clientWidth }));
-    return {
-      docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-      scrollW: document.documentElement.scrollWidth,
-      clientW: document.documentElement.clientWidth,
-      worst: Math.round(worst),
-      gaugeW: Math.round(document.getElementById('newsAiGauge').getBoundingClientRect().width),
-      items: document.querySelectorAll('#newsAiList li').length,
-      names,
-      events: document.querySelectorAll('#newsAiEvents li').length,
-    };
-  });
-  ok(!r.docOverflow, `水平溢出：${r.scrollW} > ${r.clientW}`);
-  ok(r.worst <= 2, `卡片內元素超出右緣 ${r.worst}px`);
-  ok(r.gaugeW > 80, `量表只有 ${r.gaugeW}px 寬`);
-  ok(r.items >= 1, '清單是空的');
-  ok(r.events >= 1, '關鍵事件是空的');
-  for (const n of r.names) {
-    ok(n.sw <= n.cw + 2, `390px 下「${n.t}」被裁切（${n.sw} > ${n.cw}）`);
+    ok(!r.docOverflow, `水平溢出：${r.scrollW} > ${r.clientW}`);
+    ok(r.worst <= 2, `卡片內元素超出右緣 ${r.worst}px`);
+    ok(r.gaugeW > 80, `量表只有 ${r.gaugeW}px 寬`);
+    ok(r.items >= 1, '清單是空的');
+    ok(r.events >= 1, '關鍵事件是空的');
+    for (const n of r.names) {
+      ok(n.sw <= n.cw + 2, `390px 下「${n.t}」被裁切（${n.sw} > ${n.cw}）`);
+    }
+    ok(merr.length === 0, `JS 錯誤：${merr.join('; ')}`);
+  } finally {
+    await m.close();
   }
-  ok(merr.length === 0, `JS 錯誤：${merr.join('; ')}`);
-  await m.close();
 });
 
 await check('H2 RRG 頁 390px：無溢出、排名可讀', async () => {

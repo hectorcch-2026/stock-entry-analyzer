@@ -13,6 +13,46 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const sleepSab = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(sleepSab, 0, 0, ms);
+}
+
+const RETRY_CODES = ['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'];
+
+/**
+ * Windows 上短時間連續寫檔偶爾會遇到防毒／索引器短暫鎖檔，
+ * 噴出 UNKNOWN / EPERM / EBUSY / EACCES。加上短退避重試，
+ * 避免變異測試因為系統檔案鎖而假失敗或無法還原。
+ */
+function writeFileSafe(filePath, content, encoding = 'utf8') {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let fd = null;
+    try {
+      fd = fs.openSync(filePath, 'w');
+      let written = 0;
+      while (written < buf.length) {
+        written += fs.writeSync(fd, buf, written, buf.length - written);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch {}
+      }
+      if (!e || !RETRY_CODES.includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
 const ROOT = path.join(__dirname, '..');
 const TAG = path.join(ROOT, 'lib', 'vcp-tag.js');
 const SCR = path.join(ROOT, 'lib', 'screener.js');
@@ -72,7 +112,7 @@ const backups = new Map();
 for (const f of [TAG, SCR]) backups.set(f, fs.readFileSync(f, 'utf8'));
 
 function restoreAll() {
-  for (const [f, s] of backups) fs.writeFileSync(f, s);
+  for (const [f, s] of backups) writeFileSafe(f, s, 'utf8');
 }
 
 function runTests() {
@@ -99,28 +139,34 @@ console.log('  基準：原始碼全綠\n');
 let killed = 0;
 const survivors = [];
 
-for (const m of MUTATIONS) {
-  const src = fs.readFileSync(m.file, 'utf8');
-  if (!src.includes(m.from)) {
-    console.log(`  ?? ${m.name}：找不到目標字串，跳過`);
-    survivors.push(m.name + '（字串未命中）');
-    continue;
+try {
+  for (const m of MUTATIONS) {
+    const src = fs.readFileSync(m.file, 'utf8');
+    if (!src.includes(m.from)) {
+      console.log(`  ?? ${m.name}：找不到目標字串，跳過`);
+      survivors.push(m.name + '（字串未命中）');
+      continue;
+    }
+    let r;
+    try {
+      writeFileSafe(m.file, src.replace(m.from, m.to), 'utf8');
+      r = runTests();
+    } finally {
+      restoreAll();
+    }
+
+    if (r.ok) {
+      console.log(`  ✗ 存活：${m.name} —— 測試沒抓到`);
+      survivors.push(m.name);
+    } else {
+      killed++;
+      const line = (r.out.match(/結果：\d+ 通過 \/ (\d+) 失敗/) || [])[1] || '?';
+      console.log(`  ✓ 擊殺：${m.name}（${line} 條測試轉紅）`);
+    }
   }
-  fs.writeFileSync(m.file, src.replace(m.from, m.to));
-  const r = runTests();
+} finally {
   restoreAll();
-
-  if (r.ok) {
-    console.log(`  ✗ 存活：${m.name} —— 測試沒抓到`);
-    survivors.push(m.name);
-  } else {
-    killed++;
-    const line = (r.out.match(/結果：\d+ 通過 \/ (\d+) 失敗/) || [])[1] || '?';
-    console.log(`  ✓ 擊殺：${m.name}（${line} 條測試轉紅）`);
-  }
 }
-
-restoreAll();
 const after = runTests();
 if (!after.ok) {
   console.log('\n⚠ 還原後測試不是綠的，請檢查 --- 這是嚴重問題');

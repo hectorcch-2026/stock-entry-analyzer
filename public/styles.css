@@ -5919,42 +5919,39 @@ div.fomc-next {
    =================================================== */
 @media (max-width: 640px) {
   .main-nav {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    gap: 4px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    padding: 3px;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    border-radius: 999px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    background: transparent;
+    border: none;
+    padding: 0;
+    border-radius: 0;
+    overflow-x: visible;
   }
-  .main-nav::-webkit-scrollbar { display: none; }
   .nav-item {
     flex: 0 0 auto;
     white-space: nowrap;
-    padding: 6px 12px;
+    padding: 7px 13px;
     font-size: 13px;
     min-height: 36px;
     display: inline-flex;
     align-items: center;
-    background: transparent;
-    border: 1px solid transparent;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
   }
   .nav-item.active {
-    background: var(--surface);
-    color: var(--brand);
-    border-color: var(--border);
-    box-shadow: 0 1px 3px rgba(16, 24, 40, .10);
+    background: var(--brand);
+    color: #fff;
+    border-color: var(--brand);
+    box-shadow: none;
   }
   .nav-item.nav-detail {
     color: var(--brand);
-    border-color: transparent;
+    border-color: var(--brand);
   }
   .nav-item.nav-detail.active {
-    background: var(--brand-soft);
-    color: var(--brand);
+    background: var(--brand);
+    color: #fff;
   }
 }
 

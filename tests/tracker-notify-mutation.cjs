@@ -21,6 +21,64 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const sleepSab = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(sleepSab, 0, 0, ms);
+}
+
+const RETRY_CODES = ['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'];
+
+/**
+ * Windows 上短時間連續寫檔偶爾會遇到防毒／索引器短暫鎖檔，
+ * 噴出 UNKNOWN / EPERM / EBUSY / EACCES。加上短退避重試，
+ * 避免變異測試因為系統檔案鎖而假失敗或無法還原。
+ */
+function writeFileSafe(filePath, content, encoding = 'utf8') {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let fd = null;
+    try {
+      fd = fs.openSync(filePath, 'w');
+      let written = 0;
+      while (written < buf.length) {
+        written += fs.writeSync(fd, buf, written, buf.length - written);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch {}
+      }
+      if (!e || !RETRY_CODES.includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
+function copyFileSafe(srcPath, destPath) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      const data = fs.readFileSync(srcPath);
+      writeFileSafe(destPath, data);
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (!e || !RETRY_CODES.includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'lib', 'tracker-notify.js');
 const TEST = path.join(ROOT, 'tests', 'tracker-notify-unit.cjs');
@@ -179,11 +237,27 @@ const MUTATIONS = [
 
 function backup() {
   fs.mkdirSync(path.dirname(BACKUP), { recursive: true });
-  fs.copyFileSync(SRC, BACKUP);
+  copyFileSafe(SRC, BACKUP);
 }
 
-function restore() {
-  fs.copyFileSync(BACKUP, SRC);
+function restore(fallbackSrc) {
+  if (fs.existsSync(BACKUP)) {
+    copyFileSafe(BACKUP, SRC);
+  } else if (typeof fallbackSrc === 'string') {
+    writeFileSafe(SRC, fallbackSrc, 'utf8');
+  }
+}
+
+function cleanupBackup() {
+  try {
+    if (fs.existsSync(BACKUP)) fs.unlinkSync(BACKUP);
+  } catch {}
+  try {
+    const dir = path.dirname(BACKUP);
+    if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) {
+      fs.rmdirSync(dir);
+    }
+  } catch {}
 }
 
 function runTest() {
@@ -212,32 +286,35 @@ backup();
 let caught = 0;
 let missed = 0;
 
-for (const m of MUTATIONS) {
-  const occurrences = src.split(m.find).length - 1;
-  if (occurrences !== 1) {
-    console.log(`  ! 跳過「${m.name}」— find 出現 ${occurrences} 次（需恰好 1 次）`);
-    missed += 1;
-    continue;
+try {
+  for (const m of MUTATIONS) {
+    const occurrences = src.split(m.find).length - 1;
+    if (occurrences !== 1) {
+      console.log(`  ! 跳過「${m.name}」— find 出現 ${occurrences} 次（需恰好 1 次）`);
+      missed += 1;
+      continue;
+    }
+
+    const mutated = src.replace(m.find, m.replace);
+    writeFileSafe(SRC, mutated, 'utf8');
+
+    const res = runTest();
+    restore(src);
+
+    if (res.pass) {
+      missed += 1;
+      console.log(`  ✗ 未被測出：${m.name}`);
+      console.log(`      ${m.why}`);
+    } else {
+      caught += 1;
+      console.log(`  ✓ 已測出：${m.name}`);
+    }
   }
-
-  const mutated = src.replace(m.find, m.replace);
-  fs.writeFileSync(SRC, mutated, 'utf8');
-
-  const res = runTest();
-  restore();
-
-  if (res.pass) {
-    missed += 1;
-    console.log(`  ✗ 未被測出：${m.name}`);
-    console.log(`      ${m.why}`);
-  } else {
-    caught += 1;
-    console.log(`  ✓ 已測出：${m.name}`);
-  }
+} finally {
+  // 確保還原乾淨並移除備份
+  restore(src);
+  cleanupBackup();
 }
-
-// 確保還原乾淨
-restore();
 
 console.log(`\n捕捉 ${caught} / ${MUTATIONS.length} 個變異，漏接 ${missed} 個\n`);
 

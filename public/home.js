@@ -1283,6 +1283,7 @@
 
     /* Esc：若放大視窗開啟，先關放大視窗；否則返回新聞。 */
     document.addEventListener('keydown', function (e) {
+      if (e.defaultPrevented) return;
       if (e.key !== 'Escape') return;
       if (ovEls && !ovEls.wrap.hidden) {
         e.preventDefault();

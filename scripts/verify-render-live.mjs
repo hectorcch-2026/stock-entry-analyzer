@@ -13,6 +13,15 @@ const rec = (name, pass, detail = '') => {
   console.log(`  ${pass ? '✓' : '✗'} ${name}${detail ? ' — ' + detail : ''}`);
 };
 
+async function openScreenCondTab(targetPage) {
+  await targetPage.waitForSelector('#viewScreen:not([hidden])', { timeout: 60000 });
+  const condTab = targetPage.locator('#tab-sc-cond');
+  const form = targetPage.locator('#screenForm');
+  if (await condTab.isVisible() && !(await form.isVisible())) {
+    await condTab.click();
+  }
+}
+
 const browser = await chromium.launch();
 
 /* ---------- 桌機 ---------- */
@@ -119,6 +128,7 @@ rec('免責說明存在', credVisible.disclaimer.length > 0, credVisible.disclai
 
 console.log('[4] AI 選股');
 await page.goto(BASE + '/#/screen', { waitUntil: 'domcontentloaded' });
+await openScreenCondTab(page);
 await page.waitForSelector('#screenForm', { timeout: 60000 });
 
 const meta = await page.evaluate(async () => {
@@ -212,6 +222,7 @@ console.log('[6] 手機版');
 const mob = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const mp = await mob.newPage();
 await mp.goto(BASE + '/#/screen', { waitUntil: 'domcontentloaded', timeout: 120000 });
+await openScreenCondTab(mp);
 await mp.waitForSelector('#screenForm', { timeout: 60000 });
 const mobScreen = await mp.evaluate(() => ({
   overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,

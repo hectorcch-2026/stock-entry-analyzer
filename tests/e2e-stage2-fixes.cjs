@@ -146,6 +146,7 @@ function httpGetRaw(url, headers = {}, method = 'GET') {
   /* 共用狀態供各段測試檢驗 */
   let rangeAnalysisRequests = [];
   let klineDelays = {};
+  let screenMockRows = [];
   let watchlistRows = [
     { symbol: 'AAPL', name: 'Apple Inc.', addedAt: '2026-12-01', source: 'manual' },
     { symbol: 'MSFT', name: 'Microsoft Corp.', addedAt: '2026-12-02', source: 'manual' },
@@ -327,11 +328,33 @@ function httpGetRaw(url, headers = {}, method = 'GET') {
       if (p === '/api/picks') {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows: [], picks: [], stats: {} }) });
       }
+      if (p === '/api/screen') {
+        const rows = screenMockRows.slice();
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ok: true,
+            rows,
+            stats: {
+              pool: 500,
+              checked: 500,
+              passed: rows.length,
+              returned: rows.length,
+              elapsedMs: 120,
+            },
+          }),
+        });
+      }
       if (p === '/api/screen/meta') {
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ ok: true, pool: { total: 500, chinaAdr: { included: false, count: 0 } }, defaults: { minScore: 55 } }),
+          body: JSON.stringify({
+            ok: true,
+            pool: { total: 500, chinaAdr: { included: false, count: 0 } },
+            defaults: { market: 'us', minScore: 55, maxDistAtr: 3, minPrice: 1, maxAtrPct: 12, limit: 30 },
+          }),
         });
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
@@ -637,6 +660,20 @@ function httpGetRaw(url, headers = {}, method = 'GET') {
       ok(ovOpen, '#hcExpand 成功開啟 #homeChartOverlay');
       await page.keyboard.press('Escape');
       await page.waitForTimeout(150);
+      const afterEsc = await page.evaluate(() => {
+        const ov = document.getElementById('homeChartOverlay');
+        const wrap = document.getElementById('homeChartWrap');
+        return {
+          ovHidden: Boolean(ov && ov.hidden === true),
+          wrapHidden: wrap ? wrap.hidden : null,
+        };
+      });
+      ok(afterEsc.ovHidden === true,
+        '單次 Escape 關閉 #homeChartOverlay（hidden === true）',
+        JSON.stringify(afterEsc));
+      ok(afterEsc.wrapHidden === false,
+        '單次 Escape 後 #homeChartWrap 維持顯示（hidden === false，不呼叫 backToNews）',
+        JSON.stringify(afterEsc));
 
       /* F2. macro.js 切換頁再回 #/macro 保留分頁 */
       await page.goto(`${BASE}/#/macro`, { waitUntil: 'domcontentloaded' });
@@ -670,6 +707,48 @@ function httpGetRaw(url, headers = {}, method = 'GET') {
       }, { timeout: 15000 });
       ok(watchlistRows.some((r) => r.symbol === 'NVDA'),
         '#/watch #wtAddForm 提交後成功新增 NVDA 到觀察清單');
+
+      /* F5. #/screen 曾顯示 1 列後，重跑篩選回傳 0 列應顯示 #screenEmpty 並清空 #screenBody tr.sc-row */
+      screenMockRows = [{
+        symbol: 'AAPL',
+        name: 'Apple Inc.',
+        sector: 'Information Technology',
+        aiScore: 80,
+        price: 220,
+        currency: 'USD',
+        changePct: 1.2,
+        score: 78,
+        distAtr: 0.5,
+        atrPct: 2.4,
+        rrRatio: 2.5,
+        verdict: { tone: 'positive', label: '偏多' },
+        position: { shares: 40, positionValue: 8800, positionPct: 8.8, riskPerShare: 5, actualRiskPct: 0.2 },
+        zoneTarget: 240,
+        targetSource: 'resistance',
+      }];
+      await page.goto(`${BASE}/#/screen?tab=cond`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#tab-sc-cond', { timeout: 20000 });
+      await page.click('#tab-sc-cond');
+      await page.waitForSelector('#screenBtn', { timeout: 20000 });
+      await page.click('#screenBtn');
+      await page.waitForSelector('#screenBody tr.sc-row', { timeout: 15000 });
+      const beforeEmptyRows = await page.locator('#screenBody tr.sc-row').count();
+
+      screenMockRows = [];
+      await page.click('#tab-sc-cond');
+      await page.waitForSelector('#screenBtn', { timeout: 15000 });
+      await page.click('#screenBtn');
+      await page.waitForSelector('#screenEmpty:not([hidden])', { timeout: 15000 });
+      const afterEmpty = await page.evaluate(() => {
+        const emptyEl = document.getElementById('screenEmpty');
+        return {
+          emptyVisible: Boolean(emptyEl && !emptyEl.hidden),
+          rowCount: document.querySelectorAll('#screenBody tr.sc-row').length,
+        };
+      });
+      ok(beforeEmptyRows === 1 && afterEmpty.emptyVisible && afterEmpty.rowCount === 0,
+        '#/screen 1 筆結果後重跑回傳 0 筆時顯示 #screenEmpty 且清空 #screenBody tr.sc-row',
+        `before=${beforeEmptyRows} emptyVisible=${afterEmpty.emptyVisible} afterRows=${afterEmpty.rowCount}`);
 
       await ctx.close();
     }
