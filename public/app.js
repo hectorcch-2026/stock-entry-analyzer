@@ -1753,6 +1753,58 @@
     }).join('');
   }
 
+  function layoutFibLabels() {
+    var bar = $('fibBar');
+    if (!bar) return;
+    var barRect = bar.getBoundingClientRect();
+    if (!barRect || barRect.width <= 0) return;
+    var labels = bar.querySelectorAll('.fib-mark-label');
+    if (!labels || labels.length < 2) return;
+    var i;
+    for (i = 0; i < labels.length; i++) labels[i].style.transform = '';
+    var items = [];
+    for (i = 0; i < labels.length; i++) {
+      var r = labels[i].getBoundingClientRect();
+      if (!r.width) continue;
+      items.push({
+        el: labels[i],
+        w: r.width,
+        cx: r.left + r.width / 2 - barRect.left,
+        tx: r.left + r.width / 2 - barRect.left,
+      });
+    }
+    if (items.length < 2) return;
+    items.sort(function (a, b) { return a.cx - b.cx; });
+    var gap = 2;
+    items[0].tx = Math.max(items[0].w / 2, items[0].cx);
+    for (i = 1; i < items.length; i++) {
+      var minC = items[i - 1].tx + items[i - 1].w / 2 + gap + items[i].w / 2;
+      if (items[i].tx < minC) items[i].tx = minC;
+    }
+    var last = items[items.length - 1];
+    var maxRight = barRect.width - last.w / 2;
+    if (last.tx > maxRight) {
+      last.tx = maxRight;
+      for (i = items.length - 2; i >= 0; i--) {
+        var maxC = items[i + 1].tx - items[i + 1].w / 2 - gap - items[i].w / 2;
+        if (items[i].tx > maxC) items[i].tx = maxC;
+      }
+      if (items[0].tx < items[0].w / 2) {
+        items[0].tx = items[0].w / 2;
+        for (i = 1; i < items.length; i++) {
+          var minC2 = items[i - 1].tx + items[i - 1].w / 2 + gap + items[i].w / 2;
+          if (items[i].tx < minC2) items[i].tx = minC2;
+        }
+      }
+    }
+    for (i = 0; i < items.length; i++) {
+      var dx = Math.round((items[i].tx - items[i].cx) * 10) / 10;
+      if (Math.abs(dx) >= 0.5) {
+        items[i].el.style.transform = 'translateX(calc(-50% + ' + dx + 'px))';
+      }
+    }
+  }
+
   function renderFib(d) {
     var fib = d.levels.fib;
     var bar = $('fibBar'), list = $('fibList');
@@ -1770,6 +1822,7 @@
 
     bar.innerHTML = marks
       + '<div class="fib-mark strong" style="left:' + posPct(m.price).toFixed(2) + '%;background:#101828;width:2px"><span class="fib-mark-label" style="color:#101828;font-weight:700">現價</span></div>';
+    layoutFibLabels();
 
     list.innerHTML = fib.levels.map(function (l) {
       var dist = ((l.price - m.price) / m.price) * 100;
@@ -2101,62 +2154,98 @@
     return raw > MAX_DPR ? MAX_DPR : raw;
   }
 
+  var baseCanvas = document.createElement('canvas');
+  var baseCache = {
+    key: null,
+    dataRef: null,
+    fullRef: null,
+    geom: null,
+  };
+
+  function committeeCacheStr() {
+    if (!window.SA || !SA.cm || typeof SA.cm.chartLines !== 'function') return '';
+    try {
+      var cl = SA.cm.chartLines();
+      if (!cl) return '';
+      return [cl.symbol || '', cl.trigger || '', cl.invalidation || ''].join(',');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function overlaysCacheStr() {
+    var ov = state.overlays;
+    return Object.keys(ov).sort().map(function (k) { return k + ':' + (ov[k] ? 1 : 0); }).join('|');
+  }
+
+  function makeBaseKey(d, full, viewStart, viewCount, W, H, dpr) {
+    var sym = d && d.meta ? d.meta.symbol : '';
+    return [
+      sym,
+      state.tf,
+      state.klineRange || '',
+      full.length,
+      viewStart,
+      viewCount,
+      Math.round(W * 100),
+      Math.round(H * 100),
+      dpr,
+      overlaysCacheStr(),
+      labelMode(),
+      state.trend ? state.trend.key : '',
+      state.peaks ? state.peaks.key : '',
+      state.troughs ? state.troughs.key : '',
+      state.patterns ? state.patterns.key : '',
+      committeeCacheStr(),
+    ].join('#');
+  }
+
   function setupCanvas() {
     var cv = $('priceChart');
     var dpr = effectiveDpr();
     var rect = cv.getBoundingClientRect();
-    /*
-     * ⚠ 這裡原本寫 Math.max(320, rect.width)，是「畫布至少要 320 寬」
-     *   的意思——但 canvas 的 width 屬性是**像素數**，不是 CSS 寬度。
-     *   在 390px 手機上（三欄收成單欄 + 卡片內距後，實際可用寬只有 270px）
-     *   這一行的結果是：canvas.width = 320×2 = 640，而 CSS 寬仍是 270。
-     *   瀏覽器把 640px 的點陣圖塞進 270px 的盒子，而且 canvas 的
-     *   內在尺寸會**撐開**版面 → 整頁水平溢出 262px。
-     *   症狀是「手機版可以左右滑、右邊多出一大片空白」，
-     *   而 drawChart 一切正常、console 乾淨。
-     *
-     * 修法：下限改成「不小於 1」，真正的寬度由 CSS 決定（width:100%）。
-     *   CSS 給 270 就畫 270，不再由 JS 擅自設定一個比容器大的最小值。
-     *   rect.width 為 0（面板 hidden 中）時才退回一個合理值，
-     *   且用 clientWidth（含小數的真實寬）優先。
-     */
     var cssW = rect.width || cv.clientWidth || 0;
     var w = cssW > 0 ? cssW : 320;
     var h = rect.height || 420;
-    cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
+    var targetW = Math.round(w * dpr);
+    var targetH = Math.round(h * dpr);
+    if (cv.width !== targetW || cv.height !== targetH) {
+      cv.width = targetW;
+      cv.height = targetH;
+    }
     var ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx: ctx, w: w, h: h };
+    return { cv: cv, ctx: ctx, w: w, h: h, dpr: dpr };
+  }
+
+  function drawHoverCrosshair(ctx, g) {
+    if (!g || !g.series || !g.series.length) return;
+    if (state.hoverIndex == null || state.hoverIndex < 0 || state.hoverIndex >= g.n) return;
+    var hx = g.xOf(state.hoverIndex);
+    var hb = g.series[state.hoverIndex];
+    var hy = g.yOf(hb.c);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(16,24,40,.28)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(hx, g.padT); ctx.lineTo(hx, g.padT + g.plotH); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(g.padL, hy); ctx.lineTo(g.padL + g.plotW, hy); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = COLORS.text;
+    ctx.textAlign = 'left';
+    ctx.fillText(fmtPrice(hb.c), g.padL + g.plotW + 6, hy);
+    ctx.restore();
   }
 
   function drawChart() {
     var d = state.data;
     if (!d) return;
 
-    /**
-     * 序列來源，四個層次（優先序由高到低）：
-     *   ① 小時模式 → `state.kline.candles`（interval==='1h'，≤250 根）
-     *   ② 週線模式 → `d.series.weekly`（120 根，analyze 已附帶）
-     *   ③ 使用者切了時間區間 → `state.kline.candles`（更長的日線）
-     *   ④ 預設 → `d.series.daily`（250 根，既有行為）
-     *
-     * 四者欄位結構相同（t/o/h/l/c/v），因此下游完全不必分支。
-     *
-     * ── 為什麼小時線排在週線**之前** ─────────────────────────
-     * state.kline 同時被「時間區間」與「小時線」使用，差別在
-     * kline.interval。兩者都以 state.tf 為準決定要不要用：
-     * 若 tf='hour' 而 kline 是日線（例如使用者先點 5y 再點小時、
-     * 小時線還在路上），就**不能**拿那份日線來畫 —— 否則會出現
-     * 「按鈕說小時、圖是日線」。所以 ① 除了 tf 還要檢查 interval。
-     *
-     * 週線優先於 kline（③）的理由不變：kline 是「日線的另一個長度」，
-     * 而週線是不同的週期。使用者切到週線時期待看到週 K。
-     */
     var full;
     var kl = state.kline;
     if (state.tf === 'hour') {
-      /* 只有當 kline 真的是小時線時才用；否則寧可空著讓上方顯示載入中 */
       full = (kl && kl.interval === '1h' && kl.candles) ? kl.candles : null;
     } else if (state.tf === 'week') {
       full = d.series && d.series.weekly;
@@ -2167,28 +2256,62 @@
     }
     if (!full || full.length < 2) return;
 
-    /**
-     * 視窗切片（縮放 / 平移）。
-     *
-     * 原本這裡直接畫全部 250 根。加上縮放後必須只畫「可見區間」，
-     * 否則放大時每根寬度不變，只是把後面的 K 線擠出畫布外。
-     *
-     * 關鍵：count 為 null 時 start=0、count=full.length，切片就是整個陣列
-     * （slice 會回傳新陣列但內容與順序完全相同），所以預設路徑的
-     * 座標計算與舊版逐位元一致 —— AC-06 與圖表疊加測試不受影響。
-     */
     var total = full.length;
-    var viewCount = state.view.count == null ? total : Math.max(10, Math.min(total, state.view.count));
+    var minB = Math.min(minBarsFor(total), total);
+    var viewCount = state.view.count == null ? total : Math.max(minB, Math.min(total, state.view.count));
     var viewStart = Math.max(0, Math.min(total - viewCount, state.view.start || 0));
     state.view.start = viewStart;
     state.view.count = viewCount === total ? null : viewCount;
+
+    var c = setupCanvas();
+    var ctx = c.ctx, W = c.w, H = c.h, dpr = c.dpr;
+    var targetW = Math.round(W * dpr);
+    var targetH = Math.round(H * dpr);
+    var key = makeBaseKey(d, full, viewStart, viewCount, W, H, dpr);
+
+    if (baseCache.key === key && baseCache.dataRef === d && baseCache.fullRef === full
+        && baseCanvas.width === targetW && baseCanvas.height === targetH
+        && targetW > 0 && targetH > 0 && baseCache.geom) {
+      state.chartGeom = baseCache.geom;
+      c.cv.__geom = baseCache.geom;
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(baseCanvas, 0, 0, W, H);
+      drawHoverCrosshair(ctx, baseCache.geom);
+      return;
+    }
+
+    if (baseCanvas.width !== targetW || baseCanvas.height !== targetH) {
+      baseCanvas.width = targetW;
+      baseCanvas.height = targetH;
+    }
+    var bctx = baseCanvas.getContext('2d');
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bctx.clearRect(0, 0, W, H);
+
+    var maSeries = renderBaseLayer(bctx, d, full, total, viewStart, viewCount, W, H);
+
+    baseCache.dataRef = d;
+    baseCache.fullRef = full;
+    baseCache.geom = state.chartGeom;
+    baseCache.key = makeBaseKey(d, full, viewStart, viewCount, W, H, dpr);
+
+    ctx.clearRect(0, 0, W, H);
+    if (baseCanvas.width > 0 && baseCanvas.height > 0) {
+      ctx.drawImage(baseCanvas, 0, 0, W, H);
+    }
+    drawHoverCrosshair(ctx, state.chartGeom);
+
+    renderLegend(d, maSeries);
+    renderTrendStats();
+    renderPeakStats();
+    renderTroughStats();
+    renderResearchDigest();
+  }
+
+  function renderBaseLayer(ctx, d, full, total, viewStart, viewCount, W, H) {
     var series = viewStart === 0 && viewCount === total ? full : full.slice(viewStart, viewStart + viewCount);
     // 供 FVG 等「以絕對索引定位」的圖層換算位置
     var absOffset = viewStart;
-
-    var c = setupCanvas();
-    var ctx = c.ctx, W = c.w, H = c.h;
-    ctx.clearRect(0, 0, W, H);
 
     var showVol = state.overlays.vol;
     /**
@@ -2484,9 +2607,11 @@
      * 註：`cmTools` 是在建立 geom 之前就算好的（見上方說明），
      * 這裡只負責畫。
      */
+    var fibRightLabels = [];
+    var fibOffCounts = { top: 0, bot: 0 };
     if (cmTools) {
       if (state.overlays.chan) drawChannel(ctx, cmTools.channel, xOf, yOf, n, padL, plotW, padT, plotH);
-      if (state.overlays.fib) drawFib(ctx, cmTools.fib, xOf, yOf, n, padL, plotW, padT, plotH, lo, hi);
+      if (state.overlays.fib) fibOffCounts = drawFib(ctx, cmTools.fib, xOf, yOf, n, padL, plotW, padT, plotH, lo, hi, fibRightLabels);
       if (state.overlays.gaps) drawGapsAndIB(ctx, cmTools, xOf, yOf, n, padL, plotW, padT, plotH);
     }
 
@@ -2743,7 +2868,9 @@
 
     // 依層級由低到高繪製（L3 → L2 → L1T → L1），確保決策線壓在最上層
     drawnLines.sort(function (a, b) { return TIER_ORDER[a.tier] - TIER_ORDER[b.tier]; });
+    var drawnKeys = {};
     drawnLines.forEach(function (ln) {
+      if (ln.key) drawnKeys[ln.key] = true;
       var st = TIER_STYLE[ln.tier];
       var y = Math.round(yOf(ln.v)) + 0.5;
       ctx.save();
@@ -2758,40 +2885,43 @@
       ctx.restore();
     });
 
-    // --- L3 支撐壓力在 L1/其它線之上仍要能 hover，故不另畫 ---
+    // Volume Profile VAH / VAL 結構邊界線：若被 B2 總數配額擠掉，仍畫出淡灰虛線（不計入 tiers 配額）
+    if (state.overlays.vp && advData.vp) {
+      [
+        { v: advData.vp.vah, key: 'vah' },
+        { v: advData.vp.val, key: 'val' },
+      ].forEach(function (vpLn) {
+        if (drawnKeys[vpLn.key] || !isFinite(vpLn.v) || vpLn.v < lo || vpLn.v > hi) return;
+        var vy = Math.round(yOf(vpLn.v)) + 0.5;
+        ctx.save();
+        ctx.strokeStyle = COLORS.l2;
+        ctx.lineWidth = TIER_STYLE.L2.lw;
+        ctx.setLineDash(TIER_STYLE.L2.dash);
+        ctx.beginPath();
+        ctx.moveTo(padL, vy);
+        ctx.lineTo(padL + plotW, vy);
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
 
-    // --- 標籤（B3：垂直錯位階梯，避免疊字） ---
-    drawLineLabels(ctx, drawnLines, yOf, padL, plotW, padT, plotH);
-
-    // --- B7：超出視口的決策線，以邊緣箭頭呈現 ---
-    drawEdgeMarkers(ctx, edgeMarks, yOf, padL, plotW, padT, plotH, hi, lo);
-
-    /*
-     * --- AI 委員會裁決價位線 ---
-     *
-     * ── 為什麼畫在這裡（L0 之前），而不是併進 drawnLines ──
-     *
-     * drawnLines 受 B2 配額限制（總數上限 5，L1 三條保留）。
-     * 若把觸發價與停損價塞進去，當支撐壓力已經佔滿時，它們會被
-     * **靜默降級成 hover-only**——使用者按了「畫入圖表」，線卻
-     * 沒出現，而畫面上沒有任何解釋。
-     *
-     * 這條線是使用者主動要求畫的，優先級高於自動偵測的支撐壓力，
-     * 所以獨立繪製、不佔配額。
-     *
-     * ── 為什麼代碼要比對 ────────────────────────────────
-     *
-     * committee.js 的 chartLines() 已經比對過一次，但這裡再比對
-     * 一次不嫌多：它是一個「寧可多檢查」的地方。從 NVDA 換到 AAPL
-     * 時若留下 NVDA 的價位線，使用者會拿錯的價位去掛單。
-     */
+    // --- 委員會裁決線（獨立繪製線條，標籤併入左側統一避讓） ---
+    var cmLabelItems = [];
     if (window.SA && SA.cm && typeof SA.cm.chartLines === 'function') {
       var cmLines = null;
       try { cmLines = SA.cm.chartLines(); } catch (e) { cmLines = null; }
       if (cmLines && String(cmLines.symbol || '').toUpperCase() === String(d.meta.symbol || '').toUpperCase()) {
-        drawCommitteeLevels(ctx, cmLines, yOf, padL, plotW, padT, plotH, hi, lo);
+        drawCommitteeLevels(ctx, cmLines, yOf, padL, plotW, padT, plotH, hi, lo, cmLabelItems);
       }
     }
+
+    // --- 左側標籤統一避讓（L0–L3 決策線 + 委員會確認／證偽膠囊） ---
+    var leftMinY = (fibOffCounts && fibOffCounts.top > 0) ? padT + 18 : padT + 8;
+    var leftMaxY = (fibOffCounts && fibOffCounts.bot > 0) ? padT + plotH - 18 : padT + plotH - 8;
+    drawLeftEdgeLabels(ctx, drawnLines, cmLabelItems, yOf, padL, leftMinY, leftMaxY);
+
+    // --- 右側標籤統一避讓（Fib 八階標籤 + 超出視口的決策線邊緣箭頭） ---
+    drawRightEdgeLabels(ctx, fibRightLabels, edgeMarks, padL, plotW, padT, plotH, hi, lo);
 
     // --- L0 現價線（最高優先級，最後繪製；不佔配額） ---
     if (isFinite(d.meta.price) && d.meta.price >= lo && d.meta.price <= hi) {
@@ -2851,35 +2981,7 @@
       ctx.stroke();
     }
 
-    // --- 十字線 / hover ---
-    if (state.hoverIndex != null && state.hoverIndex >= 0 && state.hoverIndex < n) {
-      var hx = xOf(state.hoverIndex);
-      ctx.strokeStyle = 'rgba(16,24,40,.28)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + plotH); ctx.stroke();
-      var hb = series[state.hoverIndex];
-      var hy = yOf(hb.c);
-      ctx.beginPath(); ctx.moveTo(padL, hy); ctx.lineTo(padL + plotW, hy); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = COLORS.text;
-      ctx.textAlign = 'left';
-      ctx.fillText(fmtPrice(hb.c), padL + plotW + 6, hy);
-    }
-
-    renderLegend(d, maSeries);
-    /*
-     * 統計區塊跟著圖例一起更新。
-     *
-     * 放在這裡而不是只在 analyze() 裡呼叫一次，是因為它有兩件事會變：
-     *   1. 「趨勢」圖層可能被使用者關掉 → 必須隱藏（否則統計與圖上的東西對不上）
-     *   2. 統計資料是非同步抓的，回來時圖可能早就畫好了 → 需要一個重繪點
-     * renderTrendStats 本身很便宜（只做字串拼接），跟著每幀呼叫不會有負擔。
-     */
-    renderTrendStats();
-    renderPeakStats();
-    renderTroughStats();
-    renderResearchDigest();
+    return maSeries;
   }
 
   /* ==================== 最近一次研究的摘要 ==================== */
@@ -3149,36 +3251,43 @@
     return code + ' ' + price;
   }
 
-  /**
-   * B3：標籤垂直錯位。
-   * 同側任兩標籤 y 距離 < 12px 即視為碰撞，後者下移；超過 4 層併入。
-   */
+  function resolveLabelY(items, minY, maxY, minGap) {
+    if (!items || !items.length) return items;
+    var gap = minGap == null ? 14 : minGap;
+    items.sort(function (a, b) { return a.y - b.y; });
+    for (var i = 0; i < items.length; i++) {
+      var prev = i > 0 ? items[i - 1].ty : -Infinity;
+      var target = Math.max(items[i].y, prev + gap);
+      items[i].ty = Math.max(minY, target);
+    }
+    var last = items[items.length - 1];
+    if (last.ty > maxY) {
+      last.ty = maxY;
+      for (var j = items.length - 2; j >= 0; j--) {
+        if (items[j].ty > items[j + 1].ty - gap) {
+          items[j].ty = items[j + 1].ty - gap;
+        }
+      }
+      if (items[0].ty < minY) {
+        items[0].ty = minY;
+        for (var k = 1; k < items.length; k++) {
+          if (items[k].ty < items[k - 1].ty + gap) {
+            items[k].ty = Math.min(maxY, items[k - 1].ty + gap);
+          }
+        }
+      }
+    }
+    return items;
+  }
+
   /**
    * 畫 AI 委員會裁決的兩條價位線（確認觸發 / 證偽停損）。
-   *
-   * ── 視覺契約（與自動偵測的支撐壓力必須明顯不同）─────────
-   *
-   *   觸發價：藍色實線 + 粗（2px）+ 標籤在**左側**
-   *   停損價：紅色實線 + 粗（2px）+ 標籤在**左側**
-   *
-   * 為什麼不用虛線：虛線是「參考價位」的語言（支撐壓力、POC 都用虛線）。
-   * 這兩條是使用者主動要求畫的**行動價位**，用實線區分開才有意義。
-   *
-   * ── 為什麼標籤放左側 ──────────────────────────────────
-   *
-   * 右側是價格刻度區，L0 現價 pill 也佔在那裡。三個標籤擠在同一
-   * 個 x 座標上，只要價格接近就會完全疊死。左側只有支撐壓力線的
-   * 標籤（那些在 hover 或配額內才出現），衝突機會小得多。
-   *
-   * @returns {Array} 實際畫出的線（供 __geom 驗證）
+   * 線條與 __geom.committee 在此處繪製，左側膠囊交由 drawLeftEdgeLabels 統一避讓。
    */
-  function drawCommitteeLevels(ctx, lines, yOf, padL, plotW, padT, plotH, hi, lo) {
+  function drawCommitteeLevels(ctx, lines, yOf, padL, plotW, padT, plotH, hi, lo, outLabels) {
     var drawn = [];
 
     var specs = [
-      /* 觸發價用 l1（決策藍）：它與「進場上緣」同語意——價格到這裡才算成立。
-         停損價用 down（跌綠）而不是某個「停損專用色」：全站的跌都用這個綠，
-         再創一個新色只會讓圖上的顏色語義變模糊。 */
       { v: lines.trigger, key: 'cm-trigger', label: '確認', color: COLORS.l1, dash: [] },
       { v: lines.invalidation, key: 'cm-inval', label: '證偽', color: COLORS.down, dash: [] },
     ];
@@ -3187,8 +3296,6 @@
       var sp = specs[i];
       var v = Number(sp.v);
       if (!isFinite(v) || v <= 0) continue;
-      /* 超出視窗就不畫。硬畫在框外只會被裁掉，而且會讓標籤
-         出現在看起來無意義的位置。 */
       if (v > hi || v < lo) {
         drawn.push({ key: sp.key, v: v, offscreen: true });
         continue;
@@ -3206,64 +3313,83 @@
       ctx.stroke();
       ctx.restore();
 
-      /* 標籤：文字 + 底色 pill，放在左側內縮 4px */
       var txt = sp.label + ' ' + fmtPrice(v);
-      ctx.save();
-      ctx.font = '600 10px ui-monospace, monospace';
-      var tw = ctx.measureText(txt).width;
-      var boxW = tw + 10;
-      var boxH = 15;
-      var bx = padL + 4;
-      var by = y - boxH - 2;
-      /* 太貼上緣就改畫在線下方 */
-      if (by < padT) by = y + 3;
-
-      ctx.fillStyle = sp.color;
-      roundRect(ctx, bx, by, boxW, boxH, 3);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(txt, bx + 5, by + boxH / 2 + 0.5);
-      ctx.restore();
+      if (outLabels) {
+        outLabels.push({ kind: 'cm', y: y, ty: y, color: sp.color, txt: txt });
+      } else {
+        ctx.save();
+        ctx.font = '600 10px ui-monospace, monospace';
+        var tw = ctx.measureText(txt).width;
+        var boxW = tw + 10;
+        var boxH = 15;
+        var bx = padL + 4;
+        var by = y - boxH - 2;
+        if (by < padT) by = y + 3;
+        ctx.fillStyle = sp.color;
+        roundRect(ctx, bx, by, boxW, boxH, 3);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(txt, bx + 5, by + boxH / 2 + 0.5);
+        ctx.restore();
+      }
 
       drawn.push({ key: sp.key, v: v, y: y, label: sp.label });
     }
 
-    /* 供回歸測試讀取：確認線真的畫了、畫在正確價格座標 */
     if (state.chartGeom) state.chartGeom.committee = drawn;
     return drawn;
   }
 
-  function drawLineLabels(ctx, lines, yOf, padL, plotW, padT, plotH) {
-    if (!lines.length) return;
-    var MIN_GAP = 12;
-    var items = lines.map(function (ln) {
-      return { ln: ln, y: yOf(ln.v), ty: yOf(ln.v) };
-    }).sort(function (a, b) { return a.y - b.y; });
-
-    // 由下往上錯位（避免壓到下方標籤）
-    var lastY = -Infinity;
-    items.forEach(function (it) {
-      if (it.ty < lastY + MIN_GAP) it.ty = lastY + MIN_GAP;
-      lastY = it.ty;
+  function drawLeftEdgeLabels(ctx, lines, cmLabelItems, yOf, padL, minY, maxY) {
+    var items = [];
+    (lines || []).forEach(function (ln) {
+      var y = yOf(ln.v);
+      items.push({ kind: 'ln', ln: ln, y: y, ty: y });
     });
-    // 若整體超出繪圖區底部，整體上移
-    var overflow = lastY - (padT + plotH - 4);
-    if (overflow > 0) {
-      items.forEach(function (it) { it.ty -= overflow; });
-    }
+    (cmLabelItems || []).forEach(function (cm) {
+      items.push({ kind: 'cm', color: cm.color, txt: cm.txt, y: cm.y, ty: cm.ty });
+    });
+    if (!items.length) return;
+
+    resolveLabelY(items, minY, maxY, 14);
 
     ctx.save();
-    ctx.font = '600 9.5px ui-monospace, monospace';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     items.forEach(function (it) {
+      if (it.kind === 'cm') {
+        ctx.font = '600 10px ui-monospace, monospace';
+        var twCm = ctx.measureText(it.txt).width;
+        var boxW = twCm + 10;
+        var boxH = 15;
+        var bx = padL + 4;
+        var by = it.ty - boxH / 2;
+        if (Math.abs(it.ty - it.y) > 0.6) {
+          ctx.save();
+          ctx.globalAlpha = 0.45;
+          ctx.strokeStyle = it.color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(bx + boxW + 2, it.ty);
+          ctx.lineTo(bx + boxW + 2, it.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.fillStyle = it.color;
+        roundRect(ctx, bx, by, boxW, boxH, 3);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillText(it.txt, bx + 5, it.ty + 0.5);
+        return;
+      }
+
       var st = TIER_STYLE[it.ln.tier];
       var txt = buildLabel(it.ln);
       var labelX = padL + 6;
+      ctx.font = '600 9.5px ui-monospace, monospace';
       var tw = ctx.measureText(txt).width;
-      // 引線：標籤被移開時，用細線連回真實價位
       if (Math.abs(it.ty - it.y) > 0.6) {
         ctx.save();
         ctx.globalAlpha = 0.35;
@@ -3275,7 +3401,6 @@
         ctx.stroke();
         ctx.restore();
       }
-      // 標籤底（淡底提升可讀性，尤其壓在 K 線上時）
       ctx.save();
       ctx.globalAlpha = 0.82;
       ctx.fillStyle = '#fff';
@@ -3291,50 +3416,79 @@
   }
 
   /**
-   * B7：超出視口的決策線以邊緣箭頭呈現。
-   * L1／L1-T 實心、L2 空心、L3 不顯示（避免邊緣變成另一種雜訊）。
-   * 同向最多 3 個，超出顯示 +N。
+   * 右側標籤統一避讓：合併 Fib 八階標籤與超出視口的決策線邊緣箭頭。
    */
-  function drawEdgeMarkers(ctx, marks, yOf, padL, plotW, padT, plotH, hi, lo) {
-    if (!marks.length) return;
-    var up = marks.filter(function (m) { return m.v > hi; })
+  function drawRightEdgeLabels(ctx, fibItems, marks, padL, plotW, padT, plotH, hi, lo) {
+    var items = [];
+    var right = padL + plotW;
+    (fibItems || []).forEach(function (f) {
+      items.push({ kind: 'fib', y: f.y, ty: f.y, label: f.label, empha: f.empha });
+    });
+
+    var up = (marks || []).filter(function (m) { return m.v > hi; })
       .sort(function (a, b) { return b.v - a.v; });
-    var dn = marks.filter(function (m) { return m.v < lo; })
+    var dn = (marks || []).filter(function (m) { return m.v < lo; })
       .sort(function (a, b) { return a.v - b.v; });
 
-    var draw = function (list, isTop) {
+    var addEdge = function (list, isTop) {
       var cap = 3;
       list.slice(0, cap).forEach(function (m, i) {
         var y = isTop ? padT + 8 + i * 15 : padT + plotH - 8 - i * 15;
-        var x = padL + plotW - 14;
         var solid = (m.tier === 'L1' || m.tier === 'L1T');
-        ctx.save();
-        ctx.font = '600 9px ui-monospace, monospace';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
         var txt = (isTop ? '▲ ' : '▼ ') + (m.action === '跌破即失效' ? 'SL' : (TIER_CODE[m.label] || m.label)) + ' ' + fmtPrice(m.v);
-        var tw = ctx.measureText(txt).width;
-        // 底
-        ctx.fillStyle = solid ? 'rgba(29,78,216,.92)' : 'rgba(100,116,139,.92)';
-        roundRect(ctx, x - tw - 8, y - 7, tw + 10, 14, 4);
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.fillText(txt, x, y + 0.5);
-        ctx.restore();
+        items.push({ kind: 'edge', y: y, ty: y, txt: txt, solid: solid });
       });
       if (list.length > cap) {
         var y2 = isTop ? padT + 8 + cap * 15 : padT + plotH - 8 - cap * 15;
-        ctx.save();
-        ctx.font = '600 9px ui-monospace, monospace';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(100,116,139,.75)';
-        ctx.fillText('+' + (list.length - cap), padL + plotW - 14, y2);
-        ctx.restore();
+        items.push({ kind: 'edgeMore', y: y2, ty: y2, txt: '+' + (list.length - cap) });
       }
     };
-    draw(up, true);
-    draw(dn, false);
+    addEdge(up, true);
+    addEdge(dn, false);
+
+    if (!items.length) return;
+    resolveLabelY(items, padT + 8, padT + plotH - 8, 14);
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    items.forEach(function (it) {
+      if (it.kind === 'fib') {
+        ctx.font = '10px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        var twF = ctx.measureText(it.label).width;
+        if (Math.abs(it.ty - it.y) > 0.6) {
+          ctx.save();
+          ctx.globalAlpha = 0.4;
+          ctx.strokeStyle = it.empha ? COLORS.fibEmph : COLORS.fib;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(right - twF - 7, it.ty);
+          ctx.lineTo(right - twF - 12, it.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.fillStyle = 'rgba(255,255,255,.85)';
+        ctx.fillRect(right - twF - 6, it.ty - 7, twF + 5, 13);
+        ctx.fillStyle = it.empha ? COLORS.fibEmph : COLORS.fib;
+        ctx.fillText(it.label, right - twF - 3, it.ty);
+        return;
+      }
+      var x = right - 14;
+      ctx.font = '600 9px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      if (it.kind === 'edgeMore') {
+        ctx.fillStyle = 'rgba(100,116,139,.75)';
+        ctx.fillText(it.txt, x, it.ty);
+        return;
+      }
+      var twE = ctx.measureText(it.txt).width;
+      ctx.fillStyle = it.solid ? 'rgba(29,78,216,.92)' : 'rgba(100,116,139,.92)';
+      roundRect(ctx, x - twE - 8, it.ty - 7, twE + 10, 14, 4);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(it.txt, x, it.ty + 0.5);
+    });
+    ctx.restore();
   }
 
 
@@ -3712,8 +3866,9 @@
    * 強行把 8 階全納入會把 K 線壓成細帶。所以框外的階數改在
    * 上下邊緣標一個箭頭價位，讓「8 階完整」的資訊不丟。
    */
-  function drawFib(ctx, fib, xOf, yOf, n, padL, plotW, padT, plotH, lo, hi) {
-    if (!fib || !fib.levels || !fib.anchor) return;
+  function drawFib(ctx, fib, xOf, yOf, n, padL, plotW, padT, plotH, lo, hi, outRightLabels) {
+    var counts = { top: 0, bot: 0 };
+    if (!fib || !fib.levels || !fib.anchor) return counts;
     var keys = fib.keys || ['0', '0.236', '0.382', '0.5', '0.618', '0.786', '0.886', '1'];
     var right = padL + plotW;
     var bottom = padT + plotH;
@@ -3742,21 +3897,28 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      /* 標籤放右緣內側：放外面會被 Y 軸刻度蓋住，放左邊會壓到第一根 K 線 */
       var label = k + '  ' + fmtPrice(price);
-      var tw = ctx.measureText(label).width;
-      ctx.fillStyle = 'rgba(255,255,255,.82)';
-      ctx.fillRect(right - tw - 6, y - 7, tw + 5, 13);
-      ctx.fillStyle = empha ? COLORS.fibEmph : COLORS.fib;
-      ctx.fillText(label, right - tw - 3, y);
+      if (outRightLabels) {
+        outRightLabels.push({ y: y, label: label, empha: empha });
+      } else {
+        var tw = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(255,255,255,.82)';
+        ctx.fillRect(right - tw - 6, y - 7, tw + 5, 13);
+        ctx.fillStyle = empha ? COLORS.fibEmph : COLORS.fib;
+        ctx.fillText(label, right - tw - 3, y);
+      }
     });
 
     /* 框外階數：上下邊緣各標最近兩階，帶箭頭表示「在更上面／下面」 */
-    offTop.slice(-2).forEach(function (o, i) {
+    var topShown = offTop.slice(-2);
+    var botShown = offBot.slice(0, 2);
+    counts.top = topShown.length;
+    counts.bot = botShown.length;
+    topShown.forEach(function (o, i) {
       ctx.fillStyle = COLORS.fib;
       ctx.fillText('↑ ' + o.k + ' ' + fmtPrice(o.price), padL + 3 + i * 78, padT + 8);
     });
-    offBot.slice(0, 2).forEach(function (o, i) {
+    botShown.forEach(function (o, i) {
       ctx.fillStyle = COLORS.fib;
       ctx.fillText('↓ ' + o.k + ' ' + fmtPrice(o.price), padL + 3 + i * 78, bottom - 8);
     });
@@ -3772,6 +3934,7 @@
       ctx.stroke();
     }
     ctx.restore();
+    return counts;
   }
 
   /**
@@ -3795,23 +3958,20 @@
     }
     if (first < 0) return;
 
-    /* 半透明填充：震盪箱體填起來會像另一條支撐壓力帶，故只填斜向通道 */
-    if (ch.kind !== 'range') {
-      bandArea(ctx, ch.upper, ch.lower, xOf, yOf, n, 'rgba(29,78,216,.055)');
-    }
-
     ctx.save();
     ctx.beginPath();
     ctx.rect(padL, padT, plotW, plotH);
     ctx.clip();
+    /* 半透明填充：震盪箱體填起來會像另一條支撐壓力帶，故只填斜向通道 */
+    if (ch.kind !== 'range') {
+      bandArea(ctx, ch.upper, ch.lower, xOf, yOf, n, 'rgba(29,78,216,.055)');
+    }
     linePlot(ctx, ch.upper, xOf, yOf, COLORS.channel, 1.5, []);
     linePlot(ctx, ch.lower, xOf, yOf, COLORS.channel, 1.5, []);
     /* 規格第 3 點：加上白色／灰色虛線中軸 */
     linePlot(ctx, ch.mid, xOf, yOf, COLORS.channelMid, 1.1, [6, 4]);
-    ctx.restore();
 
     /* 起點標一個小圓點，讓「通道從這裡開始」看得出來 */
-    ctx.save();
     ctx.font = '10px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -3824,39 +3984,33 @@
       var tag = ch.kind === 'up' ? '上升通道'
         : ch.kind === 'down' ? '下降通道'
           : '近期通道';
-      ctx.fillStyle = 'rgba(255,255,255,.85)';
       var tw = ctx.measureText(tag).width;
-      ctx.fillRect(xOf(first) + 5, y0 - 7, tw + 4, 13);
+      var ty0 = Math.max(padT + 8, Math.min(padT + plotH - 8, y0));
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.fillRect(xOf(first) + 5, ty0 - 7, tw + 4, 13);
       ctx.fillStyle = COLORS.channel;
-      ctx.fillText(tag, xOf(first) + 7, y0);
+      ctx.fillText(tag, xOf(first) + 7, ty0);
     }
     ctx.restore();
   }
 
   /**
    * ④ 缺口與 Inside Bar。
-   *
-   * 缺口**只用虛線框不填色**：
-   * FVG 圖層已經是填色帶了，兩者若都填色會疊成一團。
-   * 而且「缺口」的語意是「這段價格真空、沒人成交」，
-   * 用框線表達比用色塊更準確。
-   *
-   * 標示方向：
-   *   向上跳空（今日最低 > 昨日最高）→ 缺口在下方，是支撐 → 紅框
-   *   向下跳空（今日最高 < 昨日最低）→ 缺口在上方，是壓力 → 綠框
-   * 紅漲綠跌，與本站慣例一致。
    */
   function drawGapsAndIB(ctx, tools, xOf, yOf, n, padL, plotW, padT, plotH) {
     if (!tools) return;
     var right = padL + plotW;
-    var bottom = padT + plotH;
     var bottomY = padT + plotH;
 
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
     ctx.font = '10px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
 
+    var placedLabels = [];
     (tools.gaps || []).forEach(function (g) {
       if (g.idx == null || g.idx < 0 || g.idx >= n) return;
       var yTop = yOf(g.top);
@@ -3867,8 +4021,6 @@
       var x = xOf(g.idx);
       var w = Math.max(2, right - x);
 
-      /* 只框到「該缺口之後的 K 線」而不是整個右半邊：
-         缺口若在很左邊，框到右緣會讓人以為整段都是真空區。 */
       var span = Math.min(w, Math.max(18, (right - padL) * 0.42));
       ctx.strokeStyle = up ? COLORS.gapUp : COLORS.gapDown;
       ctx.lineWidth = 1.2;
@@ -3877,14 +4029,28 @@
       ctx.setLineDash([]);
 
       var txt = (up ? '↑缺 ' : '↓缺 ') + fmtPrice(g.size);
-      ctx.fillStyle = up ? COLORS.gapUp : COLORS.gapDown;
-      ctx.fillText(txt, x + 2, Math.min(yTop, yBot) - 6);
+      var tw = ctx.measureText(txt).width;
+      var lx = Math.min(right - tw - 3, x + 2);
+      var ly = Math.max(padT + 7, Math.min(bottomY - 7, Math.min(yTop, yBot) - 6));
+      for (var p = 0; p < placedLabels.length; p++) {
+        var b = placedLabels[p];
+        if (lx < b.x1 + 3 && lx + tw > b.x0 - 3 && Math.abs(ly - b.y) < 12) {
+          ly = Math.min(bottomY - 7, b.y + 12);
+        }
+      }
+      var clashes = placedLabels.some(function (b) {
+        return lx < b.x1 + 2 && lx + tw > b.x0 - 2 && Math.abs(ly - b.y) < 11;
+      });
+      if (!clashes) {
+        placedLabels.push({ x0: lx, x1: lx + tw, y: ly });
+        ctx.fillStyle = up ? COLORS.gapUp : COLORS.gapDown;
+        ctx.fillText(txt, lx, ly);
+      }
     });
 
     /* Inside Bar：青色三角，畫在 K 線下方（不遮實體） */
     (tools.insideBars || []).forEach(function (idx) {
       if (idx == null || idx < 0 || idx >= n) return;
-      var bar = null;
       var x = xOf(idx);
       ctx.fillStyle = COLORS.ib;
       ctx.beginPath();
@@ -5974,6 +6140,9 @@
     Array.prototype.forEach.call(document.querySelectorAll('.tf-btn'), function (b) {
       b.classList.toggle('active', b.dataset.tf === want);
     });
+    if (window.SA && SA.rangeAnalysis && typeof SA.rangeAnalysis.syncTf === 'function') {
+      SA.rangeAnalysis.syncTf();
+    }
 
     if (opts && opts.silent) return;
 
@@ -6130,6 +6299,9 @@
     Array.prototype.forEach.call(document.querySelectorAll('.tf-btn'), function (b) {
       b.classList.toggle('active', b.dataset.tf === 'day');
     });
+    if (window.SA && SA.rangeAnalysis && typeof SA.rangeAnalysis.syncTf === 'function') {
+      SA.rangeAnalysis.syncTf();
+    }
     setRangeActive('1y');
     setRangeStatus(why + '，已顯示日線', 'warn');
     drawChart();
@@ -6236,7 +6408,9 @@
   }
 
   /* ==================== 縮放與平移 ==================== */
-  var MIN_BARS = 30;    // 最少顯示 30 根，再少就看不出型態
+  function minBarsFor(total) {
+    return state.tf === 'hour' ? Math.min(12, Math.max(8, Math.floor((total || 0) / 2))) : 30;
+  }
 
   function seriesTotal() {
     return state.chartGeom ? state.chartGeom.fullLen : 0;
@@ -6246,7 +6420,8 @@
   function clampView() {
     var total = seriesTotal();
     if (!total) return false;
-    var count = state.view.count == null ? total : Math.max(MIN_BARS, Math.min(total, Math.round(state.view.count)));
+    var minB = Math.min(minBarsFor(total), total);
+    var count = state.view.count == null ? total : Math.max(minB, Math.min(total, Math.round(state.view.count)));
     var start = Math.max(0, Math.min(total - count, Math.round(state.view.start || 0)));
     var changed = count !== state.view.count || start !== state.view.start;
     state.view.count = count >= total ? null : count;
@@ -6256,10 +6431,6 @@
 
   /**
    * 以某個「可見區間內的相對比例」為中心縮放。
-   *
-   * 為什麼要錨定而不是單純改 count：滑鼠滾輪縮放時，使用者預期
-   * 「指標指到的那根 K 線不動」。若只改 count，畫面會從最右邊開始
-   * 一路往右縮，指標下的內容會漂走。
    */
   function zoomAt(ratio, factor) {
     var total = seriesTotal();
@@ -6267,8 +6438,9 @@
     var curCount = state.view.count == null ? total : state.view.count;
     var curStart = state.view.start || 0;
 
+    var minB = Math.min(minBarsFor(total), total);
     var nextCount = Math.round(curCount * factor);
-    nextCount = Math.max(MIN_BARS, Math.min(total, nextCount));
+    nextCount = Math.max(minB, Math.min(total, nextCount));
     if (nextCount === curCount) return;
 
     var anchorAbs = curStart + curCount * ratio;
@@ -6316,13 +6488,9 @@
     if (el) el.textContent = label;
 
     var isFull = count >= total;
-    ['zoomIn', 'zoomOut'].forEach(function (id) {
-      var b = $(id);
-      if (!b) return;
-      b.disabled = id === 'zoomIn' ? count <= MIN_BARS : isFull && count >= total ? false : false;
-    });
+    var minB = Math.min(minBarsFor(total), total);
     var zi = $('zoomIn'), zo = $('zoomOut');
-    if (zi) zi.disabled = count <= MIN_BARS;
+    if (zi) zi.disabled = count <= minB;
     if (zo) zo.disabled = count >= total;
     var pl = $('panLeft'), pr = $('panRight');
     if (pl) pl.disabled = isFull || start <= 0;
@@ -6425,6 +6593,8 @@
       // 吸附到最近 K 線中心，而非自由座標（A7）
       var idx = Math.round((x - g.padL - g.slot / 2) / g.slot);
       idx = Math.max(0, Math.min(g.n - 1, idx));
+      var infoVisible = isNarrow() ? (infoBar && !infoBar.hidden) : !tip.hidden;
+      if (idx === state.hoverIndex && infoVisible) return;
       state.hoverIndex = idx;
       /* 先更新 hoverIndex 再排程：即使本幀已排過，下一次執行時
          讀到的仍是「最新一次」的游標位置，不會漏掉最後一格。 */
@@ -6436,28 +6606,12 @@
       var b = g.series[idx];
       var dt = new Date(b.t);
       var chg = b.o ? ((b.c - b.o) / b.o) * 100 : 0;
-      /*
-       * 時間用 fullTimeLabel（小時線帶時刻）。
-       *
-       * 原本寫死 `dt.toLocaleDateString('zh-TW')`，對日線／週線完全正確，
-       * 但小時線會只印日期 —— 而游標提示正是使用者確認「這根是幾點」
-       * 的唯一入口。少了時刻，這張小時線圖就無法回答它最主要的問題。
-       */
       var head = '<strong>' + fullTimeLabel(dt) + '</strong>　'
         + '開 ' + fmt(b.o) + '　高 ' + fmt(b.h) + '　'
         + '低 ' + fmt(b.l) + '　收 ' + fmt(b.c) + '　'
         + '漲跌 ' + pct(chg, 2) + '　量 ' + fmtInt(b.v);
       var extra = hoverAdvLines(state.data, b);
-      /* 四工具的位置關係（Fib 區間／通道偏離／缺口／EMA 排列） */
       extra += hoverCMLines(b);
-      /*
-       * 趨勢信號說明接在進階技術位之後。
-       *
-       * 一定要加在 `extra` 這個共同變數上，而不是只加在桌面那條分支：
-       * 螢幕 ≤900px 時走的是 #chartInfoBar（下方固定列），
-       * 那條路徑用的是同一個 `extra`。只在 tip 上接，手機版就完全看不到
-       * ——而手機才是「一根 K 線看不出所以然、最需要文字說明」的場景。
-       */
       extra += hoverTrendLines(b);
       extra += hoverPeakLines(b);
       extra += hoverTroughLines(b);
@@ -6471,9 +6625,20 @@
         return;
       }
       tip.innerHTML = head + extra;
+      tip.style.transform = 'none';
       tip.hidden = false;
-      tip.style.left = Math.min(rect.width - 70, Math.max(70, g.xOf(idx))) + 'px';
-      tip.style.top = Math.max(80, g.yOf(b.c) - 8) + 'px';
+      var tw = tip.offsetWidth || 220;
+      var th = tip.offsetHeight || 100;
+      var x = g.xOf(idx);
+      var y = g.yOf(b.c);
+      var left = x + 12;
+      if (left + tw > rect.width - 4) left = x - tw - 12;
+      left = Math.max(4, Math.min(Math.max(4, rect.width - tw - 4), left));
+      var top = y + 12;
+      if (top + th > rect.height - 4) top = y - th - 12;
+      top = Math.max(4, Math.min(Math.max(4, rect.height - th - 4), top));
+      tip.style.left = Math.round(left) + 'px';
+      tip.style.top = Math.round(top) + 'px';
     }
 
     /**
@@ -6545,6 +6710,7 @@
       dragState.active = true;
       dragState.x0 = clientX;
       dragState.startBars = state.view.start || 0;
+      state.hoverIndex = null;
       cv.classList.add('dragging');
       tip.hidden = true;
       return true;
@@ -6593,7 +6759,12 @@
     });
 
     /* ---------------- 觸控雙指縮放 / 單指平移 ---------------- */
-    var touchState = { pinching: false, dist0: 0, count0: 0, ratio: 0.5, x0: 0, startBars: 0 };
+    var touchState = {
+      pinching: false, panning: false, moved: false,
+      dist0: 0, count0: 0, start0: 0, ratio: 0.5, midX0: 0,
+      x0: 0, startBars: 0,
+    };
+    var touchPinned = false;
 
     function touchDist(t) {
       var dx = t[0].clientX - t[1].clientX;
@@ -6601,36 +6772,71 @@
       return Math.sqrt(dx * dx + dy * dy);
     }
 
+    function raToolActive() {
+      return !!(window.SA && SA.rangeAnalysis && SA.rangeAnalysis.isToolOn && SA.rangeAnalysis.isToolOn());
+    }
+
     cv.addEventListener('touchstart', function (e) {
       if (e.touches.length === 2) {
-        // 進入雙指模式：取消 hover，記下起始距離與當前根數
+        // 進入雙指模式：取消 hover，記下起始距離、起始位置與中點
         var g = state.chartGeom;
         if (!g) return;
         var total = g.fullLen;
         touchState.pinching = true;
+        touchState.panning = false;
+        touchState.moved = false;
         touchState.dist0 = touchDist(e.touches);
         touchState.count0 = state.view.count == null ? total : state.view.count;
+        touchState.start0 = state.view.start || 0;
         var rect = cv.getBoundingClientRect();
         var midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
-        touchState.ratio = Math.max(0, Math.min(1, (midX - g.padL) / g.plotW));
+        touchState.midX0 = midX;
+        touchState.ratio = Math.max(0, Math.min(1, (midX - g.padL) / Math.max(1, g.plotW)));
         state.hoverIndex = null;
         tip.hidden = true;
         e.preventDefault();
+        return;
+      }
+      if (e.touches.length === 1 && e.touches[0]) {
+        touchPinned = true;
+        if (!raToolActive()) {
+          touchState.panning = true;
+          touchState.moved = false;
+          touchState.x0 = e.touches[0].clientX;
+          touchState.startBars = state.view.start || 0;
+        } else {
+          touchState.panning = false;
+        }
+        onMove(e.touches[0].clientX, e.touches[0].clientY);
       }
     }, { passive: false });
 
     cv.addEventListener('touchmove', function (e) {
       if (touchState.pinching && e.touches.length === 2) {
+        var g2 = state.chartGeom;
         var d = touchDist(e.touches);
-        if (touchState.dist0 > 0) {
-          // 手指張開 = 放大 = 根數變少
-          var factor = touchState.dist0 / d;
+        if (touchState.dist0 > 0 && d > 0 && g2) {
           var total = seriesTotal();
-          var next = Math.round(touchState.count0 * factor);
-          next = Math.max(MIN_BARS, Math.min(total, next));
-          if (next !== (state.view.count == null ? total : state.view.count)) {
-            state.view.count = next >= total ? null : next;
-            clampView();
+          var minB = Math.min(minBarsFor(total), total);
+          var factor = touchState.dist0 / d;
+          var nextCount = Math.round(touchState.count0 * factor);
+          nextCount = Math.max(minB, Math.min(total, nextCount));
+
+          var rect2 = cv.getBoundingClientRect();
+          var midX2 = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect2.left;
+          var dxMid = midX2 - touchState.midX0;
+          var anchorAbs = touchState.start0 + touchState.count0 * touchState.ratio;
+          var panBars = g2.plotW > 0 ? Math.round((dxMid / g2.plotW) * nextCount) : 0;
+          var nextStart = Math.round(anchorAbs - nextCount * touchState.ratio) - panBars;
+
+          var prevCount = state.view.count == null ? total : state.view.count;
+          var prevStart = state.view.start || 0;
+          state.view.count = nextCount >= total ? null : nextCount;
+          state.view.start = nextStart;
+          clampView();
+          var curCount = state.view.count == null ? total : state.view.count;
+          var curStart = state.view.start || 0;
+          if (curCount !== prevCount || curStart !== prevStart) {
             drawChart();
             updateZoomUi();
           }
@@ -6638,44 +6844,36 @@
         e.preventDefault();
         return;
       }
-      /*
-       * 單指：不再是平移，改由 range-analysis 的 pointer 事件做框選。
-       *
-       * 舊版在「已放大」時單指左右滑 = 平移。現在那個手勢要讓給框選，
-       * 否則手機使用者永遠框不到——而手機才是「看圖找一段」最常見的場景。
-       *
-       * 平移的需求由兩件事滿足：
-       *   1. 雙指同時移動（下方 pinching 分支，縮放時可平移）
-       *   2. 面板上的「重選」與縮放按鈕（#zoomBar）仍可用
-       *
-       * 因此這裡只保留 hover 追蹤，不攔截手勢，也不 preventDefault
-       * （攔了就收不到 pointermove，框選會失效）。
-       */
-      if (e.touches.length === 1) {
-        if (e.touches[0]) { onMove(e.touches[0].clientX, e.touches[0].clientY); }
+      if (e.touches.length === 1 && e.touches[0]) {
+        if (!raToolActive() && touchState.panning) {
+          var g3 = state.chartGeom;
+          var total3 = seriesTotal();
+          var curCount3 = state.view.count == null ? total3 : state.view.count;
+          if (g3 && curCount3 < total3) {
+            var dx = e.touches[0].clientX - touchState.x0;
+            if (Math.abs(dx) > 4 || touchState.moved) {
+              touchState.moved = true;
+              e.preventDefault();
+              var bars = Math.round(dx / g3.slot);
+              state.view.start = touchState.startBars - bars;
+              clampView();
+              drawChart();
+              updateZoomUi();
+              return;
+            }
+          }
+        }
+        onMove(e.touches[0].clientX, e.touches[0].clientY);
       }
     }, { passive: false });
 
     cv.addEventListener('touchend', function () {
       touchState.pinching = false;
       touchState.panning = false;
+      touchState.moved = false;
       // 保留十字線與資訊（不設 timeout）
     });
 
-    /**
-     * 行動端：點按後「釘住」，不自動消失。
-     * 舊版 touchend 於 1200ms 後自動隱藏，與「釘住」語義衝突，已移除。
-     * 解除方式：點圖表外（document 層監聽）或再次點同一根。
-     */
-    var touchPinned = false;
-    cv.addEventListener('touchstart', function (e) {
-      if (e.touches[0] && e.touches.length === 1) {
-        touchPinned = true;
-        // 單指點按也要立刻顯示該根資訊（不能只依賴 touchmove，
-        // 否則「點一下」這種最常見的操作反而不出資訊）
-        if (state.view.count == null) onMove(e.touches[0].clientX, e.touches[0].clientY);
-      }
-    }, { passive: true });
     document.addEventListener('touchstart', function (e) {
       if (touchPinned && !cv.contains(e.target)) {
         touchPinned = false;
@@ -7105,7 +7303,12 @@
     var rt;
     window.addEventListener('resize', function () {
       clearTimeout(rt);
-      rt = setTimeout(function () { if (state.data) drawChart(); }, 160);
+      rt = setTimeout(function () {
+        if (state.data) {
+          drawChart();
+          layoutFibLabels();
+        }
+      }, 160);
     });
 
     // 快捷鍵：/ 聚焦搜尋
@@ -7375,9 +7578,12 @@
 
     /* 技術頁藏了 Canvas 圖表。它若在隱藏狀態被繪製，寬高會是 0，
        切回來必須重畫一次。同理，新聞頁的雙欄高度也依賴實際版面。 */
-    if (target === 'tech' && state.data && typeof drawChart === 'function') {
+    if (target === 'tech' && state.data) {
       // 等瀏覽器完成 layout 再畫，否則量到的寬度仍是 0
-      requestAnimationFrame(function () { drawChart(); });
+      requestAnimationFrame(function () {
+        if (typeof drawChart === 'function') drawChart();
+        layoutFibLabels();
+      });
     }
     return target;
   }

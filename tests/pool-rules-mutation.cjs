@@ -18,6 +18,44 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+const sleepSab = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(sleepSab, 0, 0, ms);
+}
+
+/**
+ * Windows 上短時間連續寫檔偶爾會遇到防毒／索引器短暫鎖檔，
+ * 噴出 UNKNOWN (errno -4094) / EPERM / EBUSY。加上短退避重試，
+ * 避免變異測試因為系統檔案鎖而假失敗或無法還原。
+ */
+function writeFileSafe(filePath, content, encoding = 'utf8') {
+  const buf = Buffer.from(String(content), encoding);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    let fd = null;
+    try {
+      fd = fs.openSync(filePath, 'w');
+      let written = 0;
+      while (written < buf.length) {
+        written += fs.writeSync(fd, buf, written, buf.length - written);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch {}
+      }
+      if (!e || !['UNKNOWN', 'EPERM', 'EBUSY', 'EACCES'].includes(e.code)) {
+        throw e;
+      }
+      sleepSync(25 + attempt * 20);
+    }
+  }
+  throw lastErr;
+}
+
 const ROOT = path.join(__dirname, '..');
 const POOL = path.join(ROOT, 'lib', 'pool.js');
 const SCREENER = path.join(ROOT, 'lib', 'screener.js');
@@ -56,8 +94,8 @@ function fileMutation(label, file, from, to) {
     apply() {
       const orig = fs.readFileSync(file, 'utf8');
       if (!orig.includes(from)) throw new Error(`找不到替換目標：${from.slice(0, 60)}`);
-      fs.writeFileSync(file, orig.replace(from, to), 'utf8');
-      return () => fs.writeFileSync(file, orig, 'utf8');
+      writeFileSafe(file, orig.replace(from, to), 'utf8');
+      return () => writeFileSafe(file, orig, 'utf8');
     },
   });
 }
@@ -154,8 +192,8 @@ mutations.push({
     const orig = fs.readFileSync(SNAPSHOT, 'utf8');
     const obj = JSON.parse(orig);
     obj.symbols.push({ symbol: 'GOOG', name: 'Alphabet Inc. (Class C)', sector: 'Communication Services' });
-    fs.writeFileSync(SNAPSHOT, JSON.stringify(obj, null, 2) + '\n', 'utf8');
-    return () => fs.writeFileSync(SNAPSHOT, orig, 'utf8');
+    writeFileSafe(SNAPSHOT, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+    return () => writeFileSafe(SNAPSHOT, orig, 'utf8');
   },
 });
 
@@ -166,8 +204,8 @@ mutations.push({
     const orig = fs.readFileSync(SNAPSHOT, 'utf8');
     const obj = JSON.parse(orig);
     obj.symbols.push({ symbol: 'BABA', name: 'Alibaba Group', sector: 'Consumer Discretionary' });
-    fs.writeFileSync(SNAPSHOT, JSON.stringify(obj, null, 2) + '\n', 'utf8');
-    return () => fs.writeFileSync(SNAPSHOT, orig, 'utf8');
+    writeFileSafe(SNAPSHOT, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+    return () => writeFileSafe(SNAPSHOT, orig, 'utf8');
   },
 });
 

@@ -434,6 +434,29 @@
       return ah - bh;
     });
 
+    /* 找出四象限與全域極值點，作為常駐標籤的優先候選 */
+    var extremeKeys = {};
+    var quadBest = {};
+    var maxRatio = -Infinity, minRatio = Infinity, maxMom = -Infinity, minMom = Infinity;
+    var maxRatioK = null, minRatioK = null, maxMomK = null, minMomK = null;
+    d.points.forEach(function (p) {
+      if (!(p.trail && p.trail.length)) return;
+      var dist = Math.hypot((p.ratio || 100) - 100, (p.momentum || 100) - 100);
+      var q = p.quadrant || 'unknown';
+      if (!quadBest[q] || dist > quadBest[q].dist) quadBest[q] = { key: p.key, dist: dist };
+      if (p.ratio > maxRatio) { maxRatio = p.ratio; maxRatioK = p.key; }
+      if (p.ratio < minRatio) { minRatio = p.ratio; minRatioK = p.key; }
+      if (p.momentum > maxMom) { maxMom = p.momentum; maxMomK = p.key; }
+      if (p.momentum < minMom) { minMom = p.momentum; minMomK = p.key; }
+    });
+    Object.keys(quadBest).forEach(function (q) { extremeKeys[quadBest[q].key] = true; });
+    if (maxRatioK) extremeKeys[maxRatioK] = true;
+    if (minRatioK) extremeKeys[minRatioK] = true;
+    if (maxMomK) extremeKeys[maxMomK] = true;
+    if (minMomK) extremeKeys[minMomK] = true;
+
+    var labelCandidates = [];
+
     ordered.forEach(function (p) {
       var isActive = p.key === activeKey;
       var dim = activeKey && !isActive;
@@ -478,20 +501,74 @@
         ctx.stroke();
       }
 
-      /* 標籤：高亮時一定顯示；否則只在空間允許時顯示，避免擠成一團 */
-      var showLabel = isActive || trail.length > 0;
-      if (showLabel) {
-        ctx.globalAlpha = dim ? 0.3 : 1;
-        var lx = hx + (hx > cX ? 9 : -9);
-        ctx.textAlign = hx > cX ? 'left' : 'right';
-        ctx.textBaseline = 'middle';
-        ctx.font = (isActive ? '700 ' : '600 ') + '11px -apple-system, "Segoe UI", "PingFang TC", sans-serif';
-        ctx.fillStyle = '#101828';
-        ctx.fillText(p.short || p.key, lx, hy);
-        ctx.font = '10px ui-monospace, monospace';
-        ctx.fillStyle = '#667085';
-        ctx.fillText(p.key, lx, hy + 12);
+      /* 收集標籤候選，稍後依優先序做 2D 碰撞過濾 */
+      if (isActive || trail.length > 0) {
+        labelCandidates.push({
+          p: p,
+          hx: hx,
+          hy: hy,
+          isActive: isActive,
+          dim: dim,
+          isExtreme: !!extremeKeys[p.key],
+          dist: Math.hypot((p.ratio || 100) - 100, (p.momentum || 100) - 100),
+        });
       }
+    });
+
+    /* 2D Bounding Box 標籤碰撞過濾：isActive > 四象限極值 > 其餘（外圍優先） */
+    labelCandidates.sort(function (a, b) {
+      var pa = a.isActive ? 2 : (a.isExtreme ? 1 : 0);
+      var pb = b.isActive ? 2 : (b.isExtreme ? 1 : 0);
+      if (pa !== pb) return pb - pa;
+      return b.dist - a.dist;
+    });
+
+    /* 保護 (100, 100) 中心原點十字不被文字直接蓋住 */
+    var placedBoxes = [[cX - 8, cY - 8, cX + 8, cY + 8]];
+    function boxesOverlap(a, b) {
+      return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    }
+
+    labelCandidates.forEach(function (item) {
+      var p = item.p;
+      var hx = item.hx, hy = item.hy;
+      var isActive = item.isActive;
+      var right = hx > cX;
+      var lx = hx + (right ? 9 : -9);
+      var f1 = (isActive ? '700 ' : '600 ') + '11px -apple-system, "Segoe UI", "PingFang TC", sans-serif';
+      var f2 = '10px ui-monospace, monospace';
+      var t1 = p.short || p.key;
+      var t2 = p.key;
+
+      ctx.font = f1;
+      var w1 = ctx.measureText(t1).width;
+      ctx.font = f2;
+      var w2 = ctx.measureText(t2).width;
+      var maxW = Math.max(w1, w2);
+
+      var box = [
+        right ? lx - 2 : lx - maxW - 2,
+        hy - 7,
+        right ? lx + maxW + 2 : lx + 2,
+        hy + 18,
+      ];
+
+      var collides = false;
+      for (var bi = 0; bi < placedBoxes.length; bi++) {
+        if (boxesOverlap(box, placedBoxes[bi])) { collides = true; break; }
+      }
+      if (collides && !isActive) return;
+
+      placedBoxes.push(box);
+      ctx.globalAlpha = item.dim ? 0.3 : 1;
+      ctx.textAlign = right ? 'left' : 'right';
+      ctx.textBaseline = 'middle';
+      ctx.font = f1;
+      ctx.fillStyle = '#101828';
+      ctx.fillText(t1, lx, hy);
+      ctx.font = f2;
+      ctx.fillStyle = '#667085';
+      ctx.fillText(t2, lx, hy + 12);
     });
 
     ctx.globalAlpha = 1;
@@ -1064,7 +1141,13 @@
        回到本頁時，Treemap 的畫布也必須重繪。 */
     if (global.RrgTreemap && global.RrgTreemap.enter) global.RrgTreemap.enter();
 
-    if (started) return;   /* 回到本頁不重抓；有快取也幾乎是瞬間 */
+    if (started) {
+      if (state.data) {
+        if (global.requestAnimationFrame) global.requestAnimationFrame(drawChart);
+        else drawChart();
+      }
+      return;   /* 回到本頁不重抓；有快取也幾乎是瞬間 */
+    }
     started = true;
     if (!el.canvas) cacheEl();
     bindControls();

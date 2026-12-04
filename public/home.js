@@ -78,6 +78,7 @@
     analysis: null,         // CHART 態的 /api/analyze 完整回應
     kline: null,            // CHART 態的 K 線
     klineBusy: false,
+    klineSeq: 0,            // 單調請求序號，防止快切時舊回應覆寫新標的
     curInd: null,           // 目前展開的指標鍵
   };
 
@@ -537,12 +538,16 @@
 
     var el = $('hcSym');
     if (el) el.textContent = sym;
+    syncFullLink(sym);
 
     loadChartData(sym);
   }
 
   /** 回到 NEWS 態 */
   function backToNews() {
+    closeOverlay();
+    state.klineSeq += 1;
+    state.klineBusy = false;
     setMode('news');
     state.symbol = null;
     state.analysis = null;
@@ -553,7 +558,7 @@
   }
 
   function loadChartData(sym) {
-    if (state.klineBusy) return;
+    var mySeq = ++state.klineSeq;
     state.klineBusy = true;
 
     var tf = TF_MAP[state.tf];
@@ -575,15 +580,46 @@
 
     Promise.all([klineP.catch(function (e) { return { ok: false, error: e }; }), analyP])
       .then(function (r) {
+        if (mySeq !== state.klineSeq) return;
         state.klineBusy = false;
         var kl = r[0];
         var an = r[1];
+        if (kl && kl.ok !== false) state.kline = kl;
+        else state.kline = null;
         if (an && an.ok !== false && an.meta) state.analysis = an;
 
         renderChartHead(an, kl);
         renderKline(kl, an);
         renderIndStrip(an);
+        if (ovEls && !ovEls.wrap.hidden) renderOverlayChart();
       });
+  }
+
+  function ensureFullLink() {
+    var link = $('hcFullLink');
+    if (link) return link;
+    var bar = document.querySelector('#homeChartWrap .hc-bar');
+    if (!bar) return null;
+    link = document.createElement('a');
+    link.id = 'hcFullLink';
+    link.className = 'hc-full-link';
+    link.textContent = '完整技術分析 →';
+    link.href = '#/stock/' + encodeURIComponent(state.symbol || '');
+    link.style.cssText = 'font-size:12.5px;font-weight:600;color:var(--brand,#1d4ed8);text-decoration:none;white-space:nowrap;';
+    var expandBtn = $('hcExpand');
+    if (expandBtn && expandBtn.parentNode === bar) {
+      bar.insertBefore(link, expandBtn);
+    } else {
+      bar.appendChild(link);
+    }
+    return link;
+  }
+
+  function syncFullLink(sym) {
+    var link = ensureFullLink();
+    if (!link) return;
+    var target = sym || state.symbol || '';
+    link.href = target ? '#/stock/' + encodeURIComponent(target) : '#/predict';
   }
 
   function renderChartHead(an, kl) {
@@ -600,8 +636,10 @@
       chgEl.className = 'hc-chg ' + dirClass(chg);
     }
     /* 標題行也放一次代碼：從左欄點進來時，使用者要能確認自己點對了 */
+    var resolvedSym = meta.symbol || state.symbol || '—';
     var symEl = $('hcSym');
-    if (symEl) symEl.textContent = (meta.symbol || state.symbol || '—');
+    if (symEl) symEl.textContent = resolvedSym;
+    syncFullLink(meta.symbol || state.symbol || '');
   }
 
   /* ============================================================
@@ -615,6 +653,222 @@
      但**幾何計算是共用的**：這裡用 lib/pattern-core 的 candle 幾何
      與同樣的「viewBox 寬度 ≈ 渲染寬度」原則（見 §3.7 的教訓）。
      ============================================================ */
+
+  function fmtVol(v) {
+    if (v == null || !isFinite(v) || v <= 0) return '—';
+    var n = Number(v);
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(Math.round(n));
+  }
+
+  function fmtDateShort(t) {
+    var d = new Date(t);
+    var mm = String(d.getMonth() + 1);
+    var dd = String(d.getDate());
+    return d.getFullYear() + '/' + mm + '/' + dd;
+  }
+
+  /**
+   * 繪製 SVG K 線（含底部成交量副圖 + 隱藏十字準星群組）。
+   * 成交量柱使用 <line class="hc-vol-bar">，確保 svg 內 <rect> 計數只對應 K 線實體。
+   */
+  function buildKlineSvg(kl, W, H) {
+    var candles = kl.candles || [];
+    var n = candles.length;
+
+    var maxV = 0;
+    candles.forEach(function (c) {
+      if (c.v != null && isFinite(c.v) && c.v > maxV) maxV = c.v;
+    });
+    var hasVol = maxV > 0;
+
+    var PAD = { l: 8, r: 58, t: 10, b: 20 };
+    var iw = W - PAD.l - PAD.r;
+    var volH = hasVol ? Math.max(36, Math.round(H * 0.18)) : 0;
+    var volGap = hasVol ? 8 : 0;
+    var ih = Math.max(80, H - PAD.t - PAD.b - volH - volGap);
+    var volTop = PAD.t + ih + volGap;
+    var volBot = volTop + volH;
+
+    var hi = -Infinity;
+    var lo = Infinity;
+    candles.forEach(function (c) {
+      if (c.h > hi) hi = c.h;
+      if (c.l < lo) lo = c.l;
+    });
+    /* 加 4% 邊距：不加的話最高／最低那根會貼在框線上，看起來像被切掉 */
+    var span = (hi - lo) || (hi * 0.02) || 1;
+    hi += span * 0.04;
+    lo -= span * 0.04;
+    span = hi - lo;
+
+    var step = iw / n;
+    var bw = Math.max(1, Math.min(9, step * 0.68));
+
+    var x = function (i) { return PAD.l + i * step + step / 2; };
+    var y = function (v) { return PAD.t + (hi - v) / span * ih; };
+
+    var body = '';
+    if (hasVol) {
+      body += '<line x1="' + PAD.l + '" y1="' + (volTop - 4).toFixed(1)
+        + '" x2="' + (W - PAD.r) + '" y2="' + (volTop - 4).toFixed(1)
+        + '" stroke="var(--border)" stroke-width="1"/>';
+      body += '<text x="' + (W - PAD.r + 6) + '" y="' + (volTop + 9).toFixed(1)
+        + '" fill="var(--text-3)" font-size="9.5" font-family="var(--mono)">'
+        + esc(fmtVol(maxV)) + '</text>';
+    }
+
+    var volBody = '';
+    candles.forEach(function (c, i) {
+      var up = c.c >= c.o;
+      var col = up ? 'var(--up)' : 'var(--down)';
+      var xc = x(i);
+      /* 影線 */
+      body += '<line x1="' + xc.toFixed(1) + '" y1="' + y(c.h).toFixed(1)
+        + '" x2="' + xc.toFixed(1) + '" y2="' + y(c.l).toFixed(1)
+        + '" stroke="' + col + '" stroke-width="1"/>';
+      /* 實體：開收相等時給 1px 高度，否則那根會完全消失 */
+      var yo = y(Math.max(c.o, c.c));
+      var ycl = y(Math.min(c.o, c.c));
+      var hgt = Math.max(1, ycl - yo);
+      body += '<rect x="' + (xc - bw / 2).toFixed(1) + '" y="' + yo.toFixed(1)
+        + '" width="' + bw.toFixed(1) + '" height="' + hgt.toFixed(1)
+        + '" fill="' + col + '"/>';
+
+      if (hasVol && c.v != null && c.v > 0) {
+        var vh = Math.max(1, (c.v / maxV) * volH);
+        volBody += '<line class="hc-vol-bar" x1="' + xc.toFixed(1) + '" y1="' + volBot.toFixed(1)
+          + '" x2="' + xc.toFixed(1) + '" y2="' + (volBot - vh).toFixed(1)
+          + '" stroke="' + col + '" stroke-width="' + bw.toFixed(1) + '" opacity="0.42"/>';
+      }
+    });
+
+    if (hasVol) {
+      body += '<g class="hc-vol-group">' + volBody + '</g>';
+    }
+
+    /* 現價線（虛線） */
+    var last = candles[n - 1];
+    var lastY = y(last.c);
+    var lastCol = last.c >= last.o ? 'var(--up)' : 'var(--down)';
+    body += '<line x1="' + PAD.l + '" y1="' + lastY.toFixed(1)
+      + '" x2="' + (W - PAD.r) + '" y2="' + lastY.toFixed(1)
+      + '" stroke="' + lastCol + '" stroke-width="1" stroke-dasharray="3 3" opacity=".7"/>';
+    body += '<text x="' + (W - PAD.r + 6) + '" y="' + (lastY + 4).toFixed(1)
+      + '" fill="' + lastCol + '" font-size="11" font-family="var(--mono)">'
+      + esc(fmtPx(last.c)) + '</text>';
+
+    /* 高／低標尺 */
+    body += '<text x="' + (W - PAD.r + 6) + '" y="' + (y(hi) + 10).toFixed(1)
+      + '" fill="var(--text-3)" font-size="10" font-family="var(--mono)">' + esc(fmtPx(hi)) + '</text>';
+    body += '<text x="' + (W - PAD.r + 6) + '" y="' + (y(lo) - 2).toFixed(1)
+      + '" fill="var(--text-3)" font-size="10" font-family="var(--mono)">' + esc(fmtPx(lo)) + '</text>';
+
+    /* 日期軸：頭尾各一個，中間一個 */
+    [[0, 'start'], [Math.floor(n / 2), 'middle'], [n - 1, 'end']].forEach(function (pair) {
+      var idx = pair[0];
+      var anchor = pair[1] === 'start' ? 'start' : (pair[1] === 'end' ? 'end' : 'middle');
+      body += '<text x="' + x(idx).toFixed(1) + '" y="' + (H - 5)
+        + '" fill="var(--text-3)" font-size="10" text-anchor="' + anchor + '">'
+        + esc(fmtDateShort(candles[idx].t)) + '</text>';
+    });
+
+    /* 十字準星群組（預設隱藏，由滑鼠/觸控移動控制） */
+    body += '<g class="hc-xh" style="display:none;pointer-events:none">'
+      + '<line class="hc-xh-v" x1="0" y1="' + PAD.t + '" x2="0" y2="' + (hasVol ? volBot : PAD.t + ih)
+      + '" stroke="var(--text-3)" stroke-width="1" stroke-dasharray="2 2"/>'
+      + '<line class="hc-xh-h" x1="' + PAD.l + '" y1="0" x2="' + (W - PAD.r) + '" y2="0"'
+      + ' stroke="var(--text-3)" stroke-width="1" stroke-dasharray="2 2"/>'
+      + '<circle class="hc-xh-dot" cx="0" cy="0" r="3.5" fill="var(--brand,#1d4ed8)" stroke="#fff" stroke-width="1.2"/>'
+      + '</g>';
+
+    var svgHtml = '<svg class="hc-svg" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H
+      + '" role="img" aria-label="' + esc((state.symbol || '') + ' ' + (TF_MAP[state.tf] || {}).label + ' K 線圖') + '">'
+      + body + '</svg>';
+
+    return {
+      svgHtml: svgHtml,
+      layout: {
+        W: W, H: H, PAD: PAD, iw: iw, ih: ih,
+        hi: hi, lo: lo, span: span, step: step, n: n, hasVol: hasVol,
+      },
+    };
+  }
+
+  function attachSvgCrosshair(plotBox, kl, layout) {
+    if (!plotBox || !kl || !kl.candles || !kl.candles.length) return;
+    var svg = plotBox.querySelector('svg.hc-svg');
+    var tip = plotBox.querySelector('.hc-hover-tip');
+    var xh = svg ? svg.querySelector('.hc-xh') : null;
+    if (!svg || !tip || !xh) return;
+
+    var xhV = xh.querySelector('.hc-xh-v');
+    var xhH = xh.querySelector('.hc-xh-h');
+    var xhDot = xh.querySelector('.hc-xh-dot');
+    var candles = kl.candles;
+    var n = layout.n;
+
+    function showAtClientX(clientX) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect || !rect.width) return;
+      var vx = (clientX - rect.left) * (layout.W / rect.width);
+      var idx = Math.floor((vx - layout.PAD.l) / layout.step);
+      if (idx < 0) idx = 0;
+      if (idx >= n) idx = n - 1;
+
+      var c = candles[idx];
+      var xc = layout.PAD.l + idx * layout.step + layout.step / 2;
+      var yc = layout.PAD.t + (layout.hi - c.c) / layout.span * layout.ih;
+
+      xh.style.display = '';
+      if (xhV) { xhV.setAttribute('x1', xc.toFixed(1)); xhV.setAttribute('x2', xc.toFixed(1)); }
+      if (xhH) { xhH.setAttribute('y1', yc.toFixed(1)); xhH.setAttribute('y2', yc.toFixed(1)); }
+      if (xhDot) { xhDot.setAttribute('cx', xc.toFixed(1)); xhDot.setAttribute('cy', yc.toFixed(1)); }
+
+      var prevC = idx > 0 ? candles[idx - 1].c : c.o;
+      var chgPct = prevC ? ((c.c - prevC) / prevC) * 100 : null;
+      var parts = [
+        '<b>' + esc(fmtDateShort(c.t)) + '</b>',
+        '開 ' + esc(fmtPx(c.o)) + ' 高 ' + esc(fmtPx(c.h)),
+        '低 ' + esc(fmtPx(c.l)) + ' 收 ' + esc(fmtPx(c.c)),
+      ];
+      if (chgPct != null && isFinite(chgPct)) {
+        parts.push('漲跌 ' + esc(fmtPct(chgPct)));
+      }
+      if (layout.hasVol && c.v != null && c.v > 0) {
+        parts.push('量 ' + esc(fmtVol(c.v)));
+      }
+      tip.innerHTML = parts.join(' · ');
+      tip.hidden = false;
+
+      if (xc < layout.W * 0.45) {
+        tip.style.left = 'auto';
+        tip.style.right = (layout.PAD.r + 6) + 'px';
+      } else {
+        tip.style.right = 'auto';
+        tip.style.left = (layout.PAD.l + 4) + 'px';
+      }
+    }
+
+    function hide() {
+      xh.style.display = 'none';
+      tip.hidden = true;
+    }
+
+    svg.addEventListener('mousemove', function (e) {
+      showAtClientX(e.clientX);
+    });
+    svg.addEventListener('mouseleave', hide);
+    svg.addEventListener('touchstart', function (e) {
+      if (e.touches && e.touches[0]) showAtClientX(e.touches[0].clientX);
+    }, { passive: true });
+    svg.addEventListener('touchmove', function (e) {
+      if (e.touches && e.touches[0]) showAtClientX(e.touches[0].clientX);
+    }, { passive: true });
+    svg.addEventListener('touchend', hide);
+  }
 
   function renderKline(kl, an) {
     var wrap = $('hcCanvasWrap');
@@ -632,85 +886,11 @@
     }
 
     var W = Math.max(320, wrap.clientWidth || 640);
-    var H = 280;
-    var PAD = { l: 8, r: 56, t: 10, b: 20 };
-    var iw = W - PAD.l - PAD.r;
-    var ih = H - PAD.t - PAD.b;
-
-    var hi = -Infinity;
-    var lo = Infinity;
-    candles.forEach(function (c) {
-      if (c.h > hi) hi = c.h;
-      if (c.l < lo) lo = c.l;
-    });
-    /* 加 4% 邊距：不加的話最高／最低那根會貼在框線上，看起來像被切掉 */
-    var span = (hi - lo) || (hi * 0.02) || 1;
-    hi += span * 0.04;
-    lo -= span * 0.04;
-    span = hi - lo;
-
+    var H = 300;
+    var built = buildKlineSvg(kl, W, H);
     var n = candles.length;
-    var step = iw / n;
-    var bw = Math.max(1, Math.min(9, step * 0.68));
 
-    var x = function (i) { return PAD.l + i * step + step / 2; };
-    var y = function (v) { return PAD.t + (hi - v) / span * ih; };
-
-    var body = '';
-    candles.forEach(function (c, i) {
-      var up = c.c >= c.o;
-      var col = up ? 'var(--up)' : 'var(--down)';
-      var xc = x(i);
-      /* 影線 */
-      body += '<line x1="' + xc.toFixed(1) + '" y1="' + y(c.h).toFixed(1)
-        + '" x2="' + xc.toFixed(1) + '" y2="' + y(c.l).toFixed(1)
-        + '" stroke="' + col + '" stroke-width="1"/>';
-      /* 實體：開收相等時給 1px 高度，否則那根會完全消失 */
-      var yo = y(Math.max(c.o, c.c));
-      var ycl = y(Math.min(c.o, c.c));
-      var hgt = Math.max(1, ycl - yo);
-      body += '<rect x="' + (xc - bw / 2).toFixed(1) + '" y="' + yo.toFixed(1)
-        + '" width="' + bw.toFixed(1) + '" height="' + hgt.toFixed(1)
-        + '" fill="' + col + '"/>';
-    });
-
-    /* 現價線（虛線）。為什麼要畫：CHART 態的圖沒有游標時，
-       使用者需要用「最後一根的收盤」對照右側的價格標尺。 */
-    var last = candles[n - 1];
-    var lastY = y(last.c);
-    var lastCol = last.c >= last.o ? 'var(--up)' : 'var(--down)';
-    body += '<line x1="' + PAD.l + '" y1="' + lastY.toFixed(1)
-      + '" x2="' + (W - PAD.r) + '" y2="' + lastY.toFixed(1)
-      + '" stroke="' + lastCol + '" stroke-width="1" stroke-dasharray="3 3" opacity=".7"/>';
-    body += '<text x="' + (W - PAD.r + 6) + '" y="' + (lastY + 4).toFixed(1)
-      + '" fill="' + lastCol + '" font-size="11" font-family="var(--mono)">'
-      + esc(fmtPx(last.c)) + '</text>';
-
-    /* 高／低標尺 */
-    body += '<text x="' + (W - PAD.r + 6) + '" y="' + (y(hi) + 10).toFixed(1)
-      + '" fill="var(--text-3)" font-size="10" font-family="var(--mono)">' + esc(fmtPx(hi)) + '</text>';
-    body += '<text x="' + (W - PAD.r + 6) + '" y="' + (y(lo) - 2).toFixed(1)
-      + '" fill="var(--text-3)" font-size="10" font-family="var(--mono)">' + esc(fmtPx(lo)) + '</text>';
-
-    /* 日期軸：頭尾各一個，中間一個。三個就夠 ——
-       更多標籤在窄螢幕上會互相重疊，反而讀不出日期。 */
-    var fmtDate = function (t) {
-      var d = new Date(t);
-      var mm = String(d.getMonth() + 1);
-      var dd = String(d.getDate());
-      return d.getFullYear() + '/' + mm + '/' + dd;
-    };
-    [[0, 'start'], [Math.floor(n / 2), 'middle'], [n - 1, 'end']].forEach(function (pair) {
-      var idx = pair[0];
-      var anchor = pair[1] === 'start' ? 'start' : (pair[1] === 'end' ? 'end' : 'middle');
-      body += '<text x="' + x(idx).toFixed(1) + '" y="' + (H - 6)
-        + '" fill="var(--text-3)" font-size="10" text-anchor="' + anchor + '">'
-        + esc(fmtDate(candles[idx].t)) + '</text>';
-    });
-
-    /* ⚠ viewBox 寬度必須等於渲染寬度（規格 §3.7 明列的既有坑）。
-       若寫死 viewBox="0 0 640 280" 而容器是 900px，整張圖會被放大
-       1.4 倍，字級也跟著放大 —— 看起來像「字變大了」，實際是縮放。 */
+    /* ⚠ viewBox 寬度必須等於渲染寬度（規格 §3.7 明列的既有坑）。 */
     var legend = '<div class="hc-legend">'
       + '<span>' + esc(kl.rangeLabel || '') + '　' + (kl.bars || n) + ' 根</span>'
       + (kl.adj && kl.adj !== 'none'
@@ -720,9 +900,183 @@
       + '</div>';
 
     wrap.innerHTML = legend
-      + '<svg class="hc-svg" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H
-      + '" role="img" aria-label="' + esc((state.symbol || '') + ' ' + (TF_MAP[state.tf] || {}).label + ' K 線圖') + '">'
-      + body + '</svg>';
+      + '<div class="hc-plot-box" style="position:relative;width:100%;">'
+      + built.svgHtml
+      + '<div class="hc-hover-tip" hidden style="position:absolute;top:6px;left:12px;pointer-events:none;background:rgba(15,23,42,.9);color:#f8fafc;padding:4px 8px;border-radius:6px;font-size:11.5px;line-height:1.4;font-family:var(--mono,monospace);white-space:nowrap;z-index:4;box-shadow:0 4px 12px rgba(0,0,0,.18);"></div>'
+      + '</div>';
+
+    var plotBox = wrap.querySelector('.hc-plot-box');
+    attachSvgCrosshair(plotBox, kl, built.layout);
+  }
+
+  /* ============================================================
+     全螢幕放大檢視（#homeChartOverlay）
+     ============================================================ */
+
+  var ovEls = null;
+  var ovRo = null;
+  var ovTrap = null;
+
+  function buildOverlay() {
+    if (ovEls) return ovEls;
+    var wrap = document.createElement('div');
+    wrap.id = 'homeChartOverlay';
+    wrap.className = 'hc-overlay';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.setAttribute('aria-labelledby', 'hcOvTitle');
+    wrap.hidden = true;
+
+    wrap.innerHTML = ''
+      + '<div class="hc-ov-panel">'
+      +   '<div class="hc-ov-head">'
+      +     '<div class="hc-ov-meta">'
+      +       '<h2 class="hc-ov-title" id="hcOvTitle">—</h2>'
+      +       '<span class="hc-ov-px" id="hcOvPx">—</span>'
+      +       '<span class="hc-ov-chg" id="hcOvChg">—</span>'
+      +     '</div>'
+      +     '<div class="hc-ov-actions">'
+      +       '<div class="hc-tf hc-ov-tf" role="group" aria-label="放大圖週期切換">'
+      +         '<button type="button" class="hc-tf-btn" data-ovtf="1h">1H</button>'
+      +         '<button type="button" class="hc-tf-btn" data-ovtf="1d">1D</button>'
+      +         '<button type="button" class="hc-tf-btn" data-ovtf="1wk">1W</button>'
+      +       '</div>'
+      +       '<a id="hcOvStockLink" class="hc-ov-link" href="#/predict">完整技術分析 →</a>'
+      +       '<button type="button" id="hcOvClose" class="hc-ov-close" aria-label="關閉放大圖表">✕</button>'
+      +     '</div>'
+      +   '</div>'
+      +   '<div class="hc-ov-body" id="hcOvBody"></div>'
+      + '</div>';
+
+    document.body.appendChild(wrap);
+
+    /* 若外部 CSS 尚未定義 #homeChartOverlay，補齊最小可用全螢幕樣式 */
+    try {
+      var cs = window.getComputedStyle(wrap);
+      if (cs && cs.position !== 'fixed') {
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+        var p = wrap.querySelector('.hc-ov-panel');
+        if (p) p.style.cssText = 'background:var(--surface,#fff);border-radius:12px;width:100%;max-width:1280px;height:min(88vh,760px);display:flex;flex-direction:column;padding:14px 16px;box-shadow:0 20px 50px rgba(0,0,0,.25);';
+        var hd = wrap.querySelector('.hc-ov-head');
+        if (hd) hd.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--border,#e2e8f0);';
+        var bd = wrap.querySelector('.hc-ov-body');
+        if (bd) bd.style.cssText = 'flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding-top:10px;';
+      }
+    } catch (e) { /* ignore */ }
+
+    ovEls = {
+      wrap: wrap,
+      title: $('hcOvTitle'),
+      px: $('hcOvPx'),
+      chg: $('hcOvChg'),
+      link: $('hcOvStockLink'),
+      close: $('hcOvClose'),
+      body: $('hcOvBody'),
+    };
+
+    ovEls.close.addEventListener('click', closeOverlay);
+    wrap.addEventListener('click', function (e) {
+      if (e.target === wrap) closeOverlay();
+    });
+    ovEls.link.addEventListener('click', function () {
+      closeOverlay();
+    });
+
+    Array.prototype.forEach.call(wrap.querySelectorAll('[data-ovtf]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var tf = btn.getAttribute('data-ovtf');
+        if (!tf || tf === state.tf) return;
+        setTf(tf);
+        syncOverlayTf();
+        if (state.symbol) loadChartData(state.symbol);
+      });
+    });
+
+    if (typeof window.ResizeObserver === 'function') {
+      ovRo = new window.ResizeObserver(function () {
+        if (ovEls && !ovEls.wrap.hidden) renderOverlayChart();
+      });
+      ovRo.observe(ovEls.body);
+    }
+
+    return ovEls;
+  }
+
+  function syncOverlayTf() {
+    if (!ovEls) return;
+    Array.prototype.forEach.call(ovEls.wrap.querySelectorAll('[data-ovtf]'), function (b) {
+      var on = b.getAttribute('data-ovtf') === state.tf;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function renderOverlayChart() {
+    if (!ovEls || ovEls.wrap.hidden) return;
+    var sym = state.symbol || '—';
+    ovEls.title.textContent = sym;
+    var pxEl = $('hcPx');
+    var chgEl = $('hcChg');
+    ovEls.px.textContent = pxEl ? pxEl.textContent : '—';
+    ovEls.chg.textContent = chgEl ? chgEl.textContent : '—';
+    ovEls.chg.className = 'hc-ov-chg ' + (chgEl ? chgEl.className.replace(/\bhc-chg\b/g, '').trim() : '');
+    ovEls.link.href = state.symbol ? '#/stock/' + encodeURIComponent(state.symbol) : '#/predict';
+    syncOverlayTf();
+
+    var body = ovEls.body;
+    var kl = state.kline;
+    if (!kl || !kl.ok || !kl.candles || kl.candles.length < 2) {
+      body.innerHTML = '<p class="re-body">' + (state.klineBusy ? '正在載入 K 線…' : '目前沒有可放大的 K 線資料') + '</p>';
+      return;
+    }
+
+    var W = Math.max(360, body.clientWidth || 960);
+    var H = Math.max(320, (body.clientHeight || 480) - 34);
+    var built = buildKlineSvg(kl, W, H);
+    var legend = '<div class="hc-legend">'
+      + '<span>' + esc(kl.rangeLabel || '') + '　' + (kl.bars || kl.candles.length) + ' 根</span>'
+      + (kl.adj && kl.adj !== 'none'
+        ? '<span class="hc-adj" title="已依配息／拆股前復權">復權</span>'
+        : '<span class="hc-adj is-none" title="未復權：除息日前的價位會偏高">未復權</span>')
+      + '</div>';
+
+    body.innerHTML = legend
+      + '<div class="hc-plot-box hc-ov-plot" style="position:relative;width:100%;">'
+      + built.svgHtml
+      + '<div class="hc-hover-tip" hidden style="position:absolute;top:6px;left:12px;pointer-events:none;background:rgba(15,23,42,.9);color:#f8fafc;padding:4px 8px;border-radius:6px;font-size:12px;line-height:1.4;font-family:var(--mono,monospace);white-space:nowrap;z-index:4;box-shadow:0 4px 12px rgba(0,0,0,.18);"></div>'
+      + '</div>';
+
+    var plotBox = body.querySelector('.hc-plot-box');
+    attachSvgCrosshair(plotBox, kl, built.layout);
+  }
+
+  function openOverlay() {
+    if (!state.symbol) return;
+    var e = buildOverlay();
+    e.wrap.hidden = false;
+    document.body.classList.add('rs-locked');
+    if (ovTrap) {
+      try { ovTrap(); } catch (err) { /* ignore */ }
+      ovTrap = null;
+    }
+    if (window.SA && typeof SA.trapFocus === 'function') {
+      ovTrap = SA.trapFocus(e.wrap, closeOverlay);
+    }
+    renderOverlayChart();
+    if (e.close && e.close.focus) e.close.focus();
+  }
+
+  function closeOverlay() {
+    if (!ovEls || ovEls.wrap.hidden) return;
+    ovEls.wrap.hidden = true;
+    document.body.classList.remove('rs-locked');
+    if (ovTrap) {
+      try { ovTrap(); } catch (err) { /* ignore */ }
+      ovTrap = null;
+    } else {
+      var ex = $('hcExpand');
+      if (ex && ex.focus) { try { ex.focus(); } catch (e) {} }
+    }
   }
 
   /* ============================================================
@@ -924,16 +1278,17 @@
 
     var ex = $('hcExpand');
     if (ex) {
-      ex.addEventListener('click', function () {
-        /* 規格 §3.7 的放大 overlay 屬獨立工作項；在它落地前，
-           按鈕要給出明確回應而不是靜默無動作。 */
-        SA.setStatus('放大檢視尚未啟用', 'warn');
-      });
+      ex.addEventListener('click', openOverlay);
     }
 
-    /* Esc 返回新聞。手機沒有 Esc，所以返回鍵是主路徑，這只是鍵盤加速。 */
+    /* Esc：若放大視窗開啟，先關放大視窗；否則返回新聞。 */
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      if (ovEls && !ovEls.wrap.hidden) {
+        e.preventDefault();
+        closeOverlay();
+        return;
+      }
       if (state.mode !== 'chart') return;
       if (!location.hash || location.hash.indexOf('#/home') !== 0) return;
       backToNews();
@@ -1016,6 +1371,8 @@
   SA.home = {
     openChart: openChart,
     backToNews: backToNews,
+    openOverlay: openOverlay,
+    closeOverlay: closeOverlay,
     setTab: setTab,
     setTf: setTf,
     setMode: setMode,

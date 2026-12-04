@@ -118,21 +118,27 @@
     return head + (rows || '<p class="re-body">本次取不到評分資料。</p>');
   }
 
-  function renderRailEnv(data) {
+  var HIDE_RIGHT_RAIL_ROUTES = { screen: true, tracker: true, rrg: true, home: true };
+  var lastPulseData = null;
+
+  function getActiveRouteName() {
+    var wb = $('workbench');
+    if (wb && wb.getAttribute('data-route')) return wb.getAttribute('data-route');
+    if (window.SA && typeof SA.currentRoute === 'function') return SA.currentRoute().name;
+    return 'predict';
+  }
+
+  function syncRightRail(routeName) {
     var rail = $('railRight');
-    var body = $('railRightBody');
-    if (!rail || !body) return;
-    var items = (data && data.items) || [];
-    /* 沒資料時要「主動收回」右欄，不能只是 return。
-       否則上一次成功加的 .is-rail-right-on 會留著，
-       形成一條 300px 的空欄位。 */
-    if (!items.length) {
+    var wb = $('workbench');
+    if (!rail) return;
+    var route = routeName || getActiveRouteName();
+    var items = (lastPulseData && lastPulseData.items) || [];
+    if (HIDE_RIGHT_RAIL_ROUTES[route] || !items.length) {
       rail.hidden = true;
-      var wb0 = $('workbench');
-      if (wb0) wb0.classList.remove('is-rail-right-on');
+      if (wb) wb.classList.remove('is-rail-right-on');
       return;
     }
-    body.innerHTML = railEnvHtml(data);
     rail.hidden = false;
     /* ── 為什麼要同步通知 .workbench ─────────────────────────────
        grid 的軌道數是寫在容器上的，子元素 hidden 不會讓軌道消失。
@@ -140,8 +146,24 @@
        「兩欄」的版面被擠成一條細長的空殼（內容在 0 寬的軌道裡）。
        反過來，只加類別而不解除 hidden 也不行：那會留下 300px 空白。
        兩件事必須成對發生，所以放在同一處、緊鄰彼此。 */
-    var wb = $('workbench');
     if (wb) wb.classList.add('is-rail-right-on');
+  }
+
+  function renderRailEnv(data) {
+    var rail = $('railRight');
+    var body = $('railRightBody');
+    if (!rail || !body) return;
+    lastPulseData = data || null;
+    var items = (data && data.items) || [];
+    /* 沒資料時要「主動收回」右欄，不能只是 return。
+       否則上一次成功加的 .is-rail-right-on 會留著，
+       形成一條 300px 的空欄位。 */
+    if (!items.length) {
+      syncRightRail();
+      return;
+    }
+    body.innerHTML = railEnvHtml(data);
+    syncRightRail();
   }
 
   function renderPulse(data) {
@@ -152,6 +174,9 @@
     var items = (data && data.items) || [];
     inner.innerHTML = items.map(pulseItemHtml).join('');
     bar.hidden = false;
+    if (window.SA && typeof SA.updateStickyHeights === 'function') {
+      SA.updateStickyHeights();
+    }
 
     /* 右欄同步（同一份資料，不額外請求） */
     renderRailEnv(data);
@@ -197,10 +222,11 @@
            .is-rail-right-on，若這次失敗而不清掉，使用者會看到一個
            300px 寬、標題寫著「延伸資訊」卻空無一物的欄位。
            那比沒有右欄更糟——它看起來像壞掉。 */
-        var wb = $('workbench');
-        var rail = $('railRight');
-        if (wb) wb.classList.remove('is-rail-right-on');
-        if (rail) rail.hidden = true;
+        lastPulseData = null;
+        syncRightRail();
+        if (window.SA && typeof SA.updateStickyHeights === 'function') {
+          SA.updateStickyHeights();
+        }
       });
   }
 
@@ -353,16 +379,27 @@
 
   function isMobile() { return window.innerWidth <= MOBILE_BP; }
 
+  var releaseDrawerTrap = null;
+
   function setDrawer(open) {
     var rail = $('railLeft');
     var backdrop = $('railBackdrop');
     var toggle = $('railToggle');
+    var wasOpen = !!(rail && rail.classList.contains('is-open'));
     if (rail) rail.classList.toggle('is-open', open);
     if (backdrop) {
       backdrop.hidden = !open;
       backdrop.classList.toggle('is-shown', open);
     }
     if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && !wasOpen && rail && window.SA && typeof SA.trapFocus === 'function') {
+      if (releaseDrawerTrap) releaseDrawerTrap();
+      releaseDrawerTrap = SA.trapFocus(rail, closeDrawer);
+    } else if (!open && wasOpen && releaseDrawerTrap) {
+      var rel = releaseDrawerTrap;
+      releaseDrawerTrap = null;
+      rel(isMobile() ? toggle : null);
+    }
   }
 
   function closeDrawer() { setDrawer(false); }
@@ -436,6 +473,7 @@
     render: renderPulse,
     refreshRail: refreshRail,
     loadRailQuotes: loadRailQuotes,
+    syncRightRail: syncRightRail,
     sparkPath: sparkPath,
     railItemHtml: railItemHtml,
     isMobile: isMobile,

@@ -413,7 +413,7 @@
       state.error = null;
       state.loading = false;
       resetView();
-      render();
+      render({ syncPanel: true });
       return Promise.resolve();
     }
     if (state.loading) return Promise.resolve();
@@ -452,7 +452,7 @@
       state.data = body || null;
       state.dataIv = ivKey;
       resetView();
-      render();
+      render({ syncPanel: true });
     }).catch(function (err) {
       state.loading = false;
       if (state.interval !== ivKey) return;
@@ -506,8 +506,10 @@
 
   /* ---------------- 主渲染 ---------------- */
 
-  function render() {
-    renderPanel();
+  function render(opts) {
+    if (state.panelOpen || (opts && opts.syncPanel)) {
+      renderPanel();
+    }
 
     var cv = $('cmxCanvas');
     var tip = $('cmxTip');
@@ -734,18 +736,17 @@
 
   function setupCanvas() {
     var cv = $('cmxCanvas');
-    var dpr = global.devicePixelRatio || 1;
+    var dpr = Math.min(global.devicePixelRatio || 1, 2);
     var rect = cv.getBoundingClientRect();
-    /*
-     * 高度寫死不用 rect.height：
-     * 容器在 CSS 裡是 aspect-ratio，但首幀（尤其切換標的後）
-     * rect.height 可能是 0，畫出來會是一片空白而且不報錯。
-     */
     var w = Math.max(320, rect.width || 640);
     var h = Math.max(240, Math.min(420, Math.round(w * 0.42)));
     cv.style.height = h + 'px';
-    cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
+    var targetW = Math.round(w * dpr);
+    var targetH = Math.round(h * dpr);
+    if (cv.width !== targetW || cv.height !== targetH) {
+      cv.width = targetW;
+      cv.height = targetH;
+    }
     var ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { cv: cv, ctx: ctx, w: w, h: h };
@@ -1060,6 +1061,10 @@
     }
     if (first < 0) return;
 
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
     if (ch.kind !== 'range') {
       ctx.fillStyle = 'rgba(29,78,216,.055)';
       ctx.beginPath();
@@ -1076,19 +1081,13 @@
       ctx.closePath();
       ctx.fill();
     }
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(padL, padT, plotW, plotH);
-    ctx.clip();
     linePlot(ctx, up, xOf, yOf, C.channel, 1.5);
     linePlot(ctx, lo, xOf, yOf, C.channel, 1.5);
     ctx.setLineDash([6, 4]);
     linePlot(ctx, mid, xOf, yOf, C.channelMid, 1.1);
     ctx.setLineDash([]);
-    ctx.restore();
 
-    /* 起點圓點 + 型態標籤 */
-    ctx.save();
+    /* 起點圓點 + 型態標籤（受繪圖區裁切保護） */
     ctx.font = '10px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -1102,12 +1101,41 @@
         : ch.kind === 'down' ? '下降通道'
           : '近期通道';
       var tw = ctx.measureText(tag).width;
+      var ty0 = Math.max(padT + 8, Math.min(padT + plotH - 8, y0));
       ctx.fillStyle = 'rgba(255,255,255,.85)';
-      ctx.fillRect(xOf(first) + 5, y0 - 7, tw + 4, 13);
+      ctx.fillRect(xOf(first) + 5, ty0 - 7, tw + 4, 13);
       ctx.fillStyle = C.channel;
-      ctx.fillText(tag, xOf(first) + 7, y0);
+      ctx.fillText(tag, xOf(first) + 7, ty0);
     }
     ctx.restore();
+  }
+
+  function resolveFibLabelY(items, minY, maxY, minGap) {
+    if (!items || !items.length) return items;
+    var gap = minGap == null ? 14 : minGap;
+    items.sort(function (a, b) { return a.y - b.y; });
+    for (var i = 0; i < items.length; i++) {
+      var prev = i > 0 ? items[i - 1].ty : -Infinity;
+      items[i].ty = Math.max(minY, Math.max(items[i].y, prev + gap));
+    }
+    var last = items[items.length - 1];
+    if (last.ty > maxY) {
+      last.ty = maxY;
+      for (var j = items.length - 2; j >= 0; j--) {
+        if (items[j].ty > items[j + 1].ty - gap) {
+          items[j].ty = items[j + 1].ty - gap;
+        }
+      }
+      if (items[0].ty < minY) {
+        items[0].ty = minY;
+        for (var k = 1; k < items.length; k++) {
+          if (items[k].ty < items[k - 1].ty + gap) {
+            items[k].ty = Math.min(maxY, items[k - 1].ty + gap);
+          }
+        }
+      }
+    }
+    return items;
   }
 
   function drawFib(ctx, fibs, anchor, xOf, yOf, start, n, padL, plotW, padT, plotH) {
@@ -1118,6 +1146,7 @@
     ctx.font = '10px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    var labelItems = [];
     keys.forEach(function (k) {
       var price = fibs[k];
       if (price == null || !isFinite(price)) return;
@@ -1132,14 +1161,29 @@
       ctx.lineTo(right, y);
       ctx.stroke();
       ctx.setLineDash([]);
-
-      var label = k + '  ' + fmt(price);
-      var tw = ctx.measureText(label).width;
-      ctx.fillStyle = 'rgba(255,255,255,.85)';
-      ctx.fillRect(right - tw - 6, y - 7, tw + 5, 13);
-      ctx.fillStyle = em ? C.fibEmph : C.fib;
-      ctx.fillText(label, right - tw - 3, y);
+      labelItems.push({ y: y, ty: y, em: em, label: k + '  ' + fmt(price) });
     });
+
+    resolveFibLabelY(labelItems, padT + 8, bottom - 8, 14);
+    labelItems.forEach(function (it) {
+      var tw = ctx.measureText(it.label).width;
+      if (Math.abs(it.ty - it.y) > 0.6) {
+        ctx.save();
+        ctx.globalAlpha = 0.4;
+        ctx.strokeStyle = it.em ? C.fibEmph : C.fib;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(right - tw - 7, it.ty);
+        ctx.lineTo(right - tw - 12, it.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.fillRect(right - tw - 6, it.ty - 7, tw + 5, 13);
+      ctx.fillStyle = it.em ? C.fibEmph : C.fib;
+      ctx.fillText(it.label, right - tw - 3, it.ty);
+    });
+
     /* 錨點起算位置 */
     if (anchor && anchor.refIdx != null) {
       var ri = anchor.refIdx - start;
@@ -1159,9 +1203,13 @@
     var right = padL + plotW;
     var bottom = padT + plotH;
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
     ctx.font = '10px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    var placedLabels = [];
     (gaps || []).forEach(function (g) {
       var idx = g.idx - start;
       if (idx < 0 || idx >= n) return;
@@ -1176,8 +1224,24 @@
       ctx.setLineDash([4, 3]);
       ctx.strokeRect(x, Math.min(yTop, yBot), span, Math.max(2, Math.abs(yBot - yTop)));
       ctx.setLineDash([]);
-      ctx.fillStyle = up ? C.gapUp : C.gapDown;
-      ctx.fillText((up ? '↑缺 ' : '↓缺 ') + fmt(g.size), x + 2, Math.min(yTop, yBot) - 6);
+      var txt = (up ? '↑缺 ' : '↓缺 ') + fmt(g.size);
+      var tw = ctx.measureText(txt).width;
+      var lx = Math.min(right - tw - 3, x + 2);
+      var ly = Math.max(padT + 7, Math.min(bottom - 7, Math.min(yTop, yBot) - 6));
+      for (var p = 0; p < placedLabels.length; p++) {
+        var b = placedLabels[p];
+        if (lx < b.x1 + 3 && lx + tw > b.x0 - 3 && Math.abs(ly - b.y) < 12) {
+          ly = Math.min(bottom - 7, b.y + 12);
+        }
+      }
+      var clashes = placedLabels.some(function (b) {
+        return lx < b.x1 + 2 && lx + tw > b.x0 - 2 && Math.abs(ly - b.y) < 11;
+      });
+      if (!clashes) {
+        placedLabels.push({ x0: lx, x1: lx + tw, y: ly });
+        ctx.fillStyle = up ? C.gapUp : C.gapDown;
+        ctx.fillText(txt, lx, ly);
+      }
     });
     (ibs || []).forEach(function (idx0) {
       var idx = idx0 - start;
@@ -1374,6 +1438,52 @@
       var c2 = $('cmxCanvas');
       if (c2) c2.style.cursor = '';
     });
+
+    /* 鍵盤操作（與 #priceChart 對齊）：+/- 縮放、左右方向鍵平移、0 重置 */
+    function zoomCenter(factor) {
+      var g = state.geom;
+      if (!g || !g.total) return;
+      var oldCount = g.count;
+      var minB = Math.min(30, g.total);
+      var next = Math.max(minB, Math.min(g.total, Math.round(oldCount * factor)));
+      if (next === oldCount) return;
+      var anchorAbs = g.start + oldCount * 0.5;
+      var newStart = Math.max(0, Math.min(g.total - next, Math.round(anchorAbs - next * 0.5)));
+      state.view.count = next >= g.total ? null : next;
+      state.view.start = newStart;
+      render();
+    }
+    function panBars(delta) {
+      var g = state.geom;
+      if (!g || !g.total) return;
+      if (g.count >= g.total) return;
+      var ns = Math.max(0, Math.min(g.total - g.count, g.start + delta));
+      if (ns === state.view.start) return;
+      state.view.start = ns;
+      render();
+    }
+    cv.addEventListener('keydown', function (ev) {
+      var g = state.geom;
+      if (!g) return;
+      if (ev.key === '+' || ev.key === '=') {
+        ev.preventDefault();
+        zoomCenter(1 / 1.25);
+      } else if (ev.key === '-' || ev.key === '_') {
+        ev.preventDefault();
+        zoomCenter(1.25);
+      } else if (ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        panBars(-Math.max(1, Math.round(g.count * 0.2)));
+      } else if (ev.key === 'ArrowRight') {
+        ev.preventDefault();
+        panBars(Math.max(1, Math.round(g.count * 0.2)));
+      } else if (ev.key === '0') {
+        ev.preventDefault();
+        state.view.count = null;
+        state.view.start = 0;
+        render();
+      }
+    });
   }
 
   /* ---------------- 事件綁定 ---------------- */
@@ -1416,7 +1526,7 @@
           x.classList.toggle('active', on);
           x.setAttribute('aria-selected', on ? 'true' : 'false');
         });
-        render();
+        render({ syncPanel: true });
       });
     }
 
@@ -1638,7 +1748,7 @@
         x.setAttribute('aria-selected', on ? 'true' : 'false');
       });
     }
-    render();
+    render({ syncPanel: true });
     return true;
   }
 

@@ -108,6 +108,7 @@ const DEFAULT_E2E = [
      ④ 三套分頁鉤子不撞名（.sub-tab / .home-tab / .sc-tab）。
      預設打 5199，須帶 BASE_URL 或在 5199 上跑。 */
   'tests/e2e-screen-tabs.cjs',
+  'tests/e2e-stage2-fixes.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

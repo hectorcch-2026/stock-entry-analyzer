@@ -28,6 +28,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
+const zlib = require('zlib');
+const crypto = require('crypto');
 
 const yahoo = require('./lib/datasource');
 const analyzer = require('./lib/analyzer');
@@ -580,6 +582,71 @@ const LIB_STATIC_ALLOW = new Set([
 ]);
 const LIB_DIR = path.join(__dirname, 'lib');
 
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest']);
+const STATIC_COMPRESS_THRESHOLD = 1024;
+const STATIC_COMPRESS_CACHE = new Map();
+const STATIC_COMPRESS_CACHE_MAX = 128;
+
+function negotiateEncoding(req, ext, rawLen) {
+  if (!COMPRESSIBLE_EXTS.has(ext) || rawLen <= STATIC_COMPRESS_THRESHOLD) return 'raw';
+  const ae = String((req && req.headers && req.headers['accept-encoding']) || '').toLowerCase();
+  if (!ae) return 'raw';
+  if (/\bbr\b(?!\s*;\s*q=0(?:\.0+)?\b)/.test(ae)) return 'br';
+  if (/\bgzip\b(?!\s*;\s*q=0(?:\.0+)?\b)/.test(ae)) return 'gzip';
+  return 'raw';
+}
+
+function sendStaticBuffer(req, res, buf, ext, extraHeaders) {
+  const compressible = COMPRESSIBLE_EXTS.has(ext);
+  const encoding = negotiateEncoding(req, ext, buf.length);
+  const hash = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 20);
+  const etag = `"${hash}-${encoding}"`;
+
+  const headers = Object.assign({
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    ETag: etag,
+  }, extraHeaders || {});
+
+  if (compressible) headers.Vary = 'Accept-Encoding';
+
+  const inm = String((req && req.headers && req.headers['if-none-match']) || '').trim();
+  if (inm) {
+    const matched = inm === '*' || inm.split(',').some((t) => t.trim().replace(/^W\//i, '') === etag);
+    if (matched) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+  }
+
+  const sendFinal = (outBuf, outEnc) => {
+    if (outEnc !== 'raw') headers['Content-Encoding'] = outEnc;
+    else headers.ETag = `"${hash}-raw"`;
+    headers['Content-Length'] = outBuf.length;
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') return res.end();
+    res.end(outBuf);
+  };
+
+  if (encoding === 'raw') return sendFinal(buf, 'raw');
+
+  const cacheKey = `${hash}:${encoding}`;
+  const cached = STATIC_COMPRESS_CACHE.get(cacheKey);
+  if (cached) return sendFinal(cached, encoding);
+
+  const onCompressed = (err, outBuf) => {
+    if (err || !outBuf) return sendFinal(buf, 'raw');
+    if (STATIC_COMPRESS_CACHE.size >= STATIC_COMPRESS_CACHE_MAX) STATIC_COMPRESS_CACHE.clear();
+    STATIC_COMPRESS_CACHE.set(cacheKey, outBuf);
+    sendFinal(outBuf, encoding);
+  };
+
+  if (encoding === 'br') {
+    zlib.brotliCompress(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } }, onCompressed);
+  } else {
+    zlib.gzip(buf, { level: 6 }, onCompressed);
+  }
+}
+
 /** 靜態檔案服務 */
 function serveStatic(req, res, pathname) {
   let rel = pathname === '/' ? '/index.html' : pathname;
@@ -589,12 +656,8 @@ function serveStatic(req, res, pathname) {
     if (!LIB_STATIC_ALLOW.has(pathname)) return sendError(res, 404, 'NOT_FOUND', '頁面不存在');
     return fs.readFile(path.join(LIB_DIR, path.basename(pathname)), (e, buf) => {
       if (e) return sendError(res, 404, 'NOT_FOUND', '頁面不存在');
-      res.writeHead(200, {
-        'Content-Type': MIME['.js'],
-        // 與其他靜態資源同級：這支改了就是策略改了，不該被瀏覽器長期快取
-        'Cache-Control': 'public, max-age=300',
-      });
-      res.end(buf);
+      // 與其他靜態資源同級：這支改了就是策略改了，不該被瀏覽器長期快取
+      sendStaticBuffer(req, res, buf, '.js', { 'Cache-Control': 'public, max-age=300' });
     });
   }
 
@@ -633,13 +696,12 @@ function serveStatic(req, res, pathname) {
       }
       return fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, html) => {
         if (e2) return sendError(res, 404, 'NOT_FOUND', '頁面不存在');
-        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
-        res.end(html);
+        sendStaticBuffer(req, res, html, '.html', { 'Cache-Control': 'no-cache' });
       });
     }
     const ext = path.extname(file).toLowerCase();
     const base = path.basename(file);
-    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+    const headers = {};
 
     // Service Worker 必須「不快取（或極短快取）」，否則更新永遠不會生效。
     // 瀏覽器對 sw.js 預設有 24 小時快取上限，需明確覆寫。
@@ -656,8 +718,7 @@ function serveStatic(req, res, pathname) {
       headers['Cache-Control'] = 'public, max-age=3600';
     }
 
-    res.writeHead(200, headers);
-    res.end(buf);
+    sendStaticBuffer(req, res, buf, ext, headers);
   });
 }
 

@@ -302,6 +302,7 @@ function buildAnalyzeFixture(symbol) {
     console.log('\nG. 快取壞掉時仍能正常查詢');
 
     await page.goto(BASE + '/?symbol=TESTX', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => Boolean(window.SA && window.SA.swr), { timeout: 30000 });
     await page.waitForTimeout(2500);
 
     const corrupt = await page.evaluate(() => {

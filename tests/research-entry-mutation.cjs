@@ -111,11 +111,9 @@ const MUTATIONS = [
   {
     name: 'M4 當前標的改回「state.data 優先」（換檔會研究到上一檔）',
     file: 'public/app.js',
-    from: '  function currentDetailSymbol() {\n    var m = /^#\\/detail\\/([^/?]+)/.exec(location.hash || \'\');',
-    to: '  function currentDetailSymbol() {\n'
-      + '    if (state.data && state.data.meta && state.data.meta.symbol) '
-      + 'return String(state.data.meta.symbol).toUpperCase();\n'
-      + '    var m = /^#\\/detail\\/([^/?]+)/.exec(location.hash || \'\');',
+    re: /(function currentDetailSymbol\(\)\s*\{[\s\S]{0,400}?)(var m = \/\^#\\\/\(\?:detail\|stock\)\\\/\(\[\^\/\?\]\+\)\/\.exec\(location\.hash \|\| ''\);)/,
+    to: '$1if (state.data && state.data.meta && state.data.meta.symbol) '
+      + 'return String(state.data.meta.symbol).toUpperCase();\n    $2',
     expect: 'F4',
   },
   {

@@ -21,6 +21,8 @@
     dict: null,
     dictGroup: 'all',
     loading: false,
+    tab: 'overview',
+    llmInterp: null,
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -481,6 +483,7 @@
     return SA.api('/api/macro' + (force ? '?refresh=1' : ''))
       .then(function (d) {
         state.macro = d;
+        state.llmInterp = null;
 
         renderMacroTable(d.series);
         renderFomc(d.fomc);
@@ -525,6 +528,8 @@
   /* ---------------- 分頁 ---------------- */
 
   function switchTab(name) {
+    if (name !== 'overview' && name !== 'dict' && name !== 'interpret') name = 'overview';
+    state.tab = name;
     var tabs = document.querySelectorAll('.mh-tab');
     Array.prototype.forEach.call(tabs, function (b) {
       var on = b.getAttribute('data-mtab') === name;
@@ -536,6 +541,15 @@
     Object.keys(panels).forEach(function (k) {
       if (panels[k]) panels[k].hidden = k !== name;
     });
+
+    if (name === 'overview' && global.MacroCharts && typeof global.MacroCharts.redrawAll === 'function') {
+      var raf = global.requestAnimationFrame || function (fn) { return setTimeout(fn, 0); };
+      raf(function () {
+        if (global.MacroCharts && typeof global.MacroCharts.redrawAll === 'function') {
+          global.MacroCharts.redrawAll();
+        }
+      });
+    }
 
     // 切到資料字典時才載入（避免多打一次 API）
     if (name === 'dict' && !state.dict) {
@@ -579,7 +593,9 @@
     return SA.api(qs)
       .then(function (d) {
         if (d && d.interpretation) {
-          renderInterp(d.interpretation, d.llm || null);
+          if (state.macro) state.macro.interpretation = d.interpretation;
+          state.llmInterp = d.llm || null;
+          renderInterp(d.interpretation, state.llmInterp);
         }
       })
       .catch(function (err) {
@@ -650,17 +666,17 @@
         renderMacroTable(state.macro.series);
         renderFomc(state.macro.fomc);
         renderLimits(state.macro.limitations);
-        renderInterp(state.macro.interpretation, null);
+        renderInterp(state.macro.interpretation, state.llmInterp);
         var t = $('macroTitle');
         var s = $('macroSub');
         if (t) t.textContent = '宏觀經濟儀表板';
         if (s) s.textContent = '資料來源：FRED（聖路易斯聯準銀行）＋ Federal Reserve';
         setStamp('資料時間 ' + new Date(state.macro.generatedAt).toLocaleString('zh-TW', { hour12: false }));
-        switchTab('overview');
+        switchTab(state.tab || 'overview');
         return;
       }
 
-      switchTab('overview');
+      switchTab(state.tab || 'overview');
       loadMacro(false);
     },
   });

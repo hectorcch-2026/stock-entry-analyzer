@@ -10,7 +10,8 @@
 (function (global) {
   'use strict';
 
-  var SA = {};
+  var SA = global.SA || {};
+  global.SA = SA;
 
   /* ---------------- 格式化 ---------------- */
   SA.fmt = function (v, d) {
@@ -123,6 +124,153 @@
     var bar = document.getElementById('offlineBar');
     if (bar) bar.hidden = true;
   };
+
+  /**
+   * 顯示標準錯誤卡（依 prefixId 尋找 #id、#idTitle、#idMessage、#idHint）
+   * 供 vcp.js 等模組共用，避免各自重複 DOM 操作。
+   */
+  SA.showError = function (prefixId, info) {
+    var box = document.getElementById(prefixId);
+    if (!box) return;
+    info = info || {};
+    var titleEl = document.getElementById(prefixId + 'Title');
+    var msgEl = document.getElementById(prefixId + 'Message');
+    var hintEl = document.getElementById(prefixId + 'Hint');
+    if (titleEl && info.title) titleEl.textContent = info.title;
+    if (msgEl) msgEl.textContent = info.message || '';
+    if (hintEl) hintEl.textContent = info.hint || '';
+    box.hidden = false;
+  };
+
+  SA.hideError = function (prefixId) {
+    var box = document.getElementById(prefixId);
+    if (box) box.hidden = true;
+  };
+
+  /**
+   * 焦點鎖定（Focus Trap）：
+   *   - 記住觸發前的 document.activeElement
+   *   - 將 Tab / Shift+Tab 限制在 container 內的可聚焦元素間循環
+   *   - 按 Escape 時呼叫 onClose()
+   *   - 回傳 release(returnFocusTo?) 清理監聽並還原焦點
+   */
+  SA.trapFocus = function (container, onClose) {
+    if (!container) return function () {};
+    var prevFocus = document.activeElement;
+    var released = false;
+    var FOCUSABLE_SEL = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+    function getFocusables() {
+      var nodes = container.querySelectorAll(FOCUSABLE_SEL);
+      var list = [];
+      for (var i = 0; i < nodes.length; i += 1) {
+        var el = nodes[i];
+        if (el.getClientRects().length === 0) continue;
+        var cs = global.getComputedStyle ? global.getComputedStyle(el) : null;
+        if (cs && (cs.visibility === 'hidden' || cs.display === 'none')) continue;
+        list.push(el);
+      }
+      return list;
+    }
+
+    function safeFocus(el) {
+      if (!el || typeof el.focus !== 'function') return;
+      try { el.focus({ preventScroll: true }); }
+      catch (e) { try { el.focus(); } catch (e2) { /* 忽略 */ } }
+    }
+
+    if (!container.contains(document.activeElement)) {
+      var initial = getFocusables();
+      if (initial.length) safeFocus(initial[0]);
+      else if (container.tabIndex >= 0 || container.hasAttribute('tabindex')) safeFocus(container);
+    }
+
+    function onKeyDown(e) {
+      if (released) return;
+      if (e.key === 'Escape') {
+        if (typeof onClose === 'function') onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      var items = getFocusables();
+      if (!items.length) {
+        e.preventDefault();
+        return;
+      }
+      var first = items[0];
+      var last = items[items.length - 1];
+      var active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !container.contains(active)) {
+          e.preventDefault();
+          safeFocus(last);
+        }
+      } else {
+        if (active === last || !container.contains(active)) {
+          e.preventDefault();
+          safeFocus(first);
+        }
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown, true);
+
+    return function release(returnFocusTo) {
+      if (released) return;
+      released = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      var target = returnFocusTo !== undefined ? returnFocusTo : prevFocus;
+      if (target && document.contains && document.contains(target)) {
+        var cs = global.getComputedStyle ? global.getComputedStyle(target) : null;
+        if (!cs || (cs.display !== 'none' && cs.visibility !== 'hidden')) {
+          safeFocus(target);
+        }
+      }
+    };
+  };
+
+  /* ---------------- Sticky 層高度動態量測 ---------------- */
+  function measureStickyHeights() {
+    var root = document.documentElement;
+    if (!root) return;
+    var topbar = document.querySelector('.topbar');
+    var pulseBar = document.getElementById('pulseBar');
+    var subTabs = document.querySelector('.sub-tabs');
+    var headerH = topbar ? Math.round(topbar.getBoundingClientRect().height) : 62;
+    if (!headerH || headerH < 1) headerH = 62;
+    var pulseH = 0;
+    if (pulseBar && !pulseBar.hidden) {
+      pulseH = Math.round(pulseBar.getBoundingClientRect().height);
+    }
+    root.style.setProperty('--header-h', headerH + 'px');
+    root.style.setProperty('--pulse-h', pulseH + 'px');
+    if (subTabs) {
+      var stH = Math.round(subTabs.getBoundingClientRect().height);
+      if (stH > 0) root.style.setProperty('--subtabs-h', stH + 'px');
+    }
+  }
+
+  SA.updateStickyHeights = measureStickyHeights;
+
+  function initStickyObserver() {
+    measureStickyHeights();
+    if (typeof global.ResizeObserver === 'function') {
+      var ro = new global.ResizeObserver(function () { measureStickyHeights(); });
+      var topbar = document.querySelector('.topbar');
+      var pulseBar = document.getElementById('pulseBar');
+      var subTabs = document.querySelector('.sub-tabs');
+      if (topbar) ro.observe(topbar);
+      if (pulseBar) ro.observe(pulseBar);
+      if (subTabs) ro.observe(subTabs);
+    }
+    global.addEventListener('resize', measureStickyHeights);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initStickyObserver);
+  } else {
+    initStickyObserver();
+  }
 
   /* ---------------- 路由 ---------------- */
   /**
@@ -312,6 +460,9 @@
       r = { name: 'screen', symbol: null, query: { tab: 'vcp' } };
     }
 
+    var wb = document.getElementById('workbench');
+    if (wb) wb.setAttribute('data-route', r.name);
+
     var view = r.name === 'home' ? 'home'
       : r.name === 'screen' ? 'screen'
       : (r.name === 'tracker' ? 'tracker'
@@ -319,6 +470,9 @@
           : (r.name === 'rrg' ? 'rrg' : (r.name === 'watch' ? 'watch' : 'chart'))));
     showView(view);
     setActiveNav(r.name);
+    if (SA.pulse && typeof SA.pulse.syncRightRail === 'function') {
+      SA.pulse.syncRightRail(r.name);
+    }
     /*
      * 簽章要含 query。
      *

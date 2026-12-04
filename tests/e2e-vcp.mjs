@@ -107,8 +107,16 @@ ok(/不是買進訊號/.test(copy.disclaimer), '頂部明講「不是買進訊�
   `「${copy.disclaimer.slice(0, 30)}…」`);
 ok(copy.hardDocs === 4, '硬門檻說明有 4 條', `${copy.hardDocs} 條`);
 ok(copy.rankDocs === 3, '排序說明有 3 條', `${copy.rankDocs} 條`);
-ok(copy.hardTitles.every((s) => s.startsWith('!')), '4 條硬門檻標題都帶 !');
-ok(copy.rankTitles.every((s) => s.startsWith('!')), '3 條排序標題都帶 !');
+ok(
+  copy.hardTitles.length === 4 && copy.hardTitles.every((s) => s.length > 0 && !s.startsWith('!') && /[\u4e00-\u9fff]/.test(s)),
+  '4 條硬門檻標題無 ! 前綴且含繁體中文',
+  copy.hardTitles.join(' / ')
+);
+ok(
+  copy.rankTitles.length === 3 && copy.rankTitles.every((s) => s.length > 0 && !s.startsWith('!') && /[\u4e00-\u9fff]/.test(s)),
+  '3 條排序標題無 ! 前綴且含繁體中文',
+  copy.rankTitles.join(' / ')
+);
 
 ok(/門檻|資格/.test(copy.fullText) && /排序/.test(copy.fullText),
   '頁面同時說明「資格」與「排序」兩層');

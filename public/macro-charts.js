@@ -34,6 +34,7 @@
     rates: null,
     ratesLoading: false,
     lastFocus: null,
+    needsRedraw: false,
   };
 
   /* ---------------- 共用：讀 CSS 變數 ---------------- */
@@ -117,10 +118,76 @@
     return { min: min, max: max };
   }
 
-  function drawChart(cv, chart) {
+  function isCanvasVisible(cv, card) {
+    if (!cv) return false;
+    var vm = $('viewMacro');
+    if (vm && vm.hidden) return false;
+    var to = $('tabOverview');
+    if (to && to.hidden) return false;
     var wrap = cv.parentNode;
-    var cssW = (wrap && wrap.clientWidth) || 640;
-    cssW = Math.max(280, cssW);
+    if (!wrap || wrap.clientWidth === 0) return false;
+    if (card && card.offsetParent === null) return false;
+    if (!card && cv.offsetParent === null) return false;
+    return true;
+  }
+
+  function ensureTip(wrap) {
+    if (!wrap) return null;
+    var tip = wrap.querySelector('.mc-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'mc-tip';
+      tip.hidden = true;
+      wrap.appendChild(tip);
+    }
+    return tip;
+  }
+
+  function positionTip(tip, wrap, anchorX, anchorY) {
+    if (!tip || !wrap) return;
+    tip.hidden = false;
+    var wrapW = wrap.clientWidth || 300;
+    var wrapH = wrap.clientHeight || 200;
+    var tipW = tip.offsetWidth || 170;
+    var tipH = tip.offsetHeight || 64;
+    var gap = 10;
+    var left = anchorX + gap;
+    if (left + tipW > wrapW - 4) left = anchorX - tipW - gap;
+    if (left < 4) left = 4;
+    var top = anchorY - tipH / 2;
+    if (top + tipH > wrapH - 4) top = wrapH - tipH - 4;
+    if (top < 4) top = 4;
+    tip.style.left = Math.round(left) + 'px';
+    tip.style.top = Math.round(top) + 'px';
+  }
+
+  function nearestPoint(pts, targetTs) {
+    if (!pts || !pts.length) return null;
+    var lo = 0;
+    var hi = pts.length - 1;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (Date.parse(pts[mid].date) < targetTs) lo = mid + 1;
+      else hi = mid;
+    }
+    var best = pts[lo];
+    var bestDiff = Math.abs(Date.parse(best.date) - targetTs);
+    if (lo > 0) {
+      var prev = pts[lo - 1];
+      var dPrev = Math.abs(Date.parse(prev.date) - targetTs);
+      if (dPrev < bestDiff) best = prev;
+    }
+    return best;
+  }
+
+  function drawChart(cv, chart, hoverX) {
+    var wrap = cv.parentNode;
+    var card = wrap && wrap.parentNode;
+    if (!isCanvasVisible(cv, card)) {
+      state.needsRedraw = true;
+      return;
+    }
+    var cssW = Math.max(280, wrap.clientWidth);
     var cssH = Math.max(180, Math.min(Math.round(cssW * 0.42), 300));
     var sc = setupCanvas(cv, cssW, cssH);
     var ctx = sc.ctx;
@@ -139,6 +206,7 @@
     }
 
     if (!okSeries.length) {
+      cv._mcPlot = null;
       ctx.fillStyle = cText3;
       ctx.font = '13px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
@@ -172,6 +240,8 @@
 
     function X(ts) { return padL + ((ts - tMin) / (tMax - tMin)) * plotW; }
     function Y(v) { return padT + plotH - ((v - dom.min) / (dom.max - dom.min)) * plotH; }
+
+    cv._mcPlot = { type: 'chart', chart: chart, okSeries: okSeries, tMin: tMin, tMax: tMax, dom: dom, padL: padL, padT: padT, plotW: plotW, plotH: plotH };
 
     /* --- 水平格線 + y 軸標籤 --- */
     var ticks = 4;
@@ -248,6 +318,53 @@
       ctx.fillStyle = LINE_COLORS[k % LINE_COLORS.length];
       ctx.fill();
     }
+
+    /* --- 十字線與最近點高亮 --- */
+    if (hoverX != null && isFinite(hoverX)) {
+      var clampedX = Math.max(padL, Math.min(padL + plotW, hoverX));
+      var targetTs = tMin + ((clampedX - padL) / plotW) * (tMax - tMin);
+      var bestTs = null;
+      var bestDist = Infinity;
+      var snaps = [];
+      for (var si = 0; si < okSeries.length; si++) {
+        var np = nearestPoint(okSeries[si].points, targetTs);
+        snaps.push(np);
+        if (np) {
+          var ts = Date.parse(np.date);
+          var df = Math.abs(ts - targetTs);
+          if (df < bestDist) { bestDist = df; bestTs = ts; }
+        }
+      }
+      if (bestTs !== null) {
+        var snapX = X(bestTs);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(16,24,40,0.32)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(Math.round(snapX) + 0.5, padT);
+        ctx.lineTo(Math.round(snapX) + 0.5, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        for (var sk = 0; sk < okSeries.length; sk++) {
+          var pt = nearestPoint(okSeries[sk].points, bestTs);
+          snaps[sk] = pt;
+          if (!pt || pt.value == null || !isFinite(pt.value)) continue;
+          var px = X(Date.parse(pt.date));
+          var py = Y(pt.value);
+          ctx.beginPath();
+          ctx.arc(px, py, 4, 0, Math.PI * 2);
+          ctx.fillStyle = LINE_COLORS[sk % LINE_COLORS.length];
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        return { snapX: snapX, bestTs: bestTs, snaps: snaps };
+      }
+    }
+    return null;
   }
 
   /* ============================================================
@@ -308,7 +425,10 @@
     Array.prototype.forEach.call(cards, function (card, idx) {
       var chart = result.charts[idx];
       var cv = card.querySelector('canvas');
-      if (cv && chart) drawChart(cv, chart);
+      if (cv && chart) {
+        bindCanvasHover(cv);
+        drawChart(cv, chart);
+      }
     });
   }
 
@@ -329,9 +449,14 @@
       + (a.asOf ? '（' + fmtDateFull(a.asOf) + '）' : '');
   }
 
-  function drawRateChart(cv, res) {
+  function drawRateChart(cv, res, hoverX) {
     var wrap = cv.parentNode;
-    var cssW = Math.max(300, (wrap && wrap.clientWidth) || 640);
+    var card = wrap && wrap.parentNode;
+    if (!isCanvasVisible(cv, card)) {
+      state.needsRedraw = true;
+      return;
+    }
+    var cssW = Math.max(300, wrap.clientWidth);
     var cssH = Math.max(200, Math.min(Math.round(cssW * 0.40), 300));
     var sc = setupCanvas(cv, cssW, cssH);
     var ctx = sc.ctx;
@@ -347,6 +472,7 @@
 
     var pts = (res.points || []).filter(function (p) { return p.available && p.impliedRate != null; });
     if (!pts.length) {
+      cv._mcPlot = null;
       ctx.fillStyle = cText3;
       ctx.font = '13px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
@@ -431,6 +557,8 @@
     }
     ctx.stroke();
 
+    cv._mcPlot = { type: 'rates', res: res, coords: coords, padL: padL, padT: padT, plotW: plotW, plotH: plotH };
+
     for (var m = 0; m < coords.length; m++) {
       ctx.beginPath();
       ctx.arc(coords[m].x, coords[m].y, 3, 0, Math.PI * 2);
@@ -451,6 +579,35 @@
       if (n % every !== 0 && n !== coords.length - 1) continue;
       ctx.fillText(coords[n].p.quarter, coords[n].x, padT + plotH + 8);
     }
+
+    /* 十字線與最近季點高亮 */
+    if (hoverX != null && isFinite(hoverX) && coords.length) {
+      var best = coords[0];
+      var bestDist = Math.abs(best.x - hoverX);
+      for (var ci = 1; ci < coords.length; ci++) {
+        var df = Math.abs(coords[ci].x - hoverX);
+        if (df < bestDist) { bestDist = df; best = coords[ci]; }
+      }
+      ctx.save();
+      ctx.strokeStyle = 'rgba(16,24,40,0.32)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(best.x) + 0.5, padT);
+      ctx.lineTo(Math.round(best.x) + 0.5, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(best.x, best.y, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = cBrand;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      return best;
+    }
+    return null;
   }
 
   function rateRowHtml(p) {
@@ -582,7 +739,104 @@
       + '</section>';
 
     var cv = host.querySelector('canvas');
-    if (cv) drawRateChart(cv, res);
+    if (cv) {
+      bindCanvasHover(cv);
+      drawRateChart(cv, res);
+    }
+  }
+
+  /* ============================================================
+     十字線與浮動讀數提示
+     ============================================================ */
+
+  function handleCanvasHover(cv, cssX, cssY) {
+    var plot = cv && cv._mcPlot;
+    var wrap = cv && cv.parentNode;
+    if (!plot || !wrap) return;
+    var tip = ensureTip(wrap);
+    if (!tip) return;
+
+    if (plot.type === 'chart') {
+      var info = drawChart(cv, plot.chart, cssX);
+      if (!info || !info.snaps) { tip.hidden = true; return; }
+      var dateStr = fmtDateFull(new Date(info.bestTs).toISOString().slice(0, 10));
+      var rowsHtml = '';
+      for (var k = 0; k < plot.okSeries.length; k++) {
+        var s = plot.okSeries[k];
+        var pt = info.snaps[k];
+        if (!pt || pt.value == null || !isFinite(pt.value)) continue;
+        var unitStr = s.unit ? ' ' + SA.esc(s.unit) : '';
+        rowsHtml += '<div class="mc-tip-row">'
+          + '<i class="mc-tip-dot" style="background:' + LINE_COLORS[k % LINE_COLORS.length] + '"></i>'
+          + '<span class="mc-tip-k">' + SA.esc(s.label) + '</span>'
+          + '<span class="mc-tip-v">' + SA.esc(fmtAxis(pt.value)) + unitStr + '</span>'
+          + '</div>';
+      }
+      if (!rowsHtml) { tip.hidden = true; return; }
+      tip.innerHTML = '<div class="mc-tip-date">' + SA.esc(dateStr) + '</div>' + rowsHtml;
+      positionTip(tip, wrap, info.snapX, cssY);
+      return;
+    }
+
+    if (plot.type === 'rates') {
+      var hit = drawRateChart(cv, plot.res, cssX);
+      if (!hit || !hit.p) { tip.hidden = true; return; }
+      var p = hit.p;
+      var vs = p.vsAnchorBp == null ? '—' : (p.vsAnchorBp > 0 ? '+' : '') + p.vsAnchorBp + ' bp';
+      tip.innerHTML = '<div class="mc-tip-date">' + SA.esc(p.quarter)
+        + (p.contract ? ' · ' + SA.esc(p.contract) : '') + '</div>'
+        + '<div class="mc-tip-row">'
+        + '<i class="mc-tip-dot" style="background:' + cssVar('--brand', '#1d4ed8') + '"></i>'
+        + '<span class="mc-tip-k">隱含利率</span>'
+        + '<span class="mc-tip-v">' + SA.esc(p.impliedRate.toFixed(3) + '%') + '</span>'
+        + '</div>'
+        + '<div class="mc-tip-row">'
+        + '<span class="mc-tip-k">vs 基準</span>'
+        + '<span class="mc-tip-v">' + SA.esc(vs) + '</span>'
+        + '</div>'
+        + (p.asOf ? '<div class="mc-tip-row"><span class="mc-tip-k">報價日</span><span class="mc-tip-v">'
+        + SA.esc(fmtDateFull(p.asOf)) + '</span></div>' : '');
+      positionTip(tip, wrap, hit.x, hit.y);
+    }
+  }
+
+  function clearCanvasHover(cv) {
+    var wrap = cv && cv.parentNode;
+    var tip = wrap && wrap.querySelector('.mc-tip');
+    if (tip) tip.hidden = true;
+    var plot = cv && cv._mcPlot;
+    if (!plot) return;
+    if (plot.type === 'chart') drawChart(cv, plot.chart, null);
+    else if (plot.type === 'rates') drawRateChart(cv, plot.res, null);
+  }
+
+  function bindCanvasHover(cv) {
+    if (!cv || cv.dataset.mcBound) return;
+    cv.dataset.mcBound = '1';
+
+    cv.addEventListener('mousemove', function (e) {
+      var r = cv.getBoundingClientRect();
+      handleCanvasHover(cv, e.clientX - r.left, e.clientY - r.top);
+    });
+    cv.addEventListener('mouseleave', function () {
+      clearCanvasHover(cv);
+    });
+    cv.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      var r = cv.getBoundingClientRect();
+      handleCanvasHover(cv, e.touches[0].clientX - r.left, e.touches[0].clientY - r.top);
+    }, { passive: true });
+    cv.addEventListener('touchmove', function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      var r = cv.getBoundingClientRect();
+      handleCanvasHover(cv, e.touches[0].clientX - r.left, e.touches[0].clientY - r.top);
+    }, { passive: true });
+    cv.addEventListener('touchend', function () {
+      clearCanvasHover(cv);
+    });
+    cv.addEventListener('touchcancel', function () {
+      clearCanvasHover(cv);
+    });
   }
 
   /* ============================================================
@@ -635,23 +889,40 @@
       });
   }
 
-  /** 重新繪製（視窗尺寸改變時） */
+  /** 重新繪製（視窗尺寸改變或從隱藏切回可見時） */
   function redrawAll() {
+    var skipped = false;
     if (state.charts && state.charts.charts) {
       var host = $('macroCharts');
-      if (!host) return;
-      var cards = host.querySelectorAll('.mc-card');
-      Array.prototype.forEach.call(cards, function (card, idx) {
-        var chart = state.charts.charts[idx];
-        var cv = card.querySelector('canvas');
-        if (cv && chart) drawChart(cv, chart);
-      });
+      if (host) {
+        var cards = host.querySelectorAll('.mc-card');
+        Array.prototype.forEach.call(cards, function (card, idx) {
+          var chart = state.charts.charts[idx];
+          var cv = card.querySelector('canvas');
+          if (!cv || !chart) return;
+          if (!isCanvasVisible(cv, card)) {
+            skipped = true;
+            return;
+          }
+          bindCanvasHover(cv);
+          drawChart(cv, chart);
+        });
+      }
     }
     if (state.rates && state.rates.ok) {
       var host2 = $('ratesForecast');
       var cv2 = host2 && host2.querySelector('canvas');
-      if (cv2) drawRateChart(cv2, state.rates);
+      var card2 = host2 && host2.querySelector('.rf-card');
+      if (cv2) {
+        if (!isCanvasVisible(cv2, card2)) {
+          skipped = true;
+        } else {
+          bindCanvasHover(cv2);
+          drawRateChart(cv2, state.rates);
+        }
+      }
     }
+    state.needsRedraw = skipped;
   }
 
   var resizeTimer = null;

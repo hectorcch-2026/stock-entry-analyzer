@@ -206,7 +206,11 @@ const THERMO_UNAVAILABLE = {
     /* ══════════════ A. 模組與 DOM 就緒 ══════════════ */
     console.log('\nA. 模組與 DOM 就緒');
     await page.goto(BASE + '/#/screen', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(3000);
+    await page.waitForFunction(
+      () => Boolean(window.SA && window.SA.thermo && SA.thermo.state && SA.thermo.state.attempted),
+      { timeout: 30000 }
+    ).catch(() => {});
+    await page.waitForTimeout(500);
 
     const ready = await page.evaluate(() => ({
       hasSA: !!(window.SA && SA.thermo),

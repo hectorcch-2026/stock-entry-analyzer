@@ -192,6 +192,104 @@
     return !!state.set[String(symbol || '').toUpperCase()];
   }
 
+  /* ==================== 手動直接加入 ==================== */
+  function setAddMsg(msgEl, text, kind) {
+    if (!msgEl) return;
+    if (!text) {
+      msgEl.hidden = true;
+      msgEl.textContent = '';
+      msgEl.className = msgEl.className.replace(/\bis-(?:ok|err)\b/g, '').trim();
+      return;
+    }
+    msgEl.hidden = false;
+    msgEl.textContent = text;
+    msgEl.classList.toggle('is-err', kind === 'err');
+    msgEl.classList.toggle('is-ok', kind !== 'err');
+  }
+
+  function addManual(symbolRaw, formOpts) {
+    var sym = String(symbolRaw || '').trim().toUpperCase();
+    var msgEl = formOpts && formOpts.msgEl;
+    var inputEl = formOpts && formOpts.inputEl;
+    var btnEl = formOpts && formOpts.btnEl;
+
+    if (!sym) {
+      setAddMsg(msgEl, '請輸入美股或港股代碼（如 AAPL、0700.HK）', 'err');
+      if (inputEl && inputEl.focus) inputEl.focus();
+      return Promise.resolve({ ok: false });
+    }
+    if (state.busy['add:' + sym]) {
+      return Promise.resolve({ ok: false, duplicate: true });
+    }
+    if (state.set[sym]) {
+      setAddMsg(msgEl, sym + ' 已在觀察清單中', 'ok');
+      if (inputEl) inputEl.value = '';
+      return Promise.resolve({ ok: true, added: false });
+    }
+
+    state.busy['add:' + sym] = true;
+    if (btnEl) btnEl.disabled = true;
+    setAddMsg(msgEl, '加入中…', 'ok');
+
+    return SA.api('/api/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: sym, fromPick: null }),
+    }).then(function (res) {
+      var item = res && res.item;
+      var savedSym = (item && item.symbol) ? String(item.symbol).toUpperCase() : sym;
+      if (!state.set[savedSym]) {
+        state.set[savedSym] = true;
+        state.items.push(item || {
+          symbol: savedSym,
+          name: null,
+          fromPick: null,
+          addedAt: new Date().toISOString(),
+        });
+        if (state.loaded || $('wtBody')) render();
+      }
+      announce('add', savedSym);
+      if (inputEl) inputEl.value = '';
+      if (res && res.added === false) {
+        setAddMsg(msgEl, savedSym + ' 已在觀察清單中', 'ok');
+      } else {
+        setAddMsg(msgEl, '已加入 ' + savedSym, 'ok');
+      }
+      return { ok: true, added: !(res && res.added === false), symbol: savedSym };
+    }).catch(function (err) {
+      setAddMsg(msgEl, (err && err.message) || '加入失敗，請確認代碼', 'err');
+      return { ok: false, error: err };
+    }).then(function (out) {
+      state.busy['add:' + sym] = false;
+      if (btnEl) btnEl.disabled = false;
+      return out;
+    });
+  }
+
+  function bindAddForm(formId, inputId, btnId, msgId) {
+    var form = $(formId);
+    var input = $(inputId);
+    if (!form || !input || (form.dataset && form.dataset.bound === '1')) return;
+    if (form.dataset) form.dataset.bound = '1';
+
+    var btn = $(btnId);
+    var msg = $(msgId);
+    var submitting = false;
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (submitting) return;
+      submitting = true;
+      addManual(input.value, { inputEl: input, btnEl: btn, msgEl: msg })
+        .then(function () { submitting = false; }, function () { submitting = false; });
+    });
+  }
+
+  function bindQuickAddForms() {
+    bindAddForm('wtAddForm', 'wtAddInput', 'wtAddBtn', 'wtAddMsg');
+    bindAddForm('railWtAddForm', 'railWtAddInput', 'railWtAddBtn', 'railWtAddMsg');
+  }
+
   /* ==================== 事件 ==================== */
   function bindEvents() {
     var body = $('wtBody');
@@ -204,6 +302,7 @@
         remove(btn.getAttribute('data-symbol'), btn);
       });
     }
+    bindQuickAddForms();
   }
 
   function init() {
@@ -211,6 +310,12 @@
     // 每次都重讀：清單可能在別的裝置／分頁被改過，
     // 用本地鏡像會讓使用者看到已經刪掉的股票。
     load(state.loaded);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindQuickAddForms);
+  } else {
+    bindQuickAddForms();
   }
 
   SA.onRoute({
@@ -223,6 +328,7 @@
   /* 對外：讓 tracker.js 能加入觀察，並查詢某檔是否已在清單 */
   SA.watchlist = {
     add: add,
+    addManual: addManual,
     has: has,
     reload: function () { return load(true); },
     items: function () { return state.items.slice(); },

@@ -126,6 +126,13 @@
         <ul class="rail-list" id="railWtList" hidden></ul>
       </div>
       <div class="rail-foot">
+        <form id="railWtAddForm" class="rail-wt-add-form" autocomplete="off" novalidate>
+          <label class="sr-only" for="railWtAddInput">快速加入觀察代碼</label>
+          <input id="railWtAddInput" class="rail-wt-add-input" type="text" inputmode="search"
+                 placeholder="代碼如 AAPL / 0700.HK" maxlength="24" spellcheck="false">
+          <button type="submit" id="railWtAddBtn" class="btn btn-ghost btn-sm">＋ 加入</button>
+          <p id="railWtAddMsg" class="rail-wt-add-msg" role="status" aria-live="polite" hidden></p>
+        </form>
         <a class="rail-add" href="#/watch">管理觀察清單 →</a>
       </div>
     </aside>
@@ -270,7 +277,7 @@
         的一次性動作。放在這裡，使用者剛確認完代碼就能直接點，
         不必先往下滑找按鈕。
 
-      為什麼是 <button> 而不是 <a href>：
+      為什麼是 button 元素而不是 a href：
         研究是覆蓋層，不是路由。做成連結會讓瀏覽器顯示一個指向
         不存在路徑的 URL（右鍵「新分頁開啟」會開出 404），
         而覆蓋層的語義本來就是「就地打開、看完關掉」。
@@ -329,11 +336,11 @@
 
     <div class="chips" role="group" aria-label="快速範例">
       <span class="chips-label">快速範例</span>
-      <button class="chip" data-symbol="0700.HK">騰訊 0700.HK</button>
-      <button class="chip" data-symbol="9988.HK">阿里巴巴 9988.HK</button>
-      <button class="chip" data-symbol="AAPL">Apple AAPL</button>
-      <button class="chip" data-symbol="NVDA">NVIDIA NVDA</button>
-      <button class="chip" data-symbol="TSLA">Tesla TSLA</button>
+      <button type="button" class="chip" data-symbol="0700.HK">騰訊 0700.HK</button>
+      <button type="button" class="chip" data-symbol="9988.HK">阿里巴巴 9988.HK</button>
+      <button type="button" class="chip" data-symbol="AAPL">Apple AAPL</button>
+      <button type="button" class="chip" data-symbol="NVDA">NVIDIA NVDA</button>
+      <button type="button" class="chip" data-symbol="TSLA">Tesla TSLA</button>
     </div>
 
     <p id="searchHint" class="hint-line">
@@ -517,7 +524,7 @@
       「決策」4 張卡、「技術」9 張卡，長度都超過一屏。使用者在滾到
       中段時，沒有任何東西告訴他「這個標籤一共幾張卡、我現在在第幾張」。
 
-      ⚠ 這是 <nav> + <button>，不是 h2/h3：
+      ⚠ 這是 nav + button，不是 h2/h3：
         scripts/verify-blocks.js 以 <h2>/<h3> 的數量作為「不得刪功能」的
         驗收基準（H2 ≥ 43、H2+H3 ≥ 63）。錨點若用標題標籤，這些「導覽
         用的標籤」會被算成全新区塊，基準立刻虛胖，原本用來防刪功能的
@@ -694,14 +701,14 @@
       <header class="card-head chart-head">
         <div class="chart-title-row">
           <h2>價格走勢與技術位</h2>
-          <!-- A1：三種分析模式，對應框架的三層濾網。切換模式即切換圖層組合。 -->
+          <!-- A1：分析模式預設集。切換模式即切換對應的圖層組合。 -->
           <div class="mode-group" role="group" aria-label="分析模式">
-            <button class="mode-btn active" data-mode="structure" title="結構模式：日線，看防守區在哪">結構</button>
-            <button class="mode-btn" data-mode="confirm" title="確認模式：1H／15M，看是真跌破還是掃損">確認</button>
-            <button class="mode-btn" data-mode="execute" title="執行模式：5M，看現在該不該扣扳機">執行</button>
+            <button type="button" class="mode-btn active" data-mode="structure" title="結構模式：結構與成本分佈圖層（趨勢／支撐壓力／籌碼／FVG）">結構</button>
+            <button type="button" class="mode-btn" data-mode="confirm" title="確認模式：支撐壓力、FVG 缺口與成交量確認圖層">確認</button>
+            <button type="button" class="mode-btn" data-mode="execute" title="執行模式：精簡決策線（支撐壓力與 FVG 缺口）">執行</button>
             <!-- 四工具：五均線 + 八階 Fib + 平行通道 + 缺口／內包，一次開齊。
-                 與「跨市場共振」頁使用同一套判讀法與同一支計算模組。 -->
-            <button class="mode-btn" data-mode="tools" title="四工具模式：五均線／八階斐波那契／平行通道／缺口與內包，與跨市場共振頁同一套">四工具</button>
+                 與首頁指數圖使用同一套判讀法與同一支計算模組。 -->
+            <button type="button" class="mode-btn" data-mode="tools" title="四工具模式：五均線／八階斐波那契／平行通道／缺口與內包">四工具</button>
           </div>
         </div>
 
@@ -718,16 +725,16 @@
                  塞盤中資料會讓回應膨脹且改變既有 250 根斷言），
                  切到小時線時另外向 /api/kline?interval=1h 取數。 -->
           <div class="range-group tf-group" role="group" aria-label="K 線週期">
-            <button class="tf-btn active" data-tf="day" title="每根 K 線代表一個交易日">日線</button>
-            <button class="tf-btn" data-tf="week" title="每根 K 線代表一週（分析中期趨勢用）">週線</button>
-            <button class="tf-btn" data-tf="hour" title="每根 K 線代表一小時，最多 250 根">小時</button>
+            <button type="button" class="tf-btn active" data-tf="day" title="每根 K 線代表一個交易日">日線</button>
+            <button type="button" class="tf-btn" data-tf="week" title="每根 K 線代表一週（分析中期趨勢用）">週線</button>
+            <button type="button" class="tf-btn" data-tf="hour" title="每根 K 線代表一小時，最多 250 根">小時</button>
           </div>
           <div class="range-group" id="rangeGroup" role="group" aria-label="時間區間">
-            <button class="range-btn" data-range="3m">3 個月</button>
-            <button class="range-btn" data-range="6m">6 個月</button>
-            <button class="range-btn active" data-range="1y">1 年</button>
-            <button class="range-btn" data-range="2y">2 年</button>
-            <button class="range-btn" data-range="5y">5 年</button>
+            <button type="button" class="range-btn" data-range="3m">3 個月</button>
+            <button type="button" class="range-btn" data-range="6m">6 個月</button>
+            <button type="button" class="range-btn active" data-range="1y">1 年</button>
+            <button type="button" class="range-btn" data-range="2y">2 年</button>
+            <button type="button" class="range-btn" data-range="5y">5 年</button>
           </div>
           <div class="zoom-group" id="zoomBar" role="group" aria-label="縮放與平移">
             <button type="button" class="icon-btn" id="zoomIn" title="放大（滾輪上／+）" aria-label="放大">＋</button>
@@ -769,30 +776,30 @@
             <span class="chart-layers-c" id="chartLayersCount">5 項開啟</span>
           </summary>
           <div class="tab-group" role="group" aria-label="顯示層切換">
-            <button class="tab active" data-overlay="ma">均線</button>
-            <button class="tab active" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
-            <button class="tab" data-overlay="peak" title="階段性高點（四種型態：過熱噴出／失敗突破／結構破壞／趨勢破線）">見頂</button>
-            <button class="tab" data-overlay="trough" title="階段性低點（四種型態：超賣恐慌／失敗破底／趨勢收復／結構修復）">見底</button>
-            <button class="tab active" data-overlay="levels">支撐壓力</button>
-            <button class="tab active" data-overlay="vp">籌碼分佈</button>
-            <button class="tab active" data-overlay="fvg">FVG 缺口</button>
-            <button class="tab" data-overlay="boll">布林</button>
-            <button class="tab" data-overlay="vol">量能</button>
+            <button type="button" class="tab active" data-overlay="ma">均線</button>
+            <button type="button" class="tab active" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
+            <button type="button" class="tab" data-overlay="peak" title="階段性高點（四種型態：過熱噴出／失敗突破／結構破壞／趨勢破線）">見頂</button>
+            <button type="button" class="tab" data-overlay="trough" title="階段性低點（四種型態：超賣恐慌／失敗破底／趨勢收復／結構修復）">見底</button>
+            <button type="button" class="tab active" data-overlay="levels">支撐壓力</button>
+            <button type="button" class="tab active" data-overlay="vp">籌碼分佈</button>
+            <button type="button" class="tab active" data-overlay="fvg">FVG 缺口</button>
+            <button type="button" class="tab" data-overlay="boll">布林</button>
+            <button type="button" class="tab" data-overlay="vol">量能</button>
             <!-- 進場型態：四種「供給枯竭 → 需求出現」的進場訊號。
                  與見頂／見底刻意分成三個獨立圖層，因為三者回答的問題
                  不同（減碼／止跌／進場），合併會讓只想找進場點的人
                  被迫連減碼訊號一起看。
                  計算走 lib/pattern-core.js，預設關閉——它的標記貼在
                  K 線實體上，與既有 13 個圖層全開時會很擠。 -->
-            <button class="tab" data-overlay="pattern"
+            <button type="button" class="tab" data-overlay="pattern"
                     title="進場型態：VCP 突破／高緊旗形／回踩吞沒／威科夫震倉（四種供給枯竭型進場訊號）">進場型態</button>
             <!-- 四工具：與「跨市場共振」頁同一套判讀法，計算走 /lib/cm-tools.js。
                  預設全部關閉 —— 見 app.js 的 overlays 說明（八階 Fib 是 8 條線，
                  全開會把 K 線淹掉）。想一次看齊用上方「四工具」模式按鈕。 -->
-            <button class="tab tab-cm" data-overlay="cmma" title="EMA8／EMA21／SMA50／SMA100／SMA200 五均線（多空排列判讀）">五均線</button>
-            <button class="tab tab-cm" data-overlay="fib" title="八階斐波那契：0／0.236／0.382／0.5／0.618／0.786／0.886／1">Fib 八階</button>
-            <button class="tab tab-cm" data-overlay="chan" title="平行通道：最近兩個峰連線為上軌，平行下移為下軌">通道</button>
-            <button class="tab tab-cm" data-overlay="gaps" title="未回補缺口（虛線框）與 Inside Bar（青色三角）">缺口／內包</button>
+            <button type="button" class="tab tab-cm" data-overlay="cmma" title="EMA8／EMA21／SMA50／SMA100／SMA200 五均線（多空排列判讀）">五均線</button>
+            <button type="button" class="tab tab-cm" data-overlay="fib" title="八階斐波那契：0／0.236／0.382／0.5／0.618／0.786／0.886／1">Fib 八階</button>
+            <button type="button" class="tab tab-cm" data-overlay="chan" title="平行通道：最近兩個峰連線為上軌，平行下移為下軌">通道</button>
+            <button type="button" class="tab tab-cm" data-overlay="gaps" title="未回補缺口（虛線框）與 Inside Bar（青色三角）">缺口／內包</button>
             <!-- ── AI 分析：互動圖層中的「工具」，不是普通圖層 ──────────
                  ⚠ 這一顆**刻意不帶 data-overlay**。
                  app.js 有一個 document.querySelectorAll('.tab') 迴圈，
@@ -881,43 +888,10 @@
       </p>
 
       <!-- 最近一次選取的摘要（面板關閉後仍看得到，方便回顧） -->
-      <div class="ra-recent" id="raRecent" hidden></div>
-    </section>
-
-    <!-- 浮動面板：定位在選取區旁，不遮擋選取範圍。
-         放在 body 直屬層級是刻意的——若放在 .card 內，
-         祖先層若有 transform 或 overflow:hidden，
-         position:fixed 會退回成「相對該祖先定位」，面板就會亂跑。 -->
-    <div class="ra-panel" id="raPanel" role="dialog" aria-modal="false"
-         aria-labelledby="raPanelTitle" hidden>
-      <header class="ra-panel-head">
-        <div class="ra-panel-title-wrap">
-          <h3 class="ra-panel-title" id="raPanelTitle">區域分析</h3>
-          <p class="ra-panel-scope" id="raPanelScope">—</p>
-        </div>
-        <div class="ra-panel-actions">
-          <button type="button" class="ra-panel-btn" id="raReselect" title="重新框選（R）">重選</button>
-          <button type="button" class="ra-panel-close" id="raPanelClose"
-                  aria-label="關閉面板（Esc）" title="關閉（Esc）">×</button>
-        </div>
-      </header>
-
-      <div class="ra-panel-body" id="raPanelBody">
-        <!-- 1. 選取摘要 -->
-        <div class="ra-block ra-block-summary" id="raSummary"></div>
-        <!-- 2. 計量參數 -->
-        <div class="ra-block ra-block-metrics" id="raMetrics"></div>
-        <!-- 3. AI 分析 -->
-        <div class="ra-block ra-block-ai" id="raAi"></div>
+      <div class="ra-recent" id="raRecent" hidden>
+        <h3 class="ra-recent-title" id="raRecentTitle">選取區間摘要</h3>
       </div>
-
-      <footer class="ra-panel-foot">
-        <span class="ra-foot-note">歷史資料的客觀描述，不構成投資建議</span>
-      </footer>
-    </div>
-
-    <!-- 框選中的即時提示（跟著游標，顯示已選幾根） -->
-    <div class="ra-drag-hint" id="raDragHint" hidden></div>
+    </section>
 
     <!-- ⚖️ AI 多空委員會（見頂／見底）
          ─────────────────────────────────────────────────────
@@ -1266,7 +1240,7 @@
           <span class="switch-track"><span class="switch-thumb"></span></span>
           <span class="switch-text">透過 Telegram 發送本標的通知</span>
         </label>
-        <button class="ghost-btn" id="notifyBtn" disabled>發送測試通知</button>
+        <button type="button" class="ghost-btn" id="notifyBtn" disabled>發送測試通知</button>
       </div>
       <p class="hint-line" id="notifyStatus">—</p>
       <div id="notifyPreview" class="notify-preview" hidden></div>
@@ -1330,7 +1304,7 @@
         -->
         <div class="sc-idle" id="scIdle">
           <p class="sc-idle-t">還沒有結果</p>
-          <p class="sc-idle-b">調整上方的條件後按「開始篩選」；若今日清單已產生，會直接載入（毫秒級）。</p>
+          <p class="sc-idle-b">切至「篩選條件」標籤調整條件後按「開始篩選」；若今日清單已產生，會直接載入（毫秒級）。</p>
         </div>
 
       <!-- 篩選結果 -->
@@ -1511,6 +1485,16 @@
         <p class="vcp-stale" id="vcpStale" hidden></p>
       </section>
 
+      <!-- 錯誤 -->
+      <section id="vcpError" class="error-card" hidden role="alert" aria-live="assertive">
+        <div class="error-head">
+          <span class="error-icon" aria-hidden="true">⚠️</span>
+          <strong id="vcpErrorTitle">載入跳空突破候選池失敗</strong>
+        </div>
+        <p id="vcpErrorMessage" class="error-message"></p>
+        <p id="vcpErrorHint" class="error-hint"></p>
+      </section>
+
       <!-- 統計摘要 -->
       <section class="card vcp-stat-card" id="vcpStatCard" hidden aria-label="掃描統計">
         <ul class="vcp-stat-grid">
@@ -1545,11 +1529,11 @@
                 <th class="vcp-c-rank">排名</th>
                 <th>代號</th>
                 <th class="vcp-c-num">收盤</th>
-                <th class="vcp-c-num">! 跳空</th>
-                <th class="vcp-c-num">! RVOL</th>
-                <th class="vcp-c-num">! CLV</th>
-                <th class="vcp-c-num">! BBW 分位</th>
-                <th class="vcp-c-num">! 排序分</th>
+                <th class="vcp-c-num">跳空</th>
+                <th class="vcp-c-num">RVOL</th>
+                <th class="vcp-c-num">CLV</th>
+                <th class="vcp-c-num">BBW 分位</th>
+                <th class="vcp-c-num">排序分</th>
               </tr>
             </thead>
             <tbody id="vcpRows"></tbody>
@@ -1570,7 +1554,7 @@
       <!-- 指標說明：硬門檻 4 條 -->
       <section class="card vcp-doc-card" aria-label="硬性門檻說明">
         <header class="card-head">
-          <h2>! 硬性門檻（4 條，全部成立才進候選池）</h2>
+          <h2>硬性門檻（4 條，全部成立才進候選池）</h2>
         </header>
         <p class="vcp-doc-lead">
           這些是「資格」，不是分數。任一條不成立就不進清單，沒有補償機制。
@@ -1582,7 +1566,7 @@
       <!-- 指標說明：排序 3 條 -->
       <section class="card vcp-doc-card" aria-label="排序依據說明">
         <header class="card-head">
-          <h2>! 排序依據（3 條，只在候選池內部決定先後）</h2>
+          <h2>排序依據（3 條，只在候選池內部決定先後）</h2>
         </header>
         <p class="vcp-doc-lead">
           這些不淘汰任何人。分數低只是排在後面，仍然是一筆候選。
@@ -2084,9 +2068,17 @@
 
       <p class="wt-intro">
         這裡放你「先盯著、還沒買」的股票。可以在「推介追蹤」頁把任何一筆推介加進來，
-        再從這裡點「個股分析」深入研究。觀察清單與推介帳本是分開的：
+        也可以直接輸入美／港股代碼加入，再從這裡點「個股分析」深入研究。觀察清單與推介帳本是分開的：
         <strong>刪除觀察不會影響推介記錄與損益統計</strong>。
       </p>
+
+      <form id="wtAddForm" class="wt-add-form" autocomplete="off" novalidate>
+        <label class="sr-only" for="wtAddInput">新增股票代碼</label>
+        <input id="wtAddInput" class="wt-add-input" type="text" inputmode="search"
+               placeholder="輸入美/港股代碼，如 AAPL、0700.HK" maxlength="24" spellcheck="false">
+        <button type="submit" id="wtAddBtn" class="primary-btn">＋ 加入觀察清單</button>
+        <p id="wtAddMsg" class="wt-add-msg" role="status" aria-live="polite" hidden></p>
+      </form>
 
       <div class="wt-loading" id="wtLoading" hidden>
         <span class="spinner"></span>
@@ -2138,8 +2130,8 @@
          只會讓下一個人以為「還有一頁沒搬完」。
          容器不在了，common.js 的 getElementById 取到 null 也是無害的。
 
-       ⚠ 這段註解刻意不寫出那個 div 的 id 字面值：
-         scripts/verify-blocks.js 用 /<div id="(view[A-Za-z]+)"/ 切視圖，
+       ⚠ 這段註解刻意不寫出該視圖 div 的範例 id 標籤：
+         scripts/verify-blocks.js 用 view[A-Za-z]+ 容器模式切視圖，
          連註解裡的字串都會被當成一個新視圖，於是多出一個 0 標題的
          幽靈視圖，基準線當場 FAIL。註解也是 HTML 的一部分。 -->
 
@@ -2652,6 +2644,41 @@
   觀察清單
 </button>
 <div class="rail-backdrop" id="railBackdrop" hidden></div>
+
+<!-- 浮動面板：定位在選取區旁，不遮擋選取範圍。
+     放在 body 直屬層級是刻意的——若放在 .card 內，
+     祖先層若有 transform 或 overflow:hidden，
+     position:fixed 會退回成「相對該祖先定位」，面板就會亂跑。 -->
+<div class="ra-panel" id="raPanel" role="dialog" aria-modal="false"
+     aria-labelledby="raPanelTitle" hidden>
+  <header class="ra-panel-head">
+    <div class="ra-panel-title-wrap">
+      <div class="ra-panel-title" id="raPanelTitle" role="heading" aria-level="3">區域分析</div>
+      <p class="ra-panel-scope" id="raPanelScope">—</p>
+    </div>
+    <div class="ra-panel-actions">
+      <button type="button" class="ra-panel-btn" id="raReselect" title="重新框選（R）">重選</button>
+      <button type="button" class="ra-panel-close" id="raPanelClose"
+              aria-label="關閉面板（Esc）" title="關閉（Esc）">×</button>
+    </div>
+  </header>
+
+  <div class="ra-panel-body" id="raPanelBody">
+    <!-- 1. 選取摘要 -->
+    <div class="ra-block ra-block-summary" id="raSummary"></div>
+    <!-- 2. 計量參數 -->
+    <div class="ra-block ra-block-metrics" id="raMetrics"></div>
+    <!-- 3. AI 分析 -->
+    <div class="ra-block ra-block-ai" id="raAi"></div>
+  </div>
+
+  <footer class="ra-panel-foot">
+    <span class="ra-foot-note">歷史資料的客觀描述，不構成投資建議</span>
+  </footer>
+</div>
+
+<!-- 框選中的即時提示（跟著游標，顯示已選幾根） -->
+<div class="ra-drag-hint" id="raDragHint" hidden></div>
 
 <script src="/common.js"></script>
 <!-- 冷啟動緩衝層：必須排在 app.js 之前。

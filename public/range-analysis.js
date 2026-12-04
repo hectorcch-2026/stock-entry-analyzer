@@ -154,7 +154,41 @@
     toolOn: DEFAULT_TOOL_ON,
     lastLayers: null,
     aiHintShown: false,
+    heavySeq: 0,
+    aiSeq: 0,
+    heavyAbort: null,
+    aiAbort: null,
   };
+
+  var releaseFocusTrap = null;
+
+  function isBlockedTf() {
+    var st = SA.state || {};
+    return st.tf === 'hour' || st.tf === 'week';
+  }
+
+  function syncCursor() {
+    var cv = $('priceChart');
+    if (cv) cv.classList.toggle('is-tool-off', !state.toolOn || isBlockedTf());
+  }
+
+  function abortHeavy() {
+    state.heavySeq += 1;
+    if (state.heavyAbort) {
+      try { state.heavyAbort.abort(); } catch (e) { /* ignore */ }
+      state.heavyAbort = null;
+    }
+    state.running = false;
+  }
+
+  function abortAi() {
+    state.aiSeq += 1;
+    if (state.aiAbort) {
+      try { state.aiAbort.abort(); } catch (e) { /* ignore */ }
+      state.aiAbort = null;
+    }
+    state.aiRunning = false;
+  }
 
   function $(id) { return document.getElementById(id); }
 
@@ -583,6 +617,8 @@
        * 但使用者已經把工具關了 —— 那個殘留物沒有任何操作能解釋它，
        * 而且下次拖曳不會更新它。與其留下孤兒，不如清乾淨。 */
       state.drag = null;
+      abortHeavy();
+      abortAi();
       var cv = $('priceChart');
       if (cv) cv.classList.remove('is-selecting');
       var mq = $('raMarquee');
@@ -596,10 +632,8 @@
     }
 
     paintToolBtn();
-    /* 圖表游標要跟著換：工具關閉時不該再顯示 col-resize，
-       那等於告訴使用者「這裡可以拖」，而他拖了不會有事發生。 */
-    var cv2 = $('priceChart');
-    if (cv2) cv2.classList.toggle('is-tool-off', !state.toolOn);
+    /* 圖表游標要跟著換：工具關閉或非日線時不該顯示 col-resize */
+    syncCursor();
   }
 
   /* 工具沒開時按下圖表：不建立拖曳，只說明一次原因。
@@ -621,13 +655,15 @@
   }
 
   function beginDrag(clientX, clientY, ev) {
-    /* 需求①：AI 分析是圖層中的一個工具，未選取工具不得框選。
-     *
-     * 這個判斷放在最前面，而且要在 geom() 之前 ——
-     * 工具沒開時的合法結果是「什麼都不做」，不該先做幾何檢查
-     * 再回 false（那會在資料未就緒時誤報「請稍候」）。 */
     if (!state.toolOn) {
       warnToolOff();
+      return false;
+    }
+
+    if (isBlockedTf()) {
+      syncCursor();
+      var blocked = seriesInfo();
+      setStatus((blocked && blocked.why) || '目前週期不支援區域選取，請切回日線', 'warn');
       return false;
     }
 
@@ -746,9 +782,12 @@
    * 是一句看起來專業的錯話。與其給錯答案，不如說清楚不支援。 */
   function seriesInfo() {
     var st = SA.state || {};
-    /* 週線：不支援，reason 交給呼叫端顯示 */
+    /* 週線與小時線：不支援，reason 交給呼叫端顯示 */
     if (st.tf === 'week') {
       return { blocked: true, why: '週線模式不支援區域選取（計量參數以「日」為單位定義），請切回日線' };
+    }
+    if (st.tf === 'hour') {
+      return { blocked: true, why: '小時線模式不支援區域選取（計量參數以「日」為單位定義），請切回日線' };
     }
     var d = st.data;
     if (!d || !d.series) return null;
@@ -870,6 +909,11 @@
     var s = sel || state.sel;
     if (!s || !s.from || !s.to) return;
 
+    abortHeavy();
+    abortAi();
+    var mySeq = state.heavySeq;
+    var ac = typeof AbortController === 'function' ? new AbortController() : null;
+    state.heavyAbort = ac;
     state.running = true;
     renderAiLoading();
     setStatus('已選取 ' + s.count + ' 根 K 線，正在分析…', 'busy');
@@ -878,10 +922,11 @@
       + '&from=' + s.from + '&to=' + s.to
       + '&range=' + encodeURIComponent(s.range || '1y');
 
-    fetch(url, { headers: { Accept: 'application/json' } })
+    var fetchOpts = { headers: { Accept: 'application/json' } };
+    if (ac) fetchOpts.signal = ac.signal;
+
+    fetch(url, fetchOpts)
       .then(function (r) {
-        /* HTTP 層的錯誤也要讀 body：伺服器的錯誤訊息比
-           「HTTP 400」有用得多（例如索引越界會說實際有幾根）。 */
         return r.json().then(function (j) {
           return { status: r.status, body: j };
         }, function () {
@@ -889,6 +934,8 @@
         });
       })
       .then(function (res) {
+        if (mySeq !== state.heavySeq) return;
+        state.heavyAbort = null;
         state.running = false;
         var j = res.body;
 
@@ -905,32 +952,17 @@
           return;
         }
 
-        /* 請求成功但算不出結論（根數不足、無交易日…）。
-           這時**仍然**要顯示面板，只是第二、三塊改成說明原因。 */
         if (j.analyzeOk === false) {
           state.last = j;
           var why = (j.blockers && j.blockers.length)
             ? j.blockers.join('；')
             : '此區間資料不足以分析';
           renderHeavyBlocked(why);
-          /* 用 s.count 而不是 state.sel.count：等待期間使用者可能
-             已經重選或換標的，state.sel 會被清成 null，那時讀 .count
-             會丟 TypeError。回應永遠對應「這次請求的選取」（captured s）。 */
           setStatus('已選取 ' + s.count + ' 根，但資料不足以判讀', 'warn');
           return;
         }
 
         state.last = j;
-        /* 順序很重要：先套用伺服器的權威數字，再附加走勢判讀。
-         *
-         * 反過來的話會出一個很難查的 bug：renderHeavy 把判讀區
-         * append 到 #raMetrics 尾端，接著 renderMetrics 用 innerHTML
-         * 覆寫整個區塊，剛 append 的判讀區就被一起抹掉了。
-         * 症狀是「AI 按鈕出來了、方格有數字，但看不到走勢判讀」——
-         * 而 renderHeavy 明明跑過了，log 上看不出問題。
-         *
-         * 伺服器算的數字是權威版本（它才是 AI 引用的那一份），
-         * 若與本地算的不同，以伺服器為準。 */
         if (j.metrics && j.metrics.ok) {
           state.metrics = j.metrics;
           renderMetrics(j.metrics);
@@ -944,6 +976,9 @@
           + '）', 'ok');
       })
       .catch(function (e) {
+        if (mySeq !== state.heavySeq) return;
+        if (e && e.name === 'AbortError') return;
+        state.heavyAbort = null;
         state.running = false;
         renderHeavyError('連線失敗：' + (e && e.message ? e.message : '未知錯誤'), true);
         setStatus('分析失敗：連線中斷，可重試', 'error');
@@ -957,22 +992,45 @@
     if (!p) return;
     p.hidden = false;
     state.open = true;
+    if (releaseFocusTrap) {
+      try { releaseFocusTrap(); } catch (e) { /* ignore */ }
+      releaseFocusTrap = null;
+    }
+    if (window.SA && typeof SA.trapFocus === 'function') {
+      releaseFocusTrap = SA.trapFocus(p, function () {
+        closePanel(true);
+        clearSelection();
+      });
+    }
     /* 先顯示再定位：hidden 的元素量不到尺寸，
        在那之前算位置只會得到 0，面板會黏在左上角。 */
     positionPanel();
     requestAnimationFrame(positionPanel);
   }
 
-  function closePanel() {
+  function closePanel(restoreFocus) {
     var p = $('raPanel');
     if (!p) return;
+    if (!state.open && p.hidden) return;
     p.hidden = true;
     state.open = false;
     var el = $('raMarquee');
     if (el) { el.hidden = true; el.classList.remove('is-committed'); }
+    if (releaseFocusTrap) {
+      try { releaseFocusTrap(); } catch (e) { /* ignore */ }
+      releaseFocusTrap = null;
+    }
+    if (restoreFocus && (!document.activeElement || document.activeElement === document.body)) {
+      var cv = $('priceChart');
+      if (cv && typeof cv.focus === 'function') {
+        try { cv.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+      }
+    }
   }
 
   function clearSelection() {
+    abortHeavy();
+    abortAi();
     closePanel();
     state.sel = null;
     state.last = null;
@@ -1210,17 +1268,12 @@
   }
 
   function runAi() {
-    if (state.aiRunning || !state.sel) return;
+    if (!state.sel) return;
+    abortAi();
+    var mySeq = state.aiSeq;
+    var ac = typeof AbortController === 'function' ? new AbortController() : null;
+    state.aiAbort = ac;
 
-    /* 需求②：分析必須結合「已選工具」與「目前排圖結果」。
-     *
-     * 這裡在按下按鈕的當下重新收集一次，不是沿用 fetchHeavy 那時的快照 ——
-     * 使用者很可能框完之後又去切了圖層（那正是他會做的事：
-     * 「我框了這段，再把布林打開來看看」）。若沿用舊快照，
-     * AI 講的會是他已經改掉的圖層組合。
-     *
-     * 收集不到（圖已被切走、geom 掉了）就送空陣列，伺服器端
-     * 會退回「純數字解讀」而不是報錯。 */
     var ctx = layerContext();
     state.lastLayers = ctx;
 
@@ -1239,31 +1292,39 @@
         + '<p class="ra-foot">期間圖表仍可縮放與平移，不會被鎖住。</p>';
     }
 
-    /* 與 fetchHeavy 同一套座標契約：送日期，不送索引。
-     *
-     * 圖層資訊用 POST body 送而不是塞進 query string：
-     * 十個圖層各自的排列結果加起來可能超過 2 KB，
-     * 而查詢字串在部分代理上會被截斷 —— 截斷後伺服器收到的是一段
-     * 不完整的 JSON，解析失敗就成了「AI 說明暫時無法取得」，
-     * 使用者完全無法得知真正原因是他的圖層開太多。
-     * /api/range-analysis 同時接受 GET（舊行為）與 POST（帶圖層），
-     * 既有呼叫端一行都不必改。 */
     var url = '/api/range-analysis?symbol=' + encodeURIComponent(state.symbol)
       + '&from=' + state.sel.from + '&to=' + state.sel.to
       + '&range=' + encodeURIComponent(state.sel.range || '1y')
       + '&ai=1';
 
-    fetch(url, {
+    var fetchOpts = {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         layers: (ctx && ctx.layers) || [],
         drawn: (ctx && ctx.drawn) || {},
       }),
-    })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
+    };
+    if (ac) fetchOpts.signal = ac.signal;
+
+    fetch(url, fetchOpts)
+      .then(function (r) {
+        return r.json().then(function (j) {
+          return { ok: r.ok, status: r.status, body: j };
+        }, function () {
+          return { ok: r.ok, status: r.status, body: null };
+        });
+      })
+      .then(function (res) {
+        if (mySeq !== state.aiSeq) return;
+        state.aiAbort = null;
         state.aiRunning = false;
+        var j = res.body;
+        if (!res.ok) {
+          var httpWhy = (j && j.error && j.error.message) ? j.error.message : ('AI 說明暫時無法取得（HTTP ' + res.status + '）');
+          renderAiError(httpWhy, true);
+          return;
+        }
         if (!j || j.ok === false) {
           var why = j && j.error && j.error.message ? j.error.message : 'AI 說明暫時無法取得';
           renderAiError(why, true);
@@ -1275,7 +1336,10 @@
         }
         renderAiSections(j.narrative, j);
       })
-      .catch(function () {
+      .catch(function (e) {
+        if (mySeq !== state.aiSeq) return;
+        if (e && e.name === 'AbortError') return;
+        state.aiAbort = null;
         state.aiRunning = false;
         renderAiError('AI 說明暫時無法取得（連線中斷）', true);
       });
@@ -1473,7 +1537,7 @@
 
   function bindPanel() {
     var close = $('raPanelClose');
-    if (close) close.addEventListener('click', closePanel);
+    if (close) close.addEventListener('click', function () { closePanel(true); });
     var re = $('raReselect');
     if (re) re.addEventListener('click', startReselect);
 
@@ -1516,7 +1580,7 @@
 
       if (ev.key === 'Escape') {
         if (!state.open) return;
-        closePanel();
+        closePanel(true);
         clearSelection();
         return;
       }
@@ -1578,6 +1642,8 @@
     if (!cv || cv.dataset.raBound) return;
     cv.dataset.raBound = '1';
 
+    cv.addEventListener('pointerenter', syncCursor);
+
     /* 用 pointer 事件而不是 mouse + touch 兩套：
      * Pointer Events 把滑鼠、觸控、觸控筆統一成一套，
      * 不必維護兩份幾乎相同的邏輯（app.js 那裡就是兩份，
@@ -1634,11 +1700,11 @@
       if (changed) {
         clearTimers();
         clearSelection();
-        state.running = false;
-        state.aiRunning = false;
         state.lastLayers = null;
       }
+      syncCursor();
     },
+    syncTf: syncCursor,
     /* ── 工具開關（v1.0.51） ──
      * 為什麼對外開這幾支：
      *   1. 測試要能明確設定工具狀態，不必模擬點擊一顆可能在
@@ -1667,8 +1733,7 @@
          否則 HTML 靜態寫的 class 會與實際狀態不一致 ——
          使用者看到按鈕是亮的但拖曳沒反應，那是最糟的第一印象。 */
       paintToolBtn();
-      var cv = $('priceChart');
-      if (cv) cv.classList.toggle('is-tool-off', !state.toolOn);
+      syncCursor();
     },
   };
 

@@ -119,14 +119,27 @@
   /* ==================== 開 / 關 ==================== */
 
   var lastFocus = null;
+  var releaseTrap = null;
 
   function open(symbol) {
     var e = build();
-    lastFocus = doc.activeElement;
+    var wasHidden = e.wrap.hidden;
+    if (wasHidden) {
+      lastFocus = doc.activeElement;
+    }
     e.wrap.hidden = false;
     /* 開啟時鎖住背景捲動，否則在手機上滑面板會連帶滑動背後的表格 */
     doc.body.classList.add('rs-locked');
-    e.close.focus();
+    if (wasHidden) {
+      if (releaseTrap) {
+        try { releaseTrap(); } catch (err) { /* ignore */ }
+        releaseTrap = null;
+      }
+      if (SA && typeof SA.trapFocus === 'function') {
+        releaseTrap = SA.trapFocus(e.wrap, close);
+      }
+      e.close.focus();
+    }
     return e;
   }
 
@@ -136,7 +149,11 @@
     doc.body.classList.remove('rs-locked');
     /* 焦點還回去。不還的話，鍵盤使用者關閉後會落在 body，
        要重新 Tab 一輪才能回到剛才那一列。 */
-    if (lastFocus && lastFocus.focus) {
+    if (releaseTrap) {
+      try { releaseTrap(); } catch (err) { /* 元素可能已被重繪移除 */ }
+      releaseTrap = null;
+      lastFocus = null;
+    } else if (lastFocus && lastFocus.focus) {
       try { lastFocus.focus(); } catch (err) { /* 元素可能已被重繪移除 */ }
       lastFocus = null;
     }
@@ -541,7 +558,7 @@
         /* 層級壓到 h4/h5：面板本身已有 h2（標題）與 h3（區塊），
            模型用的 ## 不該在視覺上蓋過區塊標題。 */
         var lvl = h[1].length <= 2 ? 'h4' : 'h5';
-        out.push('\u003c' + lvl + ' class="rs-h-in">' + esc(stripInline(h[2])) + '\u003c/' + lvl + '\u003e');
+        out.push('<' + lvl + ' class="rs-h-in">' + stripInline(h[2]) + '</' + lvl + '>');
         continue;
       }
 
@@ -1160,7 +1177,7 @@
     var lead = paras.slice(0, 2).join('\n\n');
 
     var runs = body.research || [];
-    var failed = runs.filter(function (r) { return r.status !== 'ok'; });
+    var failed = runs.filter(function (r) { return r.status !== 'completed' && r.status !== 'capped'; });
 
     return {
       symbol: symbol,
@@ -1188,6 +1205,7 @@
     lastDigest: function () { return lastDigest; },
     /* 測試用 */
     _renderText: renderText,
+    _makeDigest: makeDigest,
     _state: state,
   };
 

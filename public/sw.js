@@ -783,8 +783,14 @@
  *     ⚠ 這一版**沒有**刪掉任何分析模型：VCP 的 6 張卡、漏斗、溫度計、
  *       市場環境全部還在，只是換了位置。verify-blocks 的 H2 基準已把
  *       viewScreen 由 3 提到 8，總數 63 → 64（多出來的那 1 個是 RRG）。
+ *
+ * ── v1.0.64（Stage 2 全站修繕 + SHELL_ASSETS 補齊 /committee.js） ──
+ *   · SHELL_ASSETS 補入 /committee.js，確保全站 33 支前端資產 100% 預快取。
+ *   · 同步更新 public/index.html、styles.css 與各前端模組（路由三欄/兩欄、
+ *     Sticky 高度、圖表離屏緩衝與觸控、1H 區域分析、AI 委員會新聞脈絡、
+ *     觀察清單快速新增與無障礙焦點修正），須升版以強制更新舊殼。
  */
-const VERSION = 'v1.0.63';
+const VERSION = 'v1.0.64';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -876,6 +882,7 @@ const SHELL_ASSETS = [
   '/news-ai.js',
   '/stock-fin.js',
   '/research.js',
+  '/committee.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

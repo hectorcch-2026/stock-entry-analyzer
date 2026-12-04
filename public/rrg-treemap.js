@@ -68,6 +68,8 @@
     expanded: null,
     /* 從 units 反查：symbol → unit，供 tooltip 顯示「所屬子領域」 */
     unitBySymbol: {},
+    /* 行動端／觸控第一次點擊鎖定的預覽標的 */
+    tappedSymbol: null,
   };
 
   function $(id) { return document.getElementById(id); }
@@ -110,17 +112,70 @@
     return 'rgb(' + r + ',' + g + ',' + b + ')';
   }
 
-  /** 深色底（深紅／深綠）要用白字，淺底用深字 */
-  function textColorFor(level, sign) {
-    if (level <= 0 || sign === 0) return TEXT_DARK;
-    var maxLv = state.levels || 5;
-    var t = maxLv > 1 ? (level - 1) / (maxLv - 1) : 1;
-    var a = 0.18 + 0.82 * t;
-    /* 內插後亮度低於 0.55 就用白字 */
-    var lum = (1 - a) + a * ((0.299 * Math.abs(sign > 0 ? UP_BASE[0] : DOWN_BASE[0]) +
-      0.587 * Math.abs(sign > 0 ? UP_BASE[1] : DOWN_BASE[1]) +
-      0.114 * Math.abs(sign > 0 ? UP_BASE[2] : DOWN_BASE[2])) / 255);
-    return lum < 0.62 ? TEXT_LIGHT : TEXT_DARK;
+  /** 將 CSS 色字串（#hex / rgb / hsl）解析為 [r, g, b]（0..255） */
+  function parseCssRgb(css) {
+    var s = String(css || '').trim();
+    var mHex = /^#([0-9a-f]{6})$/i.exec(s);
+    if (mHex) {
+      var n = parseInt(mHex[1], 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    var mRgb = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(s);
+    if (mRgb) {
+      return [Number(mRgb[1]), Number(mRgb[2]), Number(mRgb[3])];
+    }
+    var mHsl = /^hsla?\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%/i.exec(s);
+    if (mHsl) {
+      var h = ((Number(mHsl[1]) % 360) + 360) % 360 / 360;
+      var sat = Math.max(0, Math.min(1, Number(mHsl[2]) / 100));
+      var lig = Math.max(0, Math.min(1, Number(mHsl[3]) / 100));
+      if (sat === 0) {
+        var g = Math.round(lig * 255);
+        return [g, g, g];
+      }
+      var q = lig < 0.5 ? lig * (1 + sat) : lig + sat - lig * sat;
+      var p = 2 * lig - q;
+      function hue2rgb(t) {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1 / 6) return p + (q - p) * 6 * t;
+        if (t < 1 / 2) return q;
+        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+        return p;
+      }
+      return [
+        Math.round(hue2rgb(h + 1 / 3) * 255),
+        Math.round(hue2rgb(h) * 255),
+        Math.round(hue2rgb(h - 1 / 3) * 255),
+      ];
+    }
+    return null;
+  }
+
+  function relLuminance(rgb) {
+    function ch(v) {
+      var c = Math.max(0, Math.min(255, v)) / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2]);
+  }
+
+  /**
+   * 依背景色計算 WCAG 相對亮度並選出對比度 >= 4.5:1 的前景色（#101828 或 #ffffff）。
+   * 同時相容舊呼叫 textColorFor(level, sign)。
+   */
+  function textColorFor(bgCssOrLevel, sign) {
+    if (typeof bgCssOrLevel === 'number') {
+      if (bgCssOrLevel <= 0 || sign === 0) return TEXT_DARK;
+      return textColorFor(levelColor(bgCssOrLevel, sign));
+    }
+    var rgb = parseCssRgb(bgCssOrLevel);
+    if (!rgb) return TEXT_LIGHT;
+    var L = relLuminance(rgb);
+    var lDark = 0.00865; /* relLuminance([16, 24, 40]) for #101828 */
+    var cDark = (L + 0.05) / (lDark + 0.05);
+    var cLight = 1.05 / (L + 0.05);
+    return cDark >= cLight ? TEXT_DARK : TEXT_LIGHT;
   }
 
   /**
@@ -387,9 +442,8 @@
 
     var PAD = 2;        // 單位之間的白邊
     var sub = isSubLevel();
-    /* 子領域的格數比版塊多 5–6 倍，標題帶若跟版塊一樣高會吃掉太多面積。
-       14px 是「11px 粗體字 + 上下各 1.5px」的最小可用高度。 */
-    var HEAD = sub ? 14 : 15;
+    /* 加大標題帶高度與點擊熱區（sub: 20px / sector: 22px），方便手指與滑鼠展開 */
+    var HEAD = sub ? 20 : 22;
 
     /* 1) 排單位 */
     var outerItems = [];
@@ -415,14 +469,17 @@
            版塊   → 顯示版塊簡稱
          兩者都在後面帶漲跌幅，讓標題帶本身就有資訊量。 */
       var uLabel = sub ? (u.label || u.key) : (u.short || u.key);
-      var titleFont = 'bold 10.5px -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+      var titleFont = 'bold 11px -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
       var titleTxt = uLabel + '  ' + uPctTxt;
 
       if (rectO.w > 34 && rectO.h > HEAD) {
-        /* 子領域的標題帶用「所屬版塊色系的明度變化」当底色，
-           這是「視覺上明確區分各子領域」的主要手段：
-           同一版塊的子領域同色相不同明度，不同版塊色相不同。 */
-        ctx.fillStyle = sub ? familyTint(u) : 'rgba(16,24,40,0.72)';
+        /* 子領域的標題帶用「所屬版塊色系的明度變化」當底色，
+           並依 WCAG 相對亮度自動選用深字或白字（確保對比度 >= 4.5:1）。 */
+        var headBg = sub ? familyTint(u) : 'rgba(16,24,40,0.72)';
+        var headTc = sub ? textColorFor(headBg) : TEXT_LIGHT;
+        var hasExpand = !!expandTargetOf(u) && rectO.w > 56;
+
+        ctx.fillStyle = headBg;
         ctx.fillRect(rectO.x, rectO.y, rectO.w, HEAD);
 
         ctx.save();
@@ -432,17 +489,17 @@
         ctx.font = titleFont;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(fitText(titleTxt, rectO.w - 6, titleFont), rectO.x + 3, rectO.y + HEAD / 2 + 0.5);
-        ctx.restore();
+        ctx.fillStyle = headTc;
+        ctx.fillText(fitText(titleTxt, rectO.w - (hasExpand ? 22 : 8), titleFont), rectO.x + 4, rectO.y + HEAD / 2 + 0.5);
 
-        /* 展開指示：子領域層 hover 到某單位時，右上角畫一個「+」提示可點擊展開 */
-        if (sub && u.parentKey && rectO.w > 56) {
+        /* 展開指示：清楚提示可點擊展開該版塊 */
+        if (hasExpand) {
           ctx.font = titleFont;
           ctx.textAlign = 'right';
-          ctx.fillStyle = 'rgba(255,255,255,0.85)';
-          ctx.fillText('⇱', rectO.x + rectO.w - 4, rectO.y + HEAD / 2 + 0.5);
+          ctx.fillStyle = headTc === TEXT_DARK ? 'rgba(16,24,40,0.82)' : 'rgba(255,255,255,0.92)';
+          ctx.fillText('⇱', rectO.x + rectO.w - 5, rectO.y + HEAD / 2 + 0.5);
         }
+        ctx.restore();
       }
 
       /* 內層：個股 */
@@ -796,21 +853,6 @@
     el.periods.innerHTML = html;
   }
 
-  /** 切換週期：純本地重繪，不重新請求（資料已在同一份回應裡） */
-  function setPeriod(key) {
-    if (!key || key === state.period) return;
-    if (!state.scales[key]) return;      // 未知週期直接忽略
-    state.period = key;
-    renderPeriods();
-    renderLegend();
-    renderMeta();
-    renderDetail();
-    draw();
-    /* 若 tooltip 開著，關掉——它的內容是舊週期的數字 */
-    if (el.tip) el.tip.hidden = true;
-    state.hover = null;
-  }
-
   /**
    * 主營業務子領域明細表。
    *
@@ -959,6 +1001,7 @@
     /* 若 tooltip 開著，關掉——它的內容是舊週期的數字 */
     if (el.tip) el.tip.hidden = true;
     state.hover = null;
+    hideMobCard();
   }
 
   /* ---------------- 層級切換與展開／收合 ---------------- */
@@ -1022,6 +1065,7 @@
 
     state.level = key;
     state.expanded = null;
+    hideMobCard();
     /* 層級是後端算的（面積權值要同一個分母），所以這裡要重新取一次。
        但只帶 level、不帶 expand，且不強制 refresh —— 走快取很快。 */
     load({ level: key });
@@ -1037,6 +1081,7 @@
     if (next === state.expanded) return;
 
     state.expanded = next;
+    hideMobCard();
     if (next) {
       /* 展開必然是看子領域 —— 「展開版塊」若不分子領域就沒有東西可展開 */
       state.level = 'sub';
@@ -1218,6 +1263,7 @@
        會讓使用者以為切過去就有東西，實際上沒有任何資料 */
     if (el.levels) el.levels.innerHTML = '';
     if (el.detail) { el.detail.innerHTML = ''; el.detail.hidden = true; }
+    hideMobCard();
   }
 
   /** 資料稀疏時給一行說明（不是錯誤，只是提醒） */
@@ -1240,6 +1286,85 @@
       warn.className = 'rrg-tm-warn';
       warn.textContent = ' · ' + bits.slice(1).join(' · ');
       el.meta.appendChild(warn);
+    }
+  }
+
+  /* ---------------- 行動端單擊預覽卡 ---------------- */
+
+  var lastTouchAt = 0;
+
+  function isCoarseOrTouch() {
+    if (Date.now() - lastTouchAt < 800) return true;
+    if (global.matchMedia && global.matchMedia('(pointer: coarse)').matches) return true;
+    return false;
+  }
+
+  function navigateLeaf(hit) {
+    if (!hit || !hit.leaf) return;
+    SA.navigate('#/detail/' + encodeURIComponent(hit.leaf.symbol));
+  }
+
+  function hideMobCard() {
+    state.tappedSymbol = null;
+    if (el.wrap) {
+      var card = el.wrap.querySelector('.tm-mob-card');
+      if (card) card.hidden = true;
+    }
+  }
+
+  function showMobCard(hit) {
+    if (!el.wrap || !hit || !hit.leaf) return;
+    var card = el.wrap.querySelector('.tm-mob-card');
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'tm-mob-card';
+      card.hidden = true;
+      el.wrap.appendChild(card);
+    }
+
+    var leaf = hit.leaf;
+    var u = hit.unit || {};
+    var pct = hit.pct;
+    var pctTxt = pct == null ? '無資料' : SA.pct(pct, 2);
+    var secLabel = u.parentLabel ? (u.parentLabel + (u.label ? ' · ' + u.label : '')) : (u.label || u.key || '');
+    var capTxt = '—';
+    var capVal = leaf.marketCap;
+    if (capVal != null && isFinite(capVal) && capVal > 0) {
+      if (capVal >= 1e12) capTxt = (capVal / 1e12).toFixed(2) + 'T';
+      else if (capVal >= 1e9) capTxt = (capVal / 1e9).toFixed(1) + 'B';
+      else capTxt = (capVal / 1e6).toFixed(0) + 'M';
+    }
+
+    card.innerHTML =
+      '<div class="tm-mob-head">' +
+        '<span class="tm-mob-sym">' + SA.esc(leaf.ticker) + '</span>' +
+        '<span class="tm-mob-name">' + SA.esc(leaf.name || '') + '</span>' +
+        '<button type="button" class="tm-mob-close" aria-label="關閉預覽">✕</button>' +
+      '</div>' +
+      '<div class="tm-mob-meta">' +
+        SA.esc(secLabel) + ' · 漲跌 ' + SA.esc(pctTxt) + ' · 市值 ' + SA.esc(capTxt) +
+      '</div>' +
+      '<div class="tm-mob-actions">' +
+        '<button type="button" class="tm-mob-btn">查看個股分析 →</button>' +
+      '</div>';
+
+    card.hidden = false;
+    var closeBtn = card.querySelector('.tm-mob-close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        hideMobCard();
+        state.hover = null;
+        draw();
+      });
+    }
+    var goBtn = card.querySelector('.tm-mob-btn');
+    if (goBtn) {
+      goBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        hideMobCard();
+        navigateLeaf(hit);
+      });
     }
   }
 
@@ -1287,7 +1412,12 @@
     }
 
     if (el.canvas) {
+      el.canvas.addEventListener('touchstart', function () {
+        lastTouchAt = Date.now();
+      }, { passive: true });
+
       el.canvas.addEventListener('mousemove', function (e) {
+        if (Date.now() - lastTouchAt < 800) return;
         var r = el.canvas.getBoundingClientRect();
         var px = e.clientX - r.left;
         var py = e.clientY - r.top;
@@ -1309,13 +1439,8 @@
       /**
        * 畫布點擊：
        *   · 點在標題帶上       → 展開／收合該版塊（需求：「點選版塊後展開、收合」）
-       *   · 點在個股格子上     → 跳到個股 AI 分析頁
-       *   · 點在空白（無命中） → 若有展開則收合，否則什麼都不做
-       *
-       * 為什麼用「標題帶」而不是「整個格子」當展開熱區：
-       *   格子本身已經是「點擊看個股」的熱區，若整塊都搶去展開，
-       *   使用者就無法從熱力圖進到個股頁 —— 那是既有功能，不能犧牲。
-       *   標題帶是唯一沒有其他用途的區域，拿它當展開熱區最乾淨。
+       *   · 點在個股格子上     → 行動／觸控首次點擊顯示預覽卡，二次點擊或桌機點擊跳轉
+       *   · 點在空白（無命中） → 若有展開則收合，並關閉預覽卡
        */
       el.canvas.addEventListener('click', function (e) {
         var r = el.canvas.getBoundingClientRect();
@@ -1325,6 +1450,7 @@
         var onHead = headTest(px, py);
         var headExpand = expandTargetOf(onHead && onHead.unit);
         if (headExpand) {
+          hideMobCard();
           setExpand(headExpand === state.expanded ? null : headExpand);
           return;
         }
@@ -1333,11 +1459,25 @@
         if (!hit) {
           /* 點空白處收合：給使用者一個「退出」的手勢，
              不必非得去按按鈕。 */
+          hideMobCard();
           if (state.expanded) collapse();
           return;
         }
+
+        if (isCoarseOrTouch()) {
+          if (state.tappedSymbol !== hit.leaf.symbol) {
+            state.tappedSymbol = hit.leaf.symbol;
+            state.hover = hit.leaf.symbol;
+            if (el.tip) el.tip.hidden = true;
+            draw();
+            showMobCard(hit);
+            return;
+          }
+          hideMobCard();
+        }
+
         /* 跳到能查到資料的代碼（BRK-B 而非 BRK.B） */
-        SA.navigate('#/detail/' + encodeURIComponent(hit.leaf.symbol));
+        navigateLeaf(hit);
       });
     }
 

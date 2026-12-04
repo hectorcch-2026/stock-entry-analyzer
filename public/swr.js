@@ -114,7 +114,8 @@
     var removed = 0;
     while (idx.length > MAX_ENTRIES) {
       var victim = idx.shift();
-      if (!victim || victim.k === keepKey) { idx.push(victim); break; }
+      if (!victim) break;
+      if (victim.k === keepKey) { idx.push(victim); break; }
       try { window.localStorage.removeItem(PREFIX + victim.k); } catch (e) { /* 忽略 */ }
       removed++;
     }
@@ -183,7 +184,7 @@
       var raw = window.localStorage.getItem(PREFIX + key);
       if (!raw) return null;
       var entry = JSON.parse(raw);
-      if (!entry || typeof entry.at !== 'number' || !('data' in entry)) return null;
+      if (!entry || typeof entry !== 'object' || typeof entry.at !== 'number' || !('data' in entry)) return null;
       var age = Date.now() - entry.at;
       var stale = typeof maxAgeMs === 'number' && maxAgeMs > 0 && age > maxAgeMs;
       touch(key);

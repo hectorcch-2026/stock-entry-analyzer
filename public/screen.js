@@ -843,11 +843,13 @@
     /* 篩選條件標籤：漏斗/regime/溫度計的資料跟著最近一次篩選結果走。
        若已經有結果，切過去要立刻補畫（它們在結果卡內被 render 過，
        但面板在 hidden 狀態下畫出來的寬度是 0，圓環與長條都會失真）。 */
-    if (tab === 'cond' && state.lastStats) {
+    if (tab === 'cond') {
       requestAnimationFrame(function () {
-        renderRegime(state.lastStats);
-        renderThermo(state.lastStats);
-        renderFunnel(state.lastStats);
+        if (state.lastStats) {
+          renderRegime(state.lastStats);
+          renderFunnel(state.lastStats);
+        }
+        repaintThermo();
       });
     }
 
@@ -1504,18 +1506,20 @@
     attempted: false,
   };
   var THERMO_TTL_MS = 10 * 60 * 1000;
+  var thermoPromise = null;
 
   function loadThermo(force) {
-    if (thermoState.loading) return;
+    if (thermoState.loading && thermoPromise) return thermoPromise;
     var fresh = thermoState.data && (Date.now() - thermoState.at) < THERMO_TTL_MS;
-    if (fresh && !force) return;
-    if (thermoState.failed && !force) return;
+    if (fresh && !force) return Promise.resolve(thermoState.data);
+    if (thermoState.failed && !force) return Promise.resolve(null);
 
     thermoState.loading = true;
     thermoState.failed = false;
-    SA.api('/api/market-thermometer')
+    thermoPromise = SA.api('/api/market-thermometer')
       .then(function (d) {
         thermoState.loading = false;
+        thermoPromise = null;
         /*
          * ⚠ 這裡原本寫：`if (!d || d.available === false) { data=null; failed=true; return; }`
          *   那個 return 是錯的——它只清掉狀態，**沒有重畫**。
@@ -1536,16 +1540,20 @@
           thermoState.failed = true;
         }
         repaintThermo();
+        return thermoState.data;
       })
       .catch(function () {
         thermoState.loading = false;
+        thermoPromise = null;
         thermoState.data = null;
         thermoState.failed = true;
         thermoState.attempted = true;
         /* 失敗也要重畫：把上一次的結論清掉，改成「未取得」。
            留著舊結論比空白更糟——它會讓使用者以為現在還是那個狀態。 */
         repaintThermo();
+        return null;
       });
+    return thermoPromise;
   }
 
   /** 用目前手上的資料重畫溫度計（st 只拿來取 riskBudget，可為空） */
@@ -2609,6 +2617,7 @@
       /* silent：由路由進來的切換不要改寫 hash，否則一進站就把
          #/vcp 改寫成 #/screen 之後，dispatch 的 sig 去重會與這裡打架。 */
       setScreenTab(want, { silent: true });
+      if (state.loaded) loadThermo();
       init();
       SA.setStatus('選股', 'ok');
     },
@@ -2622,10 +2631,22 @@
     onVcp: function () {
       bindScreenTabs();
       setScreenTab('vcp', { silent: true });
+      if (state.loaded) loadThermo();
       init();
     },
   });
 
-  // 進入選股頁的初始化一律由 router 的 onScreen 觸發（含直接以 #/screen 開啟），
-  // 這裡不需要額外的 DOMContentLoaded 掛鉤。
+  // 若 app.js 已在 screen.js 載入前先執行了 startRouter()（例如 readyState !== 'loading'），
+  // 補觸發一次進場初始化，避免 SA.thermo 與 /api/market-thermometer 遺漏載入。
+  if (document.readyState !== 'loading' && SA.currentRoute && typeof SA.currentRoute === 'function') {
+    var curRoute = SA.currentRoute();
+    if (curRoute && (curRoute.name === 'screen' || curRoute.name === 'vcp') && !state.loaded) {
+      bindScreenTabs();
+      setScreenTab(
+        curRoute.name === 'vcp' ? 'vcp' : ((curRoute.query && curRoute.query.tab) || state.tab || 'results'),
+        { silent: true }
+      );
+      init();
+    }
+  }
 })();

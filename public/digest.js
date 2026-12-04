@@ -93,6 +93,28 @@
   /** 目前畫面上的共振快照（獨立於 digest，因為兩者 TTL 不同） */
   var currentConfluence = null;
 
+  /**
+   * 主頁（#/home）不顯示頂部 #daily-digest，以免首屏新聞被推到視口之外；
+   * #/（predict）、#/screen、#/detail、#/tracker 等路由維持完整顯示。
+   */
+  function isHomeRoute() {
+    if (window.SA && typeof SA.currentRoute === 'function') {
+      var r = SA.currentRoute();
+      if (r && r.name) return r.name === 'home';
+    }
+    return /^#\/home(?:$|[/?])/.test(String(location.hash || ''));
+  }
+
+  function syncRouteVisibility() {
+    var box = $('daily-digest');
+    if (!box) return;
+    if (isHomeRoute()) {
+      box.hidden = true;
+    } else if (current) {
+      box.hidden = false;
+    }
+  }
+
   /* ==================== 格式化小工具 ==================== */
 
   /** 數字或「—」。digest 的數字很多是可為 null 的。 */
@@ -289,7 +311,7 @@
     html.push('</div>');
 
     box.innerHTML = html.join('');
-    box.hidden = false;
+    box.hidden = isHomeRoute();
 
     bindRefresh(box);
     bindDetailToggle(box);
@@ -1140,6 +1162,8 @@
   function boot() {
     if (started) return;
     started = true;
+    window.addEventListener('hashchange', syncRouteVisibility);
+    syncRouteVisibility();
     load();
   }
 

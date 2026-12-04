@@ -93,7 +93,41 @@
      一、個股：新聞與 AI 分析
      =================================================== */
 
-  var newsState = { symbol: null, mode: 'auto', loading: false, seq: 0 };
+  var newsState = { symbol: null, mode: 'auto', loading: false, seq: 0, sides: null };
+
+  /** 只允許 http:// 或 https:// 連結，防止 javascript: / data: 等協議注入 */
+  function safeHref(url) {
+    if (typeof url !== 'string') return null;
+    var trimmed = url.replace(/^\s+|\s+$/g, '');
+    if (!trimmed) return null;
+    return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+  }
+
+  function extractSideTexts(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var txt = typeof item === 'string'
+        ? item
+        : (item && (item.point || item.title || item.text) ? String(item.point || item.title || item.text) : '');
+      txt = txt.replace(/\s+/g, ' ').trim();
+      if (txt) out.push(txt);
+    }
+    return out;
+  }
+
+  function lastSides() {
+    if (!newsState.sides) return null;
+    var s = newsState.sides;
+    return {
+      symbol: s.symbol || null,
+      bull: s.bull.slice(),
+      bear: s.bear.slice(),
+      sentiment: s.sentiment || null,
+      focus: s.focus || null,
+    };
+  }
 
   /**
    * 載入並渲染新聞 AI 區塊。
@@ -105,6 +139,15 @@
     var card = $('newsAiCard');
     if (!card || !symbol) return;
 
+    var prevSym = newsState.symbol ? String(newsState.symbol).toUpperCase() : null;
+    var nextSym = String(symbol).toUpperCase();
+    if (prevSym !== nextSym) {
+      newsState.sides = null;
+      if (global.__saNewsSides && global.__saNewsSides.symbol
+          && String(global.__saNewsSides.symbol).toUpperCase() !== nextSym) {
+        global.__saNewsSides = null;
+      }
+    }
     newsState.symbol = symbol;
     if (o.mode) newsState.mode = o.mode;
 
@@ -183,10 +226,22 @@
        絕不留白：這一句是整張卡最上方的結論，空白等於沒有重點。 */
     var sides = d.sides || null;
     var focusEl = $('newsAiFocus');
+    var focusText = (sides && sides.focus) || ai.summary || '—';
     if (focusEl) {
-      var focusText = (sides && sides.focus) || ai.summary || '—';
       focusEl.textContent = focusText;
     }
+
+    var renderedSym = d.symbol || newsState.symbol
+      || (SA.state && SA.state.data && SA.state.data.meta && SA.state.data.meta.symbol)
+      || null;
+    newsState.sides = {
+      symbol: renderedSym ? String(renderedSym).toUpperCase() : null,
+      bull: extractSideTexts(sides && sides.bull),
+      bear: extractSideTexts(sides && sides.bear),
+      sentiment: (sides && sides.sentiment) || ai.sentiment || null,
+      focus: (sides && sides.focus) || ai.summary || null,
+    };
+    global.__saNewsSides = lastSides();
 
     /* --- ② 關鍵字與主題（需求 1） --- */
     renderKeywords(d.keywords);
@@ -584,8 +639,9 @@
           var e = ev[j];
           var polCls = e.polarity === 'pos' ? 'ev-pos' : e.polarity === 'neg' ? 'ev-neg' : 'ev-flat';
           var src = e.publisher ? esc(e.publisher) : '來源';
-          var head = e.link
-            ? '<a href="' + esc(e.link) + '" target="_blank" rel="noopener noreferrer">#' + e.newsIndex + '</a>'
+          var eLink = safeHref(e.link);
+          var head = eLink
+            ? '<a href="' + esc(eLink) + '" target="_blank" rel="noopener noreferrer">#' + e.newsIndex + '</a>'
             : '#' + e.newsIndex;
           h += '<li class="news-ai-vp-ev-item ' + polCls + '">'
             + '<span class="news-ai-vp-ev-idx">' + head + '</span>'
@@ -702,8 +758,9 @@
         + '<ol class="news-ai-rep-src">';
       for (var s = 0; s < srcs.length; s++) {
         var sc = srcs[s];
-        var link = sc.link
-          ? '<a href="' + esc(sc.link) + '" target="_blank" rel="noopener noreferrer">' + esc(sc.title) + '</a>'
+        var scHref = safeHref(sc.link);
+        var link = scHref
+          ? '<a href="' + esc(scHref) + '" target="_blank" rel="noopener noreferrer">' + esc(sc.title) + '</a>'
           : esc(sc.title);
         h += '<li>' + link
           + '<span class="news-ai-rep-src-meta">' + esc(sc.publisher || '')
@@ -1017,7 +1074,7 @@
        時間與摘要也全部空白 —— 契約文件是設計意圖，程式碼才是事實。 */
     var t = typeof it.tier === 'number' ? it.tier : 3;
     var title = it.title || '(無標題)';
-    var url = it.link || it.url || '';
+    var url = safeHref(it.link || it.url || '');
     var meta = [];
     if (it.publisher) {
       meta.push('<span class="tier-badge t' + t + '" title="'
@@ -1109,8 +1166,9 @@
     var srcLink = '';
     if (it.title) {
       var label = it.title.length > 46 ? it.title.slice(0, 46) + '…' : it.title;
-      srcLink = it.link
-        ? '<a href="' + esc(it.link) + '" target="_blank" rel="noopener noreferrer" title="'
+      var itHref = safeHref(it.link);
+      srcLink = itHref
+        ? '<a href="' + esc(itHref) + '" target="_blank" rel="noopener noreferrer" title="'
           + esc(it.title) + '">' + esc(label) + '</a>'
         : esc(label);
     }
@@ -1547,6 +1605,8 @@
     renderNewsAi: renderNewsAi,
     renderMacroAi: renderMacroAi,
     gaugeSvg: gaugeSvg,
+    lastSides: lastSides,
+    safeHref: safeHref,
     state: function () { return { news: newsState, macro: macroState }; },
   };
 

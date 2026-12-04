@@ -31,6 +31,71 @@
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+
+/* ---- 離線測試樁（P2-4）：確保 test:offline 在完全斷網環境下 100% 可重現 ---- */
+const SNAPSHOT = require(path.join(ROOT, 'tests/fixtures/analyze-aapl.json'));
+const analyzerMod = require(path.join(ROOT, 'lib/analyzer'));
+const datasourceMod = require(path.join(ROOT, 'lib/datasource'));
+const newsHubMod = require(path.join(ROOT, 'lib/news-hub'));
+
+analyzerMod.analyze = async (symbol) => {
+  const sym = String(symbol || 'AAPL').trim().toUpperCase();
+  const d = JSON.parse(JSON.stringify(SNAPSHOT));
+  d.symbol = sym;
+  if (d.meta) d.meta.symbol = sym;
+  return d;
+};
+
+datasourceMod.chartWithAdj = async (symbol) => ({
+  symbol: String(symbol || 'AAPL').trim().toUpperCase(),
+  candles: SNAPSHOT.series.daily.slice(),
+  adj: true,
+  source: 'fixture',
+});
+
+newsHubMod.getNews = async (opts) => {
+  /* 鎖住 A4 的呼叫端契約：getNews 必須收到 { symbol } 物件，而非位置參數 */
+  if (!opts || typeof opts !== 'object' || !opts.symbol) {
+    throw new Error('缺少 symbol（getNews 必須傳入 { symbol } 物件）');
+  }
+  const lim = Math.min(3, opts.limit || 5);
+  const sample = [
+    {
+      title: `${opts.symbol} unveils next-generation AI hardware roadmap`,
+      publisher: 'Bloomberg',
+      ageText: '2 小時前',
+      tier: 1,
+      tierLabel: '一線財經媒體',
+    },
+    {
+      title: `${opts.symbol} supply chain check signals steady Q4 demand`,
+      publisher: 'MarketWatch',
+      ageText: '5 小時前',
+      tier: 2,
+      tierLabel: '專業財經媒體',
+    },
+    {
+      title: `Tech shares gain as ${opts.symbol} leads mega-cap volume`,
+      publisher: 'Reuters',
+      ageText: '1 天前',
+      tier: 1,
+      tierLabel: '一線財經媒體',
+    },
+  ];
+  return {
+    symbol: opts.symbol,
+    /* 刻意只提供 res.news（不提供 res.items），驗證 research-tools 正確讀取 res.news */
+    news: sample.slice(0, lim),
+    tiers: { tier1: 2, tier2: 1, tier3: 0 },
+  };
+};
+
+if (typeof global.fetch === 'function') {
+  global.fetch = async (url) => {
+    throw new Error(`OFFLINE_GUARD: agent-orchestrator-unit 不允許對外連線（${String(url)}）`);
+  };
+}
+
 const orch = require(path.join(ROOT, 'lib/agents/orchestrator'));
 
 let pass = 0;

@@ -98,6 +98,11 @@
     if (sp) sp.hidden = !on;
   }
 
+  function clearError() {
+    var box = $('vcpError');
+    if (box) box.hidden = true;
+  }
+
   /* ==================== 渲染 ==================== */
 
   /**
@@ -113,20 +118,20 @@
    */
   var HARD_DOCS = [
     {
-      k: '! 跳空幅度', v: '> 2.5%',
+      k: '跳空幅度', v: '> 2.5%',
       d: '今開相對昨收的漲幅。代表開盤前（盤前或隔夜）就有資金願意用更高的價格成交，'
         + '通常來自財報、財測上修或產業消息。這是「機構在開盤前就決定進場」的直接證據。',
       why: '開盤價在當天 09:30 就已確定，不需要等收盤。',
     },
     {
-      k: '! 相對成交量 RVOL', v: '> 1.80x',
+      k: '相對成交量 RVOL', v: '> 1.80x',
       d: '當日成交量 ÷ 前 20 日均量。衡量「今天的量是平常的幾倍」。'
         + '1.8 倍代表有明顯超出日常水準的換手，用來排除「無量虛漲」的假突破。',
       why: '收盤後即可確定當日最終成交量。',
       note: '分母刻意不含當日，否則爆量會稀釋自己的分母——爆量越大，低估越多。',
     },
     {
-      k: '! 收盤位置 CLV', v: '> 0.80',
+      k: '收盤位置 CLV', v: '> 0.80',
       d: '（收盤 − 最低）÷（最高 − 最低）。1.0 表示收在當日最高點（光頭陽線），'
         + '0 表示收在最低。> 0.8 代表買盤從開盤強到尾盤、沒有被賣壓壓回。',
       why: '收盤價在收盤時確定。這是收盤後掃描，不是盤中即時訊號。',
@@ -134,7 +139,7 @@
         + '一根沒有區間的 K 線，說它「收在最高」是無意義的。',
     },
     {
-      k: '! 布林寬度分位 BBW', v: '< 15%',
+      k: '布林寬度分位 BBW', v: '< 15%',
       d: '布林通道寬度（上軌−下軌）÷中軌，取它在過去 120 日的百分位。'
         + '代表「現在的波動比過去半年任何時候都窄」。< 15% 表示股價正處在'
         + '近半年最壓縮的箱型裡——籌碼沉澱、浮額清洗完成。',
@@ -147,7 +152,7 @@
 
   var RANK_DOCS = [
     {
-      k: '! 均線糾結度', v: '權重 100%｜數值越大→分數越高',
+      k: '均線糾結度', v: '權重 100%｜數值越大→分數越高',
       d: 'SMA(5,10,20) 三條的極差 ÷ 收盤價。數值越小代表三條均線越靠攏。',
       note: '唯一達到 95% 顯著的特徵（r=+0.191, t=2.47, n=163），'
         + '但方向與原始假設相反：越不糾結，後續 60 日報酬反而越好。'
@@ -155,14 +160,14 @@
       warn: true,
     },
     {
-      k: '! ATR 收縮比', v: '權重 0%（不計分）',
+      k: 'ATR 收縮比', v: '權重 0%（不計分）',
       d: 'ATR(5) ÷ ATR(50)。小於 1 代表近 5 日波動低於過去 50 日平均。',
       note: '實測 r=+0.011（t=0.14）——與後續報酬幾乎零相關。'
         + '推測其資訊已被 BBW 分位門檻吸納（能通過 BBW<15% 的已經壓縮過）。'
         + '權重設 0，但仍計算並輸出供檢視。',
     },
     {
-      k: '! 量能萎縮比', v: '權重 0%（不計分）',
+      k: '量能萎縮比', v: '權重 0%（不計分）',
       d: 'VolSMA(5) ÷ VolSMA(50)，取突破前一日。小於 1 代表突破前夕量能萎縮。',
       note: '實測 r=−0.062（t=−0.79）——弱負相關但不顯著，逐年正負在 2025 年翻轉。權重設 0。',
     },
@@ -306,7 +311,7 @@
 
       return '<tr>'
         + '<td class="vcp-c-rank">' + (idx + 1) + '</td>'
-        + '<td class="vcp-c-sym"><strong>' + esc(c.symbol) + '</strong></td>'
+        + '<td class="vcp-c-sym"><a class="vcp-sym-link" href="#/stock/' + encodeURIComponent(c.symbol) + '">' + esc(c.symbol) + '</a></td>'
         + '<td class="vcp-c-num">' + num(c.close) + '</td>'
         + '<td class="vcp-c-num v-pos">' + pct(gap) + '</td>'
         + '<td class="vcp-c-num">' + (rvol != null ? num(rvol, 2) + 'x' : '—') + '</td>'
@@ -351,6 +356,7 @@
   }
 
   function renderAll(d) {
+    clearError();
     state.data = d;
     var keyEl = $('vcpKey');
     if (keyEl) keyEl.textContent = d.key || '—';
@@ -413,7 +419,6 @@
             stopPolling();
             hideProgress();
             setState('掃描失敗：' + (s.error || '未知原因'), 'err');
-            setState('掃描失敗', 'err');
             return;
           }
 
@@ -449,6 +454,7 @@
 
   function load(opts) {
     var o = opts || {};
+    clearError();
     if (!o.silent) setBusy(true);
 
     return SA.api('/api/vcp-pool')
@@ -464,6 +470,7 @@
         }
 
         if (d && d.hasSnapshot === false) {
+          clearError();
           setBusy(false);
           setState('尚無資料', 'err');
           hideProgress();
@@ -499,6 +506,7 @@
     if (state.polling) return;
     stopPolling();
     hideProgress();
+    clearError();
     setBusy(true);
     setState('正在重新掃描…', 'busy');
 
@@ -527,6 +535,7 @@
         hideProgress();
         var info = SA.describeError(e);
         setState(info.title || '重掃失敗', 'err');
+        SA.showError && SA.showError('vcpError', info);
       });
   }
 

@@ -374,18 +374,43 @@
    * 且**必須標 loaded 旗標**：若什麼都找不到，那是「未載入」，
    * 不是「沒有新聞」。這兩件事對判斷的影響完全不同。
    */
+  function newsPointText(x) {
+    if (typeof x === 'string') return clip(x);
+    if (x && typeof x === 'object') return clip(x.point || x.title || x.text || '');
+    return '';
+  }
+
+  function mapNewsPoints(arr) {
+    if (!Array.isArray(arr)) return [];
+    var out = [];
+    for (var i = 0; i < arr.length && out.length < 5; i++) {
+      var t = newsPointText(arr[i]);
+      if (t) out.push(t);
+    }
+    return out;
+  }
+
   function buildNewsContext() {
     var out = { loaded: false, bull: [], bear: [], sentiment: null, focus: null };
+    var metaSym = (SA.state && SA.state.data && SA.state.data.meta && SA.state.data.meta.symbol)
+      ? String(SA.state.data.meta.symbol).toUpperCase()
+      : null;
+    var targetSym = metaSym || (currentSymbol() ? String(currentSymbol()).toUpperCase() : null);
 
-    // ① 結構化來源
+    // ① 結構化來源：優先讀取 window.NewsAi.lastSides()（即使 #panel-news 隱藏也能取到）
     try {
-      if (SA.news && typeof SA.news.lastSides === 'function') {
-        var s = SA.news.lastSides();
-        if (s && (s.bull || s.bear)) {
+      var s = null;
+      if (window.NewsAi && typeof window.NewsAi.lastSides === 'function') {
+        s = window.NewsAi.lastSides();
+      } else if (SA.news && typeof SA.news.lastSides === 'function') {
+        s = SA.news.lastSides();
+      }
+      if (s && (!targetSym || (s.symbol && String(s.symbol).toUpperCase() === targetSym))) {
+        if (Array.isArray(s.bull) || Array.isArray(s.bear) || s.focus || s.sentiment) {
           return {
             loaded: true,
-            bull: (s.bull || []).slice(0, 5).map(clip),
-            bear: (s.bear || []).slice(0, 5).map(clip),
+            bull: mapNewsPoints(s.bull),
+            bear: mapNewsPoints(s.bear),
             sentiment: s.sentiment || null,
             focus: s.focus ? clip(s.focus) : null,
           };
@@ -393,15 +418,17 @@
       }
     } catch (e) { /* 繼續試下一條路 */ }
 
-    if (window.__saNewsSides && (window.__saNewsSides.bull || window.__saNewsSides.bear)) {
+    if (window.__saNewsSides && (Array.isArray(window.__saNewsSides.bull) || Array.isArray(window.__saNewsSides.bear))) {
       var w = window.__saNewsSides;
-      return {
-        loaded: true,
-        bull: (w.bull || []).slice(0, 5).map(clip),
-        bear: (w.bear || []).slice(0, 5).map(clip),
-        sentiment: w.sentiment || null,
-        focus: w.focus ? clip(w.focus) : null,
-      };
+      if (!targetSym || !w.symbol || String(w.symbol).toUpperCase() === targetSym) {
+        return {
+          loaded: true,
+          bull: mapNewsPoints(w.bull),
+          bear: mapNewsPoints(w.bear),
+          sentiment: w.sentiment || null,
+          focus: w.focus ? clip(w.focus) : null,
+        };
+      }
     }
 
     // ② DOM 退路
