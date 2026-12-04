@@ -207,8 +207,8 @@ function section(t) { console.log('\n' + t); }
           svgWidth: svg ? Math.round(svg.getBoundingClientRect().width) : 0,
           wrapWidth: Math.round(document.getElementById('hcCanvasWrap').clientWidth),
           chips: chips.length,
-          tfBtns: document.querySelectorAll('.hc-tf .tf-btn').length,
-          activeTf: (document.querySelector('.hc-tf .tf-btn.is-active') || {}).textContent || '',
+          tfBtns: document.querySelectorAll('.hc-tf .hc-tf-btn').length,
+          activeTf: (document.querySelector('.hc-tf .hc-tf-btn.is-active') || {}).textContent || '',
           overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         };
       });
@@ -260,13 +260,13 @@ function section(t) { console.log('\n' + t); }
       }
 
       /* 切週線 */
-      await page.click('#homeChartWrap .tf-btn[data-htf="1wk"]');
+      await page.click('#homeChartWrap .hc-tf-btn[data-htf="1wk"]');
       await page.waitForTimeout(9000);
       const wk = await page.evaluate(() => {
         const svg = document.querySelector('#hcCanvasWrap svg.hc-svg');
         const legend = (document.querySelector('.hc-legend') || {}).textContent || '';
         return {
-          active: (document.querySelector('.hc-tf .tf-btn.is-active') || {}).textContent || '',
+          active: (document.querySelector('.hc-tf .hc-tf-btn.is-active') || {}).textContent || '',
           rects: svg ? svg.querySelectorAll('rect').length : 0,
           legend,
           // 週線的區間標籤必須提到年（w5y → 「5 年」），不能還是日線的「1 年」
@@ -328,7 +328,7 @@ function section(t) { console.log('\n' + t); }
     /* 手機上週期按鈕必須全部點得到（規格 §3.6） */
     if (w <= 820) {
       const tf = await page.evaluate(() => {
-        const btns = [...document.querySelectorAll('.hc-tf .tf-btn')];
+        const btns = [...document.querySelectorAll('.hc-tf .hc-tf-btn')];
         if (!btns.length) return { found: false };
         // CHART 態還沒開，先確認容器寬度即可
         return { found: true, count: btns.length };

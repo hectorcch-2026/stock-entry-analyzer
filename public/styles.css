@@ -11113,14 +11113,14 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   padding: 3px; background: var(--surface-2);
   border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
-.hc-tf .tf-btn {
+.hc-tf .hc-tf-btn {
   padding: 4px 11px; border: 1px solid transparent; border-radius: 6px;
   background: transparent; color: var(--text-2);
   font-family: var(--num-font); font-size: var(--fs-sm); font-weight: 700;
   cursor: pointer; transition: background .15s, color .15s, border-color .15s;
 }
-.hc-tf .tf-btn:hover { background: var(--surface); color: var(--text); }
-.hc-tf .tf-btn.is-active {
+.hc-tf .hc-tf-btn:hover { background: var(--surface); color: var(--text); }
+.hc-tf .hc-tf-btn.is-active {
   background: var(--surface); color: var(--brand);
   border-color: var(--border-strong); box-shadow: var(--shadow);
 }
@@ -11218,7 +11218,7 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 
   /* 頂列：週期按鈕掉到第二行並佔滿（手指好按） */
   .hc-tf { margin-left: 0; order: 3; width: 100%; justify-content: space-between; }
-  .hc-tf .tf-btn { flex: 1 1 0; padding: 8px 0; font-size: var(--fs-base); }
+  .hc-tf .hc-tf-btn { flex: 1 1 0; padding: 8px 0; font-size: var(--fs-base); }
   .hc-expand { order: 4; }
 
   .hc-chip { min-width: 66px; padding: 5px 8px; }

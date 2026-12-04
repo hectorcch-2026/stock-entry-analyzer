@@ -510,10 +510,17 @@
     if (chart) chart.hidden = mode !== 'chart';
   }
 
+  /* 週期按鈕的類名是 hc-tf-btn 而不是 tf-btn。
+   * 原因與 .home-tab 相同：tests/e2e-timeframe.cjs 以
+   * `document.querySelectorAll('.tf-btn')` 全域計數，斷言「個股頁有三個週期按鈕」。
+   * 首頁若也用 .tf-btn，全域計數就變成 6（3 個個股頁 + 3 個首頁），
+   * 測試會以「實得 6」失敗，而畫面本身完全正常——這種錯最難查，
+   * 因為它不報錯、不影響使用者，只讓契約測試失真。
+   * 樣式可以靠選擇器共用，測試勾子不行。 */
   function setTf(tf) {
     if (!TF_MAP[tf]) tf = '1d';
     state.tf = tf;
-    Array.prototype.forEach.call(document.querySelectorAll('#homeChartWrap .tf-btn'), function (b) {
+    Array.prototype.forEach.call(document.querySelectorAll('#homeChartWrap .hc-tf-btn'), function (b) {
       var on = b.getAttribute('data-htf') === tf;
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -905,7 +912,7 @@
     var back = $('hcBack');
     if (back) back.addEventListener('click', backToNews);
 
-    Array.prototype.forEach.call(document.querySelectorAll('#homeChartWrap .tf-btn'), function (b) {
+    Array.prototype.forEach.call(document.querySelectorAll('#homeChartWrap .hc-tf-btn'), function (b) {
       b.addEventListener('click', function () {
         var tf = b.getAttribute('data-htf');
         if (tf === state.tf) return;

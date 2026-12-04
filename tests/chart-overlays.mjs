@@ -115,7 +115,7 @@ try {
   /* ---- 取回後端資料作為比對基準 ---- */
   const mods = await page.evaluate(() => {
     const g = document.getElementById('priceChart').__geom;
-    return g ? { ok: true, lo: g.lo, hi: g.hi, padT: g.padT, plotH: g.plotH, plotW: g.plotW, padL: g.padL } : { ok: false };
+    return g ? { ok: true, lo: g.lo, hi: g.hi, padT: g.padT, plotH: g.plotH, plotW: g.plotW, padL: g.padL, n: g.n, slot: g.slot } : { ok: false };
   });
   mods.ok ? pass('圖表幾何可用（可精確驗證座標）') : fail('圖表幾何可用');
 
@@ -201,22 +201,36 @@ try {
     });
     await page.waitForTimeout(400);
 
-    const gap = fvgData.data.active[0];
+    /* 挑「最靠左、且至少有 2 根 K 線寬度」的缺口來驗，而不是取 active[0]。
+       為什麼要改：active[0] 是依「離現價最近」排序，於是常抓到 barsAgo=2
+       這種緊貼右緣的缺口。右緣外是 padR（62px）留白，缺口起點 +20px 的
+       取樣窗會整段落在繪圖區之外，SAMPLE_ROW 因 x1<=x0 回傳 null，
+       測試就會以 px:null 失敗——但圖其實畫對了，是取樣點跑到畫布外。
+       這種失敗與行情有關：只要最近幾根剛好形成缺口就會紅，過幾天又自己綠回來。
+       改挑有實際寬度的缺口，測的就回到「帶子有沒有畫在正確價位」本身。 */
+    const n = mods.n || 250;
+    const slot = mods.plotW / n;
+    const minBars = 2;
+    const candidates = fvgData.data.active.filter((x) => x.barsAgo >= minBars);
+    const gap = candidates[candidates.length - 1] || fvgData.data.active[0];
     const probe = await page.evaluate(
-      ({ geo, g, sample, n }) => {
+      ({ geo, g, sample, n, slot, minBars }) => {
         const yOf = (v) => geo.padT + geo.plotH * (1 - (v - geo.lo) / (geo.hi - geo.lo));
         const yMid = (yOf(g.upper) + yOf(g.lower)) / 2;
-        // 從缺口起點往右取樣；左側是成交量分佈的柱狀區，起點至少再往右 20px
-        const slot = geo.plotW / n;
-        const xFrom = geo.padL + slot * (n - 1 - g.barsAgo) + 20;
+        /* 缺口起點往右取樣；左側是成交量分佈柱狀區，起點至少再往右 20px。
+           右界同時夾在繪圖區右緣內，避免取樣窗整個跑到 padR 留白裡。 */
+        const x0 = geo.padL + slot * (n - 1 - g.barsAgo) + 20;
+        const x1 = geo.padL + geo.plotW;
+        const xFrom = Math.min(x0, x1 - 4);
         return {
-          mid: { y: yMid, px: eval(sample)(yMid, xFrom, geo.padL + geo.plotW) },
-          dir: g.direction, lower: g.lower, upper: g.upper, xFrom: Math.round(xFrom),
+          mid: { y: yMid, px: eval(sample)(yMid, xFrom, x1) },
+          dir: g.direction, lower: g.lower, upper: g.upper,
+          xFrom: Math.round(xFrom), x1: Math.round(x1), barsAgo: g.barsAgo,
         };
       },
       {
         geo: { lo: mods.lo, hi: mods.hi, padT: mods.padT, plotH: mods.plotH, plotW: mods.plotW, padL: mods.padL },
-        g: gap, sample: SAMPLE_ROW, n: 250,
+        g: gap, sample: SAMPLE_ROW, n, slot, minBars,
       }
     );
     const px = probe.mid.px;
