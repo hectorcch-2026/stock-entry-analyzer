@@ -61,6 +61,59 @@ function readTarget() {
 }
 
 /**
+ * 找出某個視圖容器的「真正結束位置」——依 <div> 巢狀深度配對。
+ *
+ * 為什麼不能再用「切到下一個 viewXxx 的開頭」：
+ *   那招只在每個視圖後面都還有另一個視圖時才成立。最後一個視圖
+ *   （viewRrg）後面接著的是 #railCenter / #railRight 收尾，於是整段
+ *   頁尾都被算進 viewRrg，右欄 <h2 class="rail-title">延伸資訊</h2>
+ *   就被誤記成 viewRrg 的第 7 個 H2（44/64），基準檢查因此永遠「多 1」，
+ *   變成一個看不出破口的假通過。指標一旦漂移，就再也守不住東西。
+ *
+ * 掃描規則（維持零依賴，仍用 regex，不引入 DOM parser）：
+ *   - 略過 <!-- --> 註解（本站註解常寫 `<!-- /#viewRrg -->`，不能誤判）
+ *   - 略過 <script> / <style> 的內容（裡面可能有 innerHTML 字串帶 div 字樣）
+ *   - <div 開標籤深度 +1、</div> 深度 -1，歸零即為該視圖的結束
+ */
+function findViewEnd(html, start) {
+  var re = /<!--|<script\b[^>]*>|<style\b[^>]*>|<div\b|<\/div\s*>/gi;
+  var lower = html.toLowerCase();
+  var depth = 0;
+  var m;
+
+  re.lastIndex = start;
+  while ((m = re.exec(html)) !== null) {
+    var tok = m[0].toLowerCase();
+
+    if (tok.slice(0, 4) === '<!--') {
+      var cEnd = html.indexOf('-->', m.index + 4);
+      if (cEnd < 0) return html.length;
+      re.lastIndex = cEnd + 3;
+      continue;
+    }
+
+    if (tok.slice(0, 7) === '<script' || tok.slice(0, 6) === '<style') {
+      var closeTag = tok.slice(0, 7) === '<script' ? '</script' : '</style';
+      var rEnd = lower.indexOf(closeTag, re.lastIndex);
+      if (rEnd < 0) return html.length;
+      var gt = html.indexOf('>', rEnd);
+      re.lastIndex = gt < 0 ? html.length : gt + 1;
+      continue;
+    }
+
+    if (tok.slice(0, 2) === '</') {
+      depth -= 1;
+      if (depth <= 0) return re.lastIndex;   // 歸零：這個 </div> 就是結尾
+      continue;
+    }
+
+    depth += 1;
+  }
+
+  return html.length;   // HTML 不合法（標籤沒閉合）時退回整份檔案
+}
+
+/**
  * 把 HTML 切成「每個視圖一段」。
  *
  * 只認 <div id="viewXxx">，因為這是本站唯一的視圖容器慣例。
@@ -77,7 +130,11 @@ function splitViews(html) {
   }
   var out = [];
   for (var i = 0; i < hits.length; i++) {
-    var end = i + 1 < hits.length ? hits[i + 1].start : html.length;
+    var nextStart = i + 1 < hits.length ? hits[i + 1].start : html.length;
+    var end = findViewEnd(html, hits[i].start);
+    /* 兩道保險：深度掃描若失手（標籤沒閉合、或視圖被巢狀包住），
+       就退回舊行為「切到下一個視圖開頭」，至少不會把別的視圖吞進來。 */
+    if (end <= hits[i].start || end > nextStart) end = nextStart;
     out.push({
       name: hits[i].name,
       body: html.slice(hits[i].start, end),
