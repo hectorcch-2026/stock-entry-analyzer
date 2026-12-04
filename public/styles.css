@@ -11283,13 +11283,14 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 
 /* 錨點目標要留出 sticky 列的高度，否則 scrollIntoView 會把標題
    送到 sticky 列底下——使用者看到「跳過去了，但標題不見了」。
-   124px 對應上方 .sub-anchors 的 sticky 位置 + 一點呼吸空間。 */
-.tab-panel h2[id^="sec-"] { scroll-margin-top: 136px; }
+   --anchor-offset 由 app.js 的 applyAnchorOffset() 量測後寫入，
+   不寫死常數：實測寫死 136px 時，錨點列黏住後底部在 167px，
+   標題整整被遮住 31px。fallback 值只是 JS 尚未執行時的保險。 */
+.tab-panel h2[id^="sec-"] { scroll-margin-top: var(--anchor-offset, 176px); }
 
 @media (max-width: 640px) {
   /* 手機版：錨點列改成不 sticky，把垂直空間讓給內容。
      62 + 58 + 34 = 154px 的固定列在 844px 高的螢幕上佔掉 18%。 */
   .sub-anchors { position: static; margin-top: 6px; }
   .sub-anchor { font-size: 12.5px; padding: 6px 10px; }
-  .tab-panel h2[id^="sec-"] { scroll-margin-top: 124px; }
 }

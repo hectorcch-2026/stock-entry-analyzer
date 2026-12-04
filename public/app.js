@@ -7083,7 +7083,44 @@
     }
     nav.innerHTML = html;
     nav.hidden = false;
+    applyAnchorOffset(tabName);
     syncAnchorActive(tabName);
+  }
+
+  /**
+   * 設定 scroll-margin-top，讓錨點目標不會被上方的 sticky 列遮住。
+   *
+   * ── 為什麼要動態量測，而不是在 CSS 寫一個常數 ──────────────
+   * 我一開始在 CSS 寫死 scroll-margin-top:136px，實測卻是標題頂端
+   * 停在 136px、錨點列底部在 167px —— 標題整整被遮住 31px。
+   * 兩個常數各自看都「差不多」，疊起來就是錯的，而且只要字級、
+   * 分頁列高度、或斷點改變，這個數字就會再度失真。
+   *
+   * 改成量測「上方所有 sticky/fixed 列」各自黏住時的底部：
+   *   offset = max(每一列的 top + 該列高度) + 一點呼吸空間
+   * 桌面是 分頁列(62+58) 與錨點列(124+43) 取大 → 167；
+   * 手機（≤640px）錨點列改為 static，只剩分頁列，自然算得較小。
+   * 這樣不必去猜、也不必維護兩份常數。
+   */
+  function applyAnchorOffset(tabName) {
+    var panel = $('panel-' + tabName);
+    if (!panel) return;
+    var candidates = [document.querySelector('.sub-tabs'), $('subAnchors')];
+    var offset = 0;
+    var i;
+    for (i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      if (!el || el.hidden) continue;
+      var cs = window.getComputedStyle(el);
+      if (cs.position !== 'sticky' && cs.position !== 'fixed') continue;
+      var top = parseFloat(cs.top);
+      if (!isFinite(top)) continue;
+      var bottom = top + el.offsetHeight;
+      if (bottom > offset) offset = bottom;
+    }
+    if (!offset) { panel.style.removeProperty('--anchor-offset'); return; }
+    // 8px 呼吸空間：標題貼齊列底看起來會像被切掉
+    panel.style.setProperty('--anchor-offset', Math.round(offset + 8) + 'px');
   }
 
   /* 捲動時把「目前離頂部最近的那張卡」標為 active。
@@ -7140,10 +7177,28 @@
       if (!btn || btn === nav) return;
       var el = $(btn.getAttribute(ANCHOR_ATTR));
       if (!el) return;
-      /* behavior:'smooth' 在 prefers-reduced-motion 下由瀏覽器自動退化，
-         不需要自己判斷——自己判斷反而容易漏掉系統設定。 */
+      /* 點擊當下再算一次偏移：使用者可能剛轉過手機、或剛把視窗拉窄，
+         而 --anchor-offset 是切換分頁時量的。多算一次的代價只有一次
+         offsetHeight 讀取（不會 reflow 整個文件），比跳到被遮住的位置好。 */
+      applyAnchorOffset(currentAnchorTab());
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+
+    /* 視窗尺寸變動會改變 sticky 列的高度（分頁列在窄螢幕會換行），
+       原本量好的偏移就失效了。重新量一次即可，不必重建錨點。 */
+    window.addEventListener('resize', function () {
+      applyAnchorOffset(currentAnchorTab());
+    });
+  }
+
+  /* 由現有按鈕反推目前是哪個分頁，避免再存一份 state。
+     錨點 id 的格式是 sec-{tab}-{i}，取第二段即可。 */
+  function currentAnchorTab() {
+    var btn = document.querySelector('#subAnchors .sub-anchor');
+    if (!btn) return 'decision';
+    var id = btn.getAttribute(ANCHOR_ATTR) || '';
+    var m = /^sec-([a-z]+)-\d+$/.exec(id);
+    return m ? m[1] : 'decision';
   }
 
   function activateTab(name, opts) {

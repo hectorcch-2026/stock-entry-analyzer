@@ -87,6 +87,15 @@ const DEFAULT_E2E = [
      ③ viewBox 與渲染寬度脫鉤導致整張圖等比放大。
      它預設打 5199（開發埠），所以必須帶 BASE_URL 或在 5199 上跑。 */
   'tests/e2e-home.cjs',
+  /* P2：二級錨點列與左欄連動。
+     這支擋掉三種「畫面看不出來」的失效：
+     ① 錨點改用 h2/h3 → verify-blocks 的「H2 ≥ 43」閘門虛胖，
+        之後真的刪卡也不會有人發現（所以它同時驗錨點不含標題標籤）。
+     ② 錨點數與實際可見卡片數不一致 → 點了跳到空白。
+     ③ scroll-margin 寫死常數 → 標題被 sticky 列遮住，
+        截圖上只看到「跳過去了」，內容其實藏在列後面。
+     預設打 5199，須帶 BASE_URL 或在 5199 上跑。 */
+  'tests/e2e-anchors.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

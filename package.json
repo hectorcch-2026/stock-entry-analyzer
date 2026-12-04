@@ -119,6 +119,7 @@
     "test:quote-batch": "node tests/quote-batch.cjs",
     "test:news-digest": "node tests/news-digest.cjs",
     "test:e2e-home": "node tests/e2e-home.cjs",
+    "test:e2e-anchors": "node tests/e2e-anchors.cjs",
     "test:e2e-hourly": "node tests/e2e-hourly.cjs",
     "smoke:prod": "node scripts/prod-smoke.cjs",
     "test:digest": "node tests/e2e-daily-digest.cjs",
