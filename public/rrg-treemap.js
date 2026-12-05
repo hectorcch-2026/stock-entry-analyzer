@@ -38,13 +38,49 @@
   var SA = global.SA;
 
   /* 顏色：漲紅跌綠。深淺由 level 決定（見 levelColor） */
-  var UP_BASE = [217, 43, 43];     /* #d92b2b */
-  var DOWN_BASE = [15, 157, 88];   /* #0f9d58 */
+  /* ── 色階（五級，紅漲綠跌）──────────────────────────────────
+   *
+   * lv4／lv5 刻意比舊版更深，因為它決定「白字能不能過 AA」。
+   * 實測 WCAG 對比（背景 vs 白字／黑字）：
+   *
+   *   紅 lv4 #c43a3a  白 5.23 ｜ 黑 3.39
+   *   紅 lv5 #b32d2d  白 6.31 ｜ 黑 2.81
+   *   綠 lv4 #1c8050  白 4.94 ｜ 黑 3.59
+   *   綠 lv5 #0b7a45  白 5.41 ｜ 黑 3.28
+   *
+   * 舊版的問題不是「算錯對比」，而是**兩害相權**：
+   * lv5 綠 (#0f9d58) 黑字 5.10 vs 白字 3.51，演算法依規則選了黑字
+   * —— 於是出現「深綠底配黑字」的觀感缺陷（比率合格，讀起來卻吃力）。
+   * lv4 紅 (#e15656) 則是黑字 4.83／白字 3.71，同樣逼得只能配黑字。
+   *
+   * 解法不是放寬規則，而是把底色加深到「白字穩過 4.5」，
+   * 讓 lv>=4 可以一律白字。四個組合最低 4.94。
+   *
+   * 為什麼不照問題單寫的「中高飽和一律白字」：
+   * 那會讓 lv4 紅掉到 3.71（不合格），lv1–lv3 更會掉到 1.3～2.4，
+   * 整張圖反而不可讀。所以規則綁在「等級」上，不是綁在「飽和度」上。
+   */
+  var LEVEL_FILL = {
+    1: { up: '#f8d9d9', down: '#d4ede1' },
+    2: { up: '#f0adad', down: '#a3d9bf' },
+    3: { up: '#e98282', down: '#71c59c' },
+    4: { up: '#c43a3a', down: '#1c8050' },
+    5: { up: '#b32d2d', down: '#0b7a45' },
+  };
+  /* 非 5 級設定時的插值錨點（取最深一級，保證最深處白字仍可讀） */
+  var UP_BASE = [179, 45, 45];      /* #b32d2d */
+  var DOWN_BASE = [11, 122, 69];    /* #0b7a45 */
   var FLAT_BG = '#eef1f5';
   var NODATA_BG = '#d7dce4';
-  var BORDER = '#ffffff';
+
+  /* 觸控裝置沒有 hover —— 用來決定「小格子還要印數字嗎」 */
+  var COARSE_POINTER = (typeof window !== 'undefined' && window.matchMedia)
+    ? window.matchMedia('(pointer: coarse)').matches
+    : false;
+
   var TEXT_DARK = '#101828';
   var TEXT_LIGHT = '#ffffff';
+  var BORDER = '#ffffff';
 
   var state = {
     data: null,
@@ -101,6 +137,11 @@
     if (level <= 0) return NODATA_BG;          // 無資料
     if (sign === 0) return FLAT_BG;            // 平盤
     var maxLv = state.levels || 5;
+    if (maxLv === 5 && LEVEL_FILL[level]) {
+      return sign > 0 ? LEVEL_FILL[level].up : LEVEL_FILL[level].down;
+    }
+    /* 非預設的級數：退回插值。錨點已改為最深色，
+     * 最深一級仍然夠深，白字不會失格。 */
     var t = maxLv > 1 ? (level - 1) / (maxLv - 1) : 1;
     var base = sign > 0 ? UP_BASE : DOWN_BASE;
     var minA = 0.18;                            // 最淺也帶 18% 基色
@@ -167,7 +208,17 @@
   function textColorFor(bgCssOrLevel, sign) {
     if (typeof bgCssOrLevel === 'number') {
       if (bgCssOrLevel <= 0 || sign === 0) return TEXT_DARK;
-      return textColorFor(levelColor(bgCssOrLevel, sign));
+      /*
+       * 等級路徑改走「規則」，不再逐格擇優。
+       *
+       * 原因：舊版對每個等級分別比對黑／白哪個對比高，相鄰深度常常
+       * 只差零點幾（lv4 紅：黑 4.83 vs 白 3.71），於是同一張圖上
+       * 深淺相近的格子會一個黑字一個白字——看起來像壞掉，而且
+       * lv4 被迫配黑字，正是「中高飽和卻用黑字」的來源。
+       *
+       * 現在底色已加深到白字 >= 4.94，lv>=4 統一一律白字。
+       */
+      return bgCssOrLevel >= 4 ? TEXT_LIGHT : TEXT_DARK;
     }
     var rgb = parseCssRgb(bgCssOrLevel);
     if (!rgb) return TEXT_LIGHT;
@@ -567,11 +618,20 @@
           } else if (showTicker) {
             ctx.font = tickFont;
             ctx.fillText(leaf.ticker, cx, cy);
-          } else if (w0 > 22 && h0 > 12) {
-            /* 太窄：只畫漲跌幅，代碼靠 tooltip */
-            ctx.font = pctFont;
+          } else if (COARSE_POINTER && w0 > 18 && h0 > 10) {
+            /*
+             * 觸控裝置：代碼放不下時仍印一級小字的漲跌幅。
+             *
+             * 為什麼不能照「改由 hover tooltip 呈現」直接刪掉：
+             * 手機沒有 hover。刪掉之後小格子在 390px 上完全沒有數字，
+             * 使用者只能看到一片色塊——那不是「減少雜訊」，是丟資料。
+             * 9px 在手機上仍可辨識（門檻 18×10 已先篩掉真的放不下的）。
+             */
+            ctx.font = '9px ui-monospace, monospace';
             ctx.fillText(pctTxt, cx, cy);
           }
+          /* 桌機：代碼放不下就**不印**孤兒百分比，交由 hover tooltip，
+             避免一個沒有主語的「+1.2%」飄在格子裡。 */
           ctx.restore();
         }
 

@@ -806,18 +806,33 @@ t('E6 圖例說明顏色對應的漲跌幅', () => {
 });
 
 t('E7 漲紅跌綠（與本專案慣例一致）', () => {
-  assert.ok(js.includes('217, 43, 43') || js.includes('#d92b2b'),
-    '未找到紅色（漲）');
-  assert.ok(js.includes('15, 157, 88') || js.includes('#0f9d58'),
-    '未找到綠色（跌）');
-  /* 確認 UP 用紅、DOWN 用綠，而不是反過來 */
+  /* 色階自 v1.0.68 起改為五級表（LEVEL_FILL）+ 插值錨點，
+     所以不再用固定 RGB 字面值斷言 —— 那只會變成每次調色的絆腳石。
+     改斷言語義：漲要「紅到 R 最大」、跌要「綠到 G 最大」。 */
+  const triple = (txt) => {
+    const m = /\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/.exec(txt || '');
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  };
+
   const upIdx = js.indexOf('UP_BASE');
   const downIdx = js.indexOf('DOWN_BASE');
-  assert.ok(upIdx > 0 && downIdx > upIdx, '常數順序異常');
-  const upLine = js.slice(upIdx, upIdx + 80);
-  const downLine = js.slice(downIdx, downIdx + 80);
-  assert.ok(/217,\s*43,\s*43/.test(upLine), `UP_BASE 應為紅色，實際：${upLine}`);
-  assert.ok(/15,\s*157,\s*88/.test(downLine), `DOWN_BASE 應為綠色，實際：${downLine}`);
+  assert.ok(upIdx > 0 && downIdx > upIdx, '常數順序異常（UP 應在 DOWN 之前）');
+
+  const up = triple(js.slice(upIdx, upIdx + 60));
+  const dn = triple(js.slice(downIdx, downIdx + 60));
+  assert.ok(up && up[0] > up[1] && up[0] > up[2], `UP_BASE 應為紅色，實際：${up}`);
+  assert.ok(dn && dn[1] > dn[0] && dn[1] > dn[2], `DOWN_BASE 應為綠色，實際：${dn}`);
+
+  /* 五級色階也要維持同一語義（免得有人只改表、忘了錨點）*/
+  assert.ok(js.includes('LEVEL_FILL'), '缺少五級色階表 LEVEL_FILL');
+  const upLv = /up:\s*'#([0-9a-f]{6})'/i.exec(js);
+  const dnLv = /down:\s*'#([0-9a-f]{6})'/i.exec(js);
+  assert.ok(upLv && dnLv, 'LEVEL_FILL 缺少 up／down 色值');
+  const hex = (h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  const u = hex(upLv[1]);
+  const d = hex(dnLv[1]);
+  assert.ok(u[0] > u[1] && u[0] > u[2], `LEVEL_FILL.up 應為紅色，實際：#${upLv[1]}`);
+  assert.ok(d[1] > d[0] && d[1] > d[2], `LEVEL_FILL.down 應為綠色，實際：#${dnLv[1]}`);
 });
 
 t('E8 點擊跳到個股 AI 分析頁', () => {
