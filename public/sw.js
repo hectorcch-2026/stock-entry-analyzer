@@ -835,6 +835,13 @@
  *     圖畫在 1038px 寬上，之後容器縮到 718px，畫布被 CSS 壓扁且不會
  *     自己重畫（要使用者手動拉視窗才會好）。已改為容器寬度變化即重畫。
  *   · 無新增檔案，SHELL_ASSETS 不需變動。
+ *   · **同一版另一個修復**：`lib/news-digest.js` 四處讀 `k.term`，但
+ *     `extractKeywords` 給的是 `label`，於是 themes 變 `[null,null,null]`、
+ *     keywords 只剩 coverage、LLM prompt 送進一串 null、規則敘事丟掉
+ *     關鍵字句；前端 `t.label || t` 在 null 上取屬性直接拋錯，整個
+ *     renderNews 中斷 —— 5 張新聞卡＋敘事＋主題一起消失。已修兩層
+ *     （伺服器 kwLabel()、前端 toTextList()），並把 tests/news-digest.cjs
+ *     正式接進 test:offline（它原本不在鏈裡，所以一路全綠）。
  */
 const VERSION = 'v1.0.69';
 const SHELL_CACHE = `shell-${VERSION}`;

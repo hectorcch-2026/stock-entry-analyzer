@@ -179,13 +179,42 @@
       + '</article>';
   }
 
+  /**
+   * 把「混了物件、字串、null 的清單」壓成字串陣列。
+   *
+   * 為什麼需要：後端曾經用錯欄位名（讀 k.term，而關鍵字物件給的是 label），
+   * themes 於是變成 [null, null, null]。舊寫法 `t.label || t` 在 null 上取屬性
+   * 直接拋錯，整個 renderNews 當場中斷 —— 5 張新聞卡、敘事、主題一起消失，
+   * 畫面只剩「Cannot read properties of null」這串英文字。
+   *
+   * 一個欄位壞掉不該賠掉整個面板：壞的項目丟掉，好的照常顯示。
+   */
+  function toTextList(list, key) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var txt = '';
+      if (it == null) txt = '';
+      else if (typeof it === 'string') txt = it;
+      else if (typeof it === 'number') txt = String(it);
+      else if (key) txt = it[key] || '';
+      else txt = it.label || it.term || it.title || '';
+      txt = String(txt).trim();
+      if (txt) out.push(txt);
+    }
+    return out;
+  }
+
   function tickerPills(list) {
     if (!list || !list.length) return '';
     return '<section class="hn-section" aria-label="影響標的">'
       + '<h4 class="hn-h4">影響標的</h4>'
       + '<div class="hn-pills">'
       + list.map(function (t) {
-        var sym = t.symbol || t;
+        /* 同 toTextList 的理由：null 一項就會讓整列消失 */
+        var sym = (t && (t.symbol || (typeof t === 'string' ? t : ''))) || '';
+        if (!sym) return '';
         var n = t.count ? '<span class="hn-pill-n">' + t.count + '</span>' : '';
         return '<a class="hn-pill" href="#/stock/' + encodeURIComponent(sym) + '">'
           + esc(sym) + n + '</a>';
@@ -253,7 +282,7 @@
       + '</section>';
 
     html += tickerPills(d.tickers);
-    html += themeList((d.themes || []).map(function (t) { return t.label || t; }));
+    html += themeList(toTextList(d.themes));
     html += caveatList(d.caveats);
 
     body.innerHTML = html;

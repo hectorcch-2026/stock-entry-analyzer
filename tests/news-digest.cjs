@@ -169,6 +169,45 @@ function fakeItems() {
       '必須在 caveats 說明這段是規則式產生');
   });
 
+  await okAsync('規則模式：themes／keywords 必須是字串，不得為 null', async () => {
+    /*
+     * 這一條補的是真實事故：themes 用 k.term 取值，而 extractKeywords 給的是
+     * label，於是 themes 變 [undefined×3] → JSON 序列化成 [null,null,null]。
+     * 前端 t.label 在 null 上取屬性拋錯，整個新聞面板（5 張卡＋敘事＋主題）
+     * 一起消失 —— 而伺服器端完全沒有報錯，既有測試也全綠。
+     *
+     * 所以這裡不看「有沒有丟錯」，只看輸出形狀：
+     *   · themes 每項都要是非空字串
+     *   · keywords 每項都要有非空 term
+     *   · 經過 JSON 來回一趟仍是如此（null 正是序列化才現形的）
+     */
+    nd.resetCache();
+    newsHub.fetchGoogleNews = async () => fakeItems();
+    llm.isConfigured = () => false;
+    const out = await nd.getDigest({ market: 'us', limit: 20, force: true });
+
+    assert.ok(Array.isArray(out.themes), 'themes 必須是陣列');
+    assert.ok(out.themes.length > 0, '規則模式下 themes 不應為空（關鍵字本來就有）');
+    for (const t of out.themes) {
+      assert.strictEqual(typeof t, 'string', `themes 每項必須是字串，實得 ${JSON.stringify(t)}`);
+      assert.ok(t.trim().length > 0, 'themes 不得有空字串');
+    }
+
+    assert.ok(Array.isArray(out.keywords), 'keywords 必須是陣列');
+    for (const k of out.keywords) {
+      assert.strictEqual(typeof k.term, 'string',
+        `keywords[].term 必須是字串，實得 ${JSON.stringify(k)}`);
+      assert.ok(k.term.trim().length > 0, 'keywords[].term 不得為空');
+    }
+
+    /* 序列化後再檢查一次：undefined 就是在這一步變成 null 的 */
+    const wire = JSON.parse(JSON.stringify({ themes: out.themes, keywords: out.keywords }));
+    assert.ok(!wire.themes.some((t) => t === null),
+      `JSON 後 themes 出現 null：${JSON.stringify(wire.themes)}`);
+    assert.ok(!wire.keywords.some((k) => k.term == null),
+      `JSON 後 keywords 出現空 term：${JSON.stringify(wire.keywords)}`);
+  });
+
   await okAsync('有 LLM：採用模型敘事並標 aiMode=llm', async () => {
     nd.resetCache();
     newsHub.fetchGoogleNews = async () => fakeItems();
