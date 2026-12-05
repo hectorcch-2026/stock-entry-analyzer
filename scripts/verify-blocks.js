@@ -61,23 +61,76 @@ function readTarget() {
 }
 
 /**
+ * 把註解、<script>、<style> 的內容換成等長空白（長度不變，索引仍對齊原檔）。
+ *
+ * 為什麼要遮：這些區塊裡的 `"<div>"` 字樣（樣板字串、註解說明）不是真的標籤，
+ * 參與巢狀深度計算會讓深度錯亂；遮成空白後索引不變，切片位置仍然正確。
+ */
+function maskNonMarkup(html) {
+  function blank(block, open, body, close) {
+    return open + body.replace(/[^\n]/g, ' ') + close;
+  }
+  var out = html.replace(/<!--[\s\S]*?-->/g, function (s) {
+    return s.replace(/[^\n]/g, ' ');
+  });
+  ['script', 'style'].forEach(function (tag) {
+    var re = new RegExp('(<' + tag + '\\b[^>]*>)([\\s\\S]*?)(</' + tag + '>)', 'gi');
+    out = out.replace(re, blank);
+  });
+  return out;
+}
+
+/**
+ * 從某個 `<div` 的起點出發，用巢狀深度找出「與它配對的 </div>」之後的位置。
+ *
+ * 這是修正「最後一個視圖一路切到檔案結尾」的關鍵：
+ * 過去 viewRrg 的切片會把後面的 #railRight 一起吃進來，
+ * 使 railRight 的 <h2>延伸資訊</h2> 被誤計成 RRG 的區塊（總數虛胖 1）。
+ *
+ * 回傳 -1 代表深度不平衡（HTML 結構有問題），由呼叫端決定如何退化。
+ */
+function findDivEnd(masked, start) {
+  var re = /<div\b([^>]*)>|<\/div\s*>/gi;
+  re.lastIndex = start;
+  var depth = 0;
+  var m;
+  while ((m = re.exec(masked)) !== null) {
+    if (m[0].charAt(1) === '/') {
+      depth--;
+      if (depth === 0) return re.lastIndex;
+    } else if (!/\/\s*$/.test(m[1] || '')) {
+      depth++; // 忽略 <div ... /> 這種自閉合寫法
+    }
+  }
+  return -1;
+}
+
+/**
  * 把 HTML 切成「每個視圖一段」。
  *
  * 只認 <div id="viewXxx">，因為這是本站唯一的視圖容器慣例。
  * 用 regex 而非 DOM parser 是刻意的：這支腳本零依賴，
  * 要在任何一台機器上 `node scripts/verify-blocks.js` 就能跑，
  * 不該為了數標題而先 npm install。
+ *
+ * 邊界以「與該 <div> 配對的 </div>」為準，不再用「下一個視圖的起點」或檔案結尾，
+ * 否則最後一個視圖會把容器外的兄弟節點（例如 #railRight）算成自己的。
  */
 function splitViews(html) {
+  var masked = maskNonMarkup(html);
   var re = /<div id="(view[A-Za-z]+)"/g;
   var hits = [];
   var m;
-  while ((m = re.exec(html)) !== null) {
+  while ((m = re.exec(masked)) !== null) {
     hits.push({ name: m[1], start: m.index });
   }
   var out = [];
   for (var i = 0; i < hits.length; i++) {
-    var end = i + 1 < hits.length ? hits[i + 1].start : html.length;
+    var next = i + 1 < hits.length ? hits[i + 1].start : html.length;
+    var end = findDivEnd(masked, hits[i].start);
+    /* 退化路徑：結構不平衡或跨到下一個視圖時，退回舊的「切到下一個視圖」行為，
+       寧可多算也不要在看不懂結構時直接放行。 */
+    if (end < 0 || end > next) end = next;
     out.push({
       name: hits[i].name,
       body: html.slice(hits[i].start, end),
