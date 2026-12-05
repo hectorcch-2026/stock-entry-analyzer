@@ -67,8 +67,16 @@ function staticChecks() {
   section('1. 靜態契約');
 
   const sw = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  ok('sw.js VERSION 已升到 v1.0.67（紅線 4：前端改動必升版）',
-    /const VERSION = 'v1\.0\.67'/.test(sw), (sw.match(/const VERSION = '[^']+'/) || [])[0]);
+  /*
+   * 這條檢查的**意圖**是「前端有改動就必須升版」，不是「永遠等於 v1.0.67」。
+   * 原本寫死 67，結果每一次正常升版都會把它打紅——那不是抓到回歸，
+   * 是抓到「有人守規矩」，久了只會訓練大家忽略這條。
+   * 改成下限：>= v1.0.67（晶片那一版），往上加都算通過。
+   */
+  const swVer = (sw.match(/const VERSION = 'v(\d+)\.(\d+)\.(\d+)'/) || []);
+  const swNum = swVer.length ? Number(swVer[1]) * 1e6 + Number(swVer[2]) * 1e3 + Number(swVer[3]) : 0;
+  ok('sw.js VERSION 不低於 v1.0.67（紅線 4：前端改動必升版）',
+    swNum >= 1000067, (sw.match(/const VERSION = '[^']+'/) || [])[0]);
   ok("SHELL_ASSETS 已收錄 '/freshness.js'（否則離線時晶片永遠停在檢查中）",
     /'\/freshness\.js'/.test(sw));
 
