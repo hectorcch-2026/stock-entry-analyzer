@@ -1,5 +1,12 @@
 # stock-entry-analyzer 網站維護與開發角色規範（全角色 SOP）
 
+> ⚠️ **本文件已併入 [`docs/role-handbook.md`](./role-handbook.md)（v1.1 定稿）**
+> 自 2026-12-05 起，角色、閘門、紅線與交接模板的**唯一權威來源**為 `role-handbook.md`：
+> - 七條紅線 → 手冊 §2.3
+> - 角色零～四細則與檔案權限矩陣 → 手冊 §2.2、§4.3–§4.7
+> - 閘門 1–7 逐道指令 → 手冊 §5.1
+> 本文件保留作歷史沿革與技術背景參考，**不再更新**；若與手冊衝突，一律以手冊為準。
+
 > **適用專案**：`stock-entry-analyzer`  
 > **線上站點**：`https://stock-entry-analyzer.onrender.com`（GitHub `main` 分支 → Render `autoDeploy: true`）  
 > **架構特徵**：零運行時依賴 `server.js` + 原生 ES5 前端 `public/` + 雙端共用量化核心 `lib/` + PWA `public/sw.js` + Render 持久化磁碟 `data/tracker/ledger.json`  
