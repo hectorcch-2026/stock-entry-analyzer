@@ -38,8 +38,15 @@ const fs = require('fs');
 const ROOT = path.join(__dirname, '..');
 const HEALTH_TIMEOUT_MS = 60000;
 
-/** e2e 測試會用到的埠。與各測試檔的預設值一致，改測試時這裡要同步。 */
-const PORTS = [5177, 5199, 5299, 5301];
+/**
+ * e2e 測試會用到的埠。與各測試檔的預設值一致，改測試時這裡要同步。
+ *
+ * 5310 → `tests/e2e-action-card.mjs`（行動建議置頂卡，含盈虧比雙口徑 G1–G9）。
+ * 這一支先前只靠 `test:all` 直接呼叫，卻沒有任何地方負責起 5310 的伺服器，
+ * 因此在新環境必然 ERR_CONNECTION_REFUSED——看起來像測試壞了，其實是
+ * 少一台伺服器。納入本跑手（見 DEFAULT_E2E）後才真的會被跑到。
+ */
+const PORTS = [5177, 5199, 5299, 5301, 5310];
 
 /**
  * 預設要跑的 e2e 清單。
@@ -115,6 +122,10 @@ const DEFAULT_E2E = [
      視窗底部、面板 z-index 被壓住（看得見但點不到）。
      它預設打 5301，上面 PORTS 已含它。 */
   'tests/e2e-freshness.cjs',
+  /* 行動建議卡（含 R1 盈虧比雙口徑 G1–G9）。預設打 5310，上面 PORTS 已含它。
+     放進本清單的理由：它原本在 test:all 裡被直接呼叫，但沒有任何環節
+     負責啟動 5310，等於「永遠紅、永遠沒人跑」。 */
+  'tests/e2e-action-card.mjs',
   'scripts/verify-subtabs.mjs',
 ];
 
