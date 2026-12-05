@@ -18,7 +18,8 @@
  *
  * 這個跑手把「需要三台伺服器」這件事收進程式碼：進去時偵測每個埠，
  * 沒開的就自己 spawn 一台，跑完再只關掉自己開的那些。外部已經在跑的
- * 伺服器不會被碰（不關別人的東西）。
+ * 伺服器**會被換掉**（見 reclaimPort：舊進程載入的是舊程式碼，
+ * 沿用等於在幾小時前的程式上驗收）。想沿用請設 E2E_REUSE=1。
  *
  * ── 為什麼不改成統一用一個埠 ───────────────────────────
  * 那需要改三個測試檔的預設值。改是對的，但那是另一件事：若某個測試
@@ -31,7 +32,7 @@
  *   node scripts/run-e2e-suite.cjs tests/e2e-flow.mjs  # 只跑指定檔案
  */
 
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
@@ -143,6 +144,65 @@ async function waitUp(port, ms) {
   return false;
 }
 
+/**
+ * 誰在聽這個埠。
+ *
+ * 為什麼需要它：見 reclaimPort 的註解。Windows 用 netstat + taskkill，
+ * 其他平台用 lsof + kill。取不到就回 0，呼叫端據此決定要不要放棄。
+ */
+function listenerPid(port) {
+  try {
+    if (process.platform === 'win32') {
+      const out = execSync(`netstat -ano -p tcp`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const line = out.split(/\r?\n/).find((l) => new RegExp(`:${port}\\s.*LISTENING`, 'i').test(l));
+      if (!line) return 0;
+      const pid = line.trim().split(/\s+/).pop();
+      return Number(pid) || 0;
+    }
+    const out = execSync(`lsof -ti tcp:${port} -sTCP:LISTEN`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return Number(out.trim().split(/\r?\n/)[0]) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * 把佔用測試埠的舊伺服器清掉，讓本次跑手自己起一台。
+ *
+ * ── 為什麼非殺不可（這是被反覆誤導之後才加的）──────────────────
+ * 原本的設計是「外部已在跑的就沿用，不碰別人的東西」。立意良善，
+ * 但實測踩到一個很貴的坑：上一次執行被中斷後留下的孤兒伺服器還在，
+ * 它**載入的是那一刻的 lib/ 程式碼**（Node 的 require 有快取，改檔
+ * 不會生效）。於是下一次跑整套時，跑手看到埠「已經在了」就沿用，
+ * 測試其實是在**幾小時前的舊程式碼**上跑——修好的東西繼續紅，
+ * 而且紅得毫無道理：單獨跑同一支測試（埠上是新伺服器）全綠，
+ * 進到整套就紅。這種紅燈會讓人去改根本沒壞的地方。
+ *
+ * 判定不需要猜：伺服器在埠上、但不是本跑手起的，就無法保證它跑的是
+ * 現在的程式碼。與其驗指紋，不如直接換一台——這四個埠是測試專用。
+ * 想保留舊行為（例如正在手動看那個伺服器）可設 E2E_REUSE=1。
+ */
+async function reclaimPort(port) {
+  if (!(await isUp(port))) return 0;
+  const pid = listenerPid(port);
+  if (!pid) {
+    console.log(`  · 埠 ${port} 有伺服器但查不到 PID，沿用（風險自負）`);
+    return 0;
+  }
+  console.log(`  · 埠 ${port} 被 PID ${pid} 佔用（可能是舊程式碼），清掉後重起`);
+  try {
+    if (process.platform === 'win32') execSync(`taskkill /F /PID ${pid}`, { stdio: 'ignore' });
+    else execSync(`kill -9 ${pid}`, { stdio: 'ignore' });
+  } catch { /* 已結束 */ }
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    if (!(await isUp(port))) return pid;
+    await sleep(200);
+  }
+  console.log(`  · 埠 ${port} 清不掉，仍被佔用`);
+  return 0;
+}
+
 function startServer(port) {
   /*
    * 一定要用 detached: false + 自己管生命週期：若用 detached，
@@ -160,12 +220,14 @@ function startServer(port) {
 
 async function ensureServers() {
   const owned = [];
+  const reuse = process.env.E2E_REUSE === '1';
   for (const port of PORTS) {
-    if (await isUp(port)) {
-      console.log(`  · 埠 ${port} 已有伺服器，沿用`);
+    if (reuse && (await isUp(port))) {
+      console.log(`  · 埠 ${port} 已有伺服器，沿用（E2E_REUSE=1，風險自負）`);
       continue;
     }
-    console.log(`  · 埠 ${port} 無伺服器，自動啟動`);
+    if (!reuse) await reclaimPort(port);
+    console.log(`  · 埠 ${port} 啟動伺服器`);
     const child = startServer(port);
     started.push(child);
     owned.push(port);
@@ -174,6 +236,26 @@ async function ensureServers() {
     }
   }
   return owned;
+}
+
+/**
+ * 每個檔案跑之前確認埠還活著。
+ *
+ * 慢速測試（e2e-home 要等新聞 4–5 秒、e2e-news-ai 要等 LLM）跑十幾分鐘，
+ * 中途若某台伺服器被系統或前一個測試的清理邏輯帶走，後面所有檔案都會
+ * 變成 ERR_CONNECTION_REFUSED —— 而那個訊息看起來像「測試檔壞了」。
+ * 這裡補一台新的，讓紅燈只可能來自程式碼本身。
+ */
+async function ensurePortsUp() {
+  for (const port of PORTS) {
+    if (await isUp(port)) continue;
+    console.log(`  · 埠 ${port} 已失效，重新啟動`);
+    const child = startServer(port);
+    started.push(child);
+    if (!(await waitUp(port, HEALTH_TIMEOUT_MS))) {
+      console.log(`  · 埠 ${port} 重啟失敗，後續用到它的測試會失敗`);
+    }
+  }
 }
 
 async function killAll() {
@@ -233,6 +315,7 @@ function runOne(rel) {
 
   const failed = [];
   for (const f of files) {
+    await ensurePortsUp();
     const code = await runOne(f);
     if (code !== 0) failed.push(f);
   }
