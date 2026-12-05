@@ -374,6 +374,82 @@ await p.evaluate((plan) => {
 await p.waitForTimeout(200);
 await p.locator('#actionSummaryCard').screenshot({ path: '/tmp/shot/action-card-neg.png' }).catch(() => {});
 
+/* ============================================================
+   七、盈虧比雙口徑（R1 · 標準 S5）
+   ============================================================
+ *
+ * 這一節守的是「卡片上的主數字到底是哪個口徑」。
+ *
+ * 舊行為：唯一數字用買區上緣算。但買區上緣恆小於現價（buildBuyZone 的
+ * min(anchor×1.004, price×0.999)），所以追高時那個數字系統性偏高——
+ * VRSN 顯示 1.78，以現價算是 0.20。使用者記住的是 1.78。
+ *
+ * 新行為三條分支，缺一條就會退回舊的誤導：
+ *   1. 有 riskRewardAtPrice → 主數字用現價，買區值退到 hint
+ *   2. rrStatus 非 ok → 顯示「不適用」＋原因，不得拿買區數字當主值
+ *   3. 舊後端無新欄位 → 退回買區值，但把口徑寫出來
+ */
+
+section('七、盈虧比雙口徑（R1）');
+
+/* 只換 levels，其餘欄位沿用 goodPlan，避免整份 plan 重寫造成漂移 */
+async function rrCell(patch) {
+  await p.evaluate((plan) => {
+    window.SA.renderActionSummary({ meta: { symbol: 'TEST', currency: 'USD', price: 351.19 }, actionPlan: plan });
+  }, { ...goodPlan, levels: { ...goodPlan.levels, ...patch } });
+  await p.waitForTimeout(120);
+  return await p.evaluate(() => {
+    const cells = Array.from(document.querySelectorAll('#actionGrid .ag-cell'));
+    const c = cells.find((el) => (el.querySelector('.ag-k')?.textContent || '') === '盈虧比');
+    if (!c) return null;
+    return {
+      v: c.querySelector('.ag-v')?.textContent || '',
+      h: c.querySelector('.ag-h')?.textContent || '',
+      cls: c.className,
+    };
+  });
+}
+
+/* ── 分支 1：兩個口徑都有，主數字必須是現價 ── */
+const rrOk = await rrCell({
+  riskRewardAtPrice: 0.58, riskRewardAtZone: 1.77, riskReward: 1.77,
+  rrStatus: 'ok', entryZoneState: 'above',
+});
+t('G1 有現價口徑時主數字是 0.58（現價）', !!rrOk && rrOk.v.includes('0.58'), JSON.stringify(rrOk));
+t('G2 hint 標明「現價」並保留買區 1.77 做分區標示',
+  !!rrOk && rrOk.h.includes('現價') && rrOk.h.includes('1.77'), JSON.stringify(rrOk));
+t('G3 主數字不得是買區值（1.77 / legacy 1.74 都不許當主值）',
+  !!rrOk && !/1\.7[47]/.test(rrOk.v), JSON.stringify(rrOk));
+t('G4 0.58 低於 1.2 → 掛 is-warn 警示', !!rrOk && /is-warn/.test(rrOk.cls), rrOk && rrOk.cls);
+
+/* ── 分支 2：算不出來 → 「不適用」，不是拿買區數字充數 ── */
+const rrAbove = await rrCell({
+  riskRewardAtPrice: null, riskRewardAtZone: 1.77, riskReward: 1.77,
+  rrStatus: 'above_target', entryZoneState: 'above',
+});
+t('G5 現價已達目標 → 主值顯示「不適用」',
+  !!rrAbove && rrAbove.v.includes('不適用'), JSON.stringify(rrAbove));
+t('G6 「不適用」時主值不得出現買區數字',
+  !!rrAbove && !/1\.7[47]/.test(rrAbove.v), JSON.stringify(rrAbove));
+t('G7 「不適用」時 hint 只留原因，不再掛買區數字（避免自我安慰）',
+  !!rrAbove && rrAbove.h.includes('現價已達目標價') && !/1\.7[47]/.test(rrAbove.h),
+  JSON.stringify(rrAbove));
+
+const rrClose = await rrCell({
+  riskRewardAtPrice: null, riskRewardAtZone: 1.74, riskReward: 1.74,
+  rrStatus: 'stop_too_close', entryZoneState: 'inside',
+});
+t('G8 停損距離過近 → 「不適用」＋說明（防 30:1 假數字）',
+  !!rrClose && rrClose.v.includes('不適用') && rrClose.h.includes('停損距離過近'), JSON.stringify(rrClose));
+
+/* ── 分支 3：舊後端（無新欄位）→ 退回買區值但要標口徑 ── */
+const rrLegacy = await rrCell({
+  riskRewardAtPrice: null, riskRewardAtZone: null, riskReward: 1.74, rrStatus: null,
+});
+t('G9 舊後端無新欄位 → 顯示買區 1.74 且標「買區口徑」',
+  !!rrLegacy && rrLegacy.v.includes('1.74') && rrLegacy.h.includes('買區口徑'),
+  JSON.stringify(rrLegacy));
+
 console.log('\n' + '─'.repeat(56));
 console.log(`  ${pass} passed / ${fail} failed`);
 if (fail) {

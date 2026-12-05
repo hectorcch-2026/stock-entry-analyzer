@@ -28,6 +28,15 @@ const { spawn } = require('child_process');
 const PORT = Number(process.env.PORT || 5311);
 const BASE = `http://127.0.0.1:${PORT}`;
 
+/*
+ * `.probe/` 在 .gitignore 裡（第 47 行），乾淨 clone 不會有這個目錄。
+ * 本檔會把圖表 PNG 與兩張整頁截圖寫進去當證據，少了它 writeFileSync
+ * 直接 ENOENT 把整支測試打成「執行異常」——錯誤訊息還只說找不到檔案，
+ * 看不出是環境沒建目錄。這裡先建好，測試本身不該依賴人工先 mkdir。
+ */
+const PROBE_DIR = path.join(__dirname, '..', '.probe');
+fs.mkdirSync(PROBE_DIR, { recursive: true });
+
 let pass = 0, fail = 0;
 const fails = [];
 function ok(name, cond, detail) {
