@@ -8844,6 +8844,146 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
  */
 .dg-detail[hidden] { display: none; }
 
+/* ================================================================
+   個股頁的收合擇要（.is-detail-compact / .is-detail-expanded）
+   ================================================================
+
+   ── 為什麼個股頁要收 ──────────────────────────────────────
+   #daily-digest 是全域區塊，掛在所有主視圖之上，所以在個股頁它也
+   佔著最上面那一段。390×844 實測（本機快照 2026-12-03）：
+   整個擇要 413px，`.quote-card` 被推到 y≈1442、本股行動建議卡
+   `#actionSummaryCard` 也被壓到 y≈845 —— 兩者都在首屏（844px）之外。
+   「點進一檔股票看不到自己的結論與股價」是比「看不到大盤摘要」
+   嚴重得多的問題。
+
+   ── 為什麼是「收成一條」而不是「在個股頁整個不顯示」──
+   大盤燈號在個股頁仍然是必要資訊：CORRECTION 時買任何個股都逆風，
+   這正是最不該安靜消失的一句話。所以留一條橫條：
+   共振分數／狀態、燈號（紅燈寫出「僅限觀察」）、資料日、展開鈕。
+
+   ── ⚠ 結構紅線 ──────────────────────────────────────────────
+   .cf-wrap 必須永遠是 #daily-digest 的 firstElementChild
+   （tests/verify-live-confluence.mjs 的斷言）。所以橫條不是插在它
+   前面，而是它的第一個子節點（見 digest.js renderDetailBar）；
+   收合態再用 CSS 把 .cf-wrap 的其餘子節點藏起來。
+   結構完全沒動，只是「看不見」。
+*/
+.dg-cbar {
+  /* 預設不存在：非個股頁（#/、#/screen、#/tracker…）沒有這一條。
+     display 由下面兩條 #daily-digest 的狀態類決定。 */
+  display: none;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 7px 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  /* 左側色條用 inset box-shadow（與 .cf-card 同一手法） */
+  box-shadow: inset 3px 0 0 var(--border-strong);
+}
+
+#daily-digest.is-detail-compact .dg-cbar,
+#daily-digest.is-detail-expanded .dg-cbar { display: flex; }
+
+/* 紅燈：橫條整體染紅。只染一顆 pill 不夠——
+   在 11px 的小字上，「紅」在本專案裡還可能被讀成「漲」。 */
+.dg-cbar.is-correction {
+  background: var(--up-soft);
+  border-color: #f7c9c9;
+  box-shadow: inset 3px 0 0 var(--up);
+}
+
+.dg-cbar-cf {
+  display: inline-flex; align-items: baseline; gap: 4px;
+  min-width: 0;
+  /* 吃掉左側剩餘空間：燈號／日期／按鈕永遠靠右對齊，
+     不論資料日是否存在版面都不會左右跳。 */
+  margin-right: auto;
+}
+.dg-cbar-cf i {
+  font-style: normal; font-size: 10.5px; color: var(--text-3);
+  white-space: nowrap;
+}
+.dg-cbar-cf b {
+  font-family: var(--mono); font-size: 13.5px; font-weight: 800; color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.dg-cbar-cf em {
+  font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--text-2);
+}
+
+/* 燈號 pill：橫條上要縮小，否則吃滿整行 */
+.dg-cbar .dg-pill {
+  font-size: 11px; font-weight: 700;
+  padding: 2px 8px; border-radius: 999px;
+  white-space: nowrap;
+}
+/* .dg-pill 的三色原本靠父級 .dg-regime / .dg-sum 著色，
+   橫條不屬於那兩者，這裡補同一組顏色（深淺主題都跟著 CSS 變數走）。 */
+.dg-cbar .dg-pill.dg-up { color: var(--down); border-color: #9bd9ba; }
+.dg-cbar .dg-pill.dg-pressure { color: var(--warn); border-color: #e8cfa0; }
+.dg-cbar .dg-pill.dg-correction { color: var(--up); border-color: #efb3b3; }
+.dg-cbar .dg-pill.dg-unknown { color: var(--text-3); }
+.dg-cbar-warn { margin-right: 3px; }
+
+.dg-cbar-date {
+  font-family: var(--mono); font-size: 11px; color: var(--text-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dg-cbar-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  flex: none;
+  font-family: inherit; font-size: 11.5px; font-weight: 600;
+  color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 999px;
+  padding: 4px 10px; cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.dg-cbar-btn:hover { color: var(--text); border-color: var(--text-3); }
+.dg-cbar-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dg-cbar-btn-ico { font-size: 10px; line-height: 1; }
+
+/* ── 收合態：整個 #daily-digest 只剩那條橫條 ──────────────────
+   容器自身的 padding / 邊框 / 陰影全部收掉：那些是「一張卡片」的
+   視覺語言，收合後它不是卡片，是一條狀態條。 */
+#daily-digest.is-detail-compact {
+  padding: 0;
+  margin-bottom: 10px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+/* 橫條自己就是那張「卡」，.cf-wrap 退成透明的容器 */
+#daily-digest.is-detail-compact .cf-wrap {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+/* .cf-wrap 內除了橫條以外的內容全部收起（五格 / 抬頭 / 摘要） */
+#daily-digest.is-detail-compact .cf-wrap > *:not(.dg-cbar) { display: none; }
+
+/* 其餘區塊同理：抬頭、紅燈橫幅、摘要行、折疊細節 */
+#daily-digest.is-detail-compact .dg-head,
+#daily-digest.is-detail-compact .dg-alert,
+#daily-digest.is-detail-compact .dg-sum,
+#daily-digest.is-detail-compact .dg-detail { display: none; }
+
+/* ── 展開態：橫條降級成「小標題列」，下方接回原本的完整版 ──
+   紅燈意識在此由 .dg-alert 全寬紅色橫幅接手，橫條不必再染紅。 */
+#daily-digest.is-detail-expanded .dg-cbar {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0 0 8px;
+  margin-bottom: 11px;
+}
+
 /* ---- 摘要行在窄螢幕的緊湊排版 ---- */
 /*
  * 手機（<= 560px）上摘要行原本會折成兩列：左側 pill+三數字一列、
@@ -10482,6 +10622,48 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   margin: 0; font-size: var(--fs-base); line-height: 1.85;
   color: var(--text-2); white-space: pre-wrap;
 }
+
+/* ================================================================
+   敘事區的三段式（首句判詞 / 主題要點 / 收合全文）
+   ================================================================
+
+   ── 為什麼首句要獨立成一塊 ────────────────────────────────
+   300–400 字整段鋪在首屏，390×844 下這一區就吃掉 300px 以上，
+   使用者掃不到結論、下面的新聞被推到第二屏。首頁要回答的是
+   「今天該看什麼」，先給那一句，其餘的再展開。
+
+   ── 為什麼判詞用 600 字重 ─────────────────────────────────
+   它與全文同字級（--fs-base），只靠字重與顏色區分。若放大字級，
+   會變成「標題」，而它其實是一句完整的話，不是標題。
+*/
+.hn-narr-lead {
+  margin: 0;
+  font-size: var(--fs-base); line-height: 1.85;
+  font-weight: 600; color: var(--text);
+  white-space: pre-wrap;
+}
+
+/* 三條主題要點：與「影響標的」的 .hn-section 區隔開，
+   它是敘事的一部分，不是獨立區塊，所以間距較緊（12px vs 16px）。 */
+.hn-narr-themes { margin: 12px 0 0; }
+.hn-narr-themes .hn-h4 { margin-bottom: 6px; }
+.hn-narr-themes .hn-themes li { line-height: 1.7; }
+
+/* <details> 收合全文。
+   summary 用品牌色 —— 它是「這裡還有更多」的唯一線索，
+   若用灰字會與 .hn-narr-body 的說明文字混在一起而被忽略。 */
+.hn-narr-more { margin: 10px 0 0; }
+.hn-narr-more > summary {
+  cursor: pointer;
+  font-family: inherit; font-size: var(--fs-sm); font-weight: 600;
+  color: var(--brand);
+  padding: 4px 0;
+  list-style-position: inside;
+}
+.hn-narr-more > summary:hover { text-decoration: underline; }
+.hn-narr-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hn-narr-more[open] > summary { margin-bottom: 6px; }
+.hn-narr-more .hn-narr-body { font-size: var(--fs-sm); }
 .hn-badge {
   padding: 1px 7px; border-radius: 999px;
   font-size: var(--fs-xs); font-weight: 600;

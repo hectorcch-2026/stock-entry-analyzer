@@ -231,6 +231,38 @@
       + '</ul></section>';
   }
 
+  /**
+   * 首句判詞 vs 剩餘全文。
+   *
+   * 敘事是 300–400 字，一次全展開會把首屏吃掉 —— 而使用者第一眼要的
+   * 只是「今天到底偏多還是偏空」那一句。所以切出第一個句號前的話當判詞。
+   *
+   * 兩條不拆的例外（都是為了不製造「假摘要」）：
+   *   · 找不到句號 → 沒有語意邊界可切，硬切會把一句話攔腰砍斷
+   *   · 全文 < 60 字 → 本來就短，拆成「判詞 + 展開全文」只是多一層點擊
+   *
+   * @param {string} text
+   * @returns {{lead:string, more:string}} more 為空字串代表不需要 <details>
+   */
+  function splitLead(text) {
+    var t = String(text == null ? '' : text);
+    if (!t) return { lead: '', more: '' };
+    var i = t.indexOf('。');
+    if (i < 0 || t.length < 60) return { lead: t, more: '' };
+    return { lead: t.slice(0, i + 1), more: t.slice(i + 1).replace(/^\s+/, '') };
+  }
+
+  /**
+   * 主題要點（最多 3 條）。
+   *
+   * 取值與去空值一律交給 toTextList（5dfb302 的修復：themes 可能是
+   * [null] 或 { label } 物件，直接 map 會渲染出空圓點或 "[object Object]"）。
+   * 這裡只多做一件事：截到 3 條 —— 首屏只放「主軸」，不是清單。
+   */
+  function leadThemes(themes) {
+    return toTextList(themes).slice(0, 3);
+  }
+
   function caveatList(caveats) {
     if (!caveats || !caveats.length) return '';
     /*
@@ -268,12 +300,50 @@
 
     var html = '';
 
+    /*
+     * ── 敘事區：一句判詞 + 3 條主題要點 + <details> 全文 ──────────
+     *
+     * 為什麼要改（版面實測）：
+     *   原本 300–400 字整段鋪在首屏，390×844 下光這一塊就 300px 以上，
+     *   使用者掃不到重點，下面的「今日主要新聞」被推到第二屏。
+     *   首頁的價值是「今天該看什麼」，不是「讀完一篇文章」。
+     *
+     * 三段式的資訊層級：
+     *   ① 首句判詞（.hn-narr-lead）  → 一眼得到結論
+     *   ② 主題要點（.hn-narr-themes）→ 3 條可掃描的主軸
+     *   ③ 全文（<details>）          → 想追問時再展開，一字不刪
+     *
+     * ⚠ 紅線：caveats 不能進 <details>（見 caveatList 的註解）。
+     *   折起來的警語等於沒有警語，所以它固定在這一區之後常駐顯示。
+     */
     if (d.narrative) {
+      var parts = splitLead(d.narrative);
+      var themes = leadThemes(d.themes);
+
       html += '<section class="hn-narrative" aria-label="當日敘事分析">'
         + '<div class="hn-narr-head"><h3>當日敘事分析</h3>' + src
         + '<span class="hn-count">' + (d.count || 0) + ' 則</span></div>'
-        + '<p class="hn-narr-body">' + esc(d.narrative) + '</p>'
-        + '</section>';
+        + '<p class="hn-narr-lead">' + esc(parts.lead) + '</p>';
+
+      if (themes.length) {
+        html += '<div class="hn-narr-themes">'
+          + '<h4 class="hn-h4">' + (themes.length === 3 ? '今日三個主軸' : '今日主題') + '</h4>'
+          + '<ol class="hn-themes">'
+          + themes.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('')
+          + '</ol></div>';
+      }
+
+      if (parts.more) {
+        /* 展開的是**完整**敘事而不是剩下的部分：使用者展開後要能
+           從頭讀一遍，只給後半段會讓人失去前文脈絡。
+           「共 N 字」用全文長度，與實際展開的內容一致。 */
+        html += '<details class="hn-narr-more">'
+          + '<summary>展開全文（共 ' + String(d.narrative).length + ' 字）</summary>'
+          + '<p class="hn-narr-body">' + esc(d.narrative) + '</p>'
+          + '</details>';
+      }
+
+      html += '</section>';
     }
 
     html += '<section class="hn-stories" aria-label="今日主要新聞">'
@@ -282,7 +352,11 @@
       + '</section>';
 
     html += tickerPills(d.tickers);
-    html += themeList(toTextList(d.themes));
+    /* 有敘事時，主題要點已經在敘事區裡（不重複畫一份）；
+       沒有敘事（只有規則式主題）時才退回獨立區塊，否則主題會整個消失。 */
+    if (!d.narrative) {
+      html += themeList(toTextList(d.themes));
+    }
     html += caveatList(d.caveats);
 
     body.innerHTML = html;

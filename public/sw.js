@@ -842,8 +842,20 @@
  *     renderNews 中斷 —— 5 張新聞卡＋敘事＋主題一起消失。已修兩層
  *     （伺服器 kwLabel()、前端 toTextList()），並把 tests/news-digest.cjs
  *     正式接進 test:offline（它原本不在鏈裡，所以一路全綠）。
+ * ── v1.0.70（首頁敘事三段式 ＋ 個股頁擇要收合） ──────────────
+ *   · home.js：`renderNews` 的敘事區改成「首句判詞 ＋ 3 條主題要點 ＋
+ *     <details> 全文」。全文只在展開時才佔版面，內容一字未刪；
+ *     `caveats` 維持常駐可見（規格 §9 規則 1，折起來的警語等於沒有警語）。
+ *   · digest.js：個股路由（`#/detail/:sym` 與別名 `#/stock/:sym`）把
+ *     #daily-digest 收成單行橫條（共振分數／燈號／資料日／展開鈕）。
+ *     `.cf-wrap` 仍是 #daily-digest 的 firstElementChild，收合只切換
+ *     class，不動結構。
+ *   · styles.css 同步新增 .hn-narr-* 與 .dg-cbar／.is-detail-compact
+ *     規則。畫面與版位有實質變化，必須升版，否則舊壳（v1.0.69）
+ *     會供應沒有橫條的 HTML 搭配新的 CSS。
+ *   · 無新增檔案，SHELL_ASSETS 不需變動。
  */
-const VERSION = 'v1.0.69';
+const VERSION = 'v1.0.70';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

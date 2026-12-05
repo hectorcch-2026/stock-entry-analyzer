@@ -105,13 +105,93 @@
     return /^#\/home(?:$|[/?])/.test(String(location.hash || ''));
   }
 
+  /**
+   * 個股頁（#/detail/:sym 與別名 #/stock/:sym）。
+   *
+   * ── 為什麼要三個條件而不是只看 hash ────────────────────────
+   * ① `SA.currentRoute()` —— #/detail/ 與 #/stock/ 解析後都是 name:'detail'
+   *    （common.js 的別名設計），所以這一個判斷同時涵蓋兩條路徑。
+   * ② `body.detail-mode` —— app.js 在個股模式下會用
+   *    history.replaceState 改寫 hash（app.js:676-678），**不會觸發
+   *    hashchange**。只靠 ① 在「先分析、後改網址」那一刻會慢一拍，
+   *    使用者會看到完整版擇要閃一下再收起來。
+   * ③ hash 正則 —— 初始載入時 SA 尚未就緒的保險（例如 digest.js 先跑）。
+   * 三者取或集：任一條成立就當個股頁，寧可多收一次也不要漏收
+   * （漏收的代價是報價卡被推到首屏之外，那正是這張工單要修的事）。
+   */
+  function isDetailRoute() {
+    if (window.SA && typeof SA.currentRoute === 'function') {
+      var r = SA.currentRoute();
+      if (r && r.name === 'detail') return true;
+    }
+    if (document.body && document.body.classList.contains('detail-mode')) return true;
+    return /^#\/(detail|stock)\//.test(String(location.hash || ''));
+  }
+
+  /**
+   * 個股頁的擇要是否已被使用者展開。
+   *
+   * 預設收起：個股頁的主角是報價與 K 線，擇要是「順手瞄一眼」的資訊。
+   * 這個狀態刻意**不寫進快取**：它是純 UI 偏好，與資料新鮮度無關，
+   * 混進 payload 會讓 SWR 的「資料變了」語意變模糊。
+   */
+  var detailExpanded = false;
+
+  /**
+   * 把「目前路由 × 展開狀態」落到 #daily-digest 的 class 上。
+   *
+   * ── 為什麼用 class 切換而不是在 JS 裡少畫 ──────────────────
+   * 收合態只是「暫時不看」，DOM 仍留著完整的五格與擇要；
+   * 用 CSS 隱藏可以保住 tests/verify-live-confluence.mjs 的結構契約
+   * （.cf-wrap 必須是 firstElementChild、五格仍存在），
+   * 也不需要為了展開重畫一次整塊（重畫會讓事件監聽重新綁定）。
+   *
+   * ── 沒有橫條就不進收合態 ──────────────────────────────────
+   * 共振資料還沒到（或端點失敗）時不會畫出 .dg-cbar；
+   * 那時若還套上 is-detail-compact，整塊會被藏光——一片空白比
+   * 沒有收合更糟。所以以「橫條是否存在」為前置條件。
+   */
+  function applyDetailMode() {
+    var box = $('daily-digest');
+    if (!box) return;
+
+    var bar = box.querySelector('.dg-cbar');
+    var detail = !!bar && isDetailRoute();
+    var compact = detail && !detailExpanded;
+    var expanded = detail && detailExpanded;
+
+    box.classList.toggle('is-detail-compact', compact);
+    box.classList.toggle('is-detail-expanded', expanded);
+
+    var btn = bar ? bar.querySelector('#dgCbarToggle') : null;
+    if (!btn) return;
+    btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    var t = btn.querySelector('.dg-cbar-btn-t');
+    var i = btn.querySelector('.dg-cbar-btn-ico');
+    if (t) t.textContent = expanded ? '收起' : '展開擇要';
+    if (i) i.textContent = expanded ? '▴' : '▾';
+  }
+
+  /** 橫條上的展開／收起 */
+  function bindDetailBar(box) {
+    var btn = box.querySelector('#dgCbarToggle');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      detailExpanded = !detailExpanded;
+      applyDetailMode();
+    });
+  }
+
   function syncRouteVisibility() {
     var box = $('daily-digest');
     if (!box) return;
     if (isHomeRoute()) {
       box.hidden = true;
-    } else if (current) {
+      return;
+    }
+    if (current) {
       box.hidden = false;
+      applyDetailMode();
     }
   }
 
@@ -190,7 +270,7 @@
      * 補畫時的同一位置——兩條路徑（render 一次畫完 / 先畫後補）
      * 必須落在同一個 DOM 位置，否則版面會隨載入速度而跳動。
      */
-    html.push(renderConfluence(currentConfluence || d.confluence || null));
+    html.push(renderConfluence(currentConfluence || d.confluence || null, d));
     if (d.confluence) currentConfluence = d.confluence;
 
     /* ---------- 抬頭：日期 + 快取狀態 ---------- */
@@ -315,6 +395,10 @@
 
     bindRefresh(box);
     bindDetailToggle(box);
+    bindDetailBar(box);
+    /* innerHTML 整批重寫後橫條是新的節點，收合態必須重新落地一次：
+       否則在個股頁按 ↻ 重新載入，畫面會從「一條橫條」變回「完整擇要」。 */
+    applyDetailMode();
   }
 
   /**
@@ -461,6 +545,92 @@
   }
 
   /**
+   * 共振平均分 → 一句話狀態。
+   *
+   * 用與 confClass 相同的兩條門檻（>=72% 強 / >=36% 中），
+   * 但輸出「文字」而不是顏色：個股頁的收合橫條只有一行，
+   * 顏色在 11px 的小字上不夠可靠（深淺主題與色弱都會吃掉差異）。
+   *
+   * 分母固定 11：/api/index-confluence 的 avgConfluenceScore 就是
+   * 「ES/NQ/YM/SOX 四項條件共 11 分」的平均（lib/market-thermometer.js
+   * 的文案也寫 `${avg}/11`），不另外讀 maxScore 以免兩處口徑不一致。
+   */
+  function confGradeText(score) {
+    if (score == null || !isFinite(score)) return '';
+    var pct = Number(score) / 11;
+    if (pct >= 0.72) return '強';
+    if (pct >= 0.36) return '中性';
+    return '偏弱';
+  }
+
+  /**
+   * 個股頁的收合橫條（單行）。
+   *
+   * ── 為什麼它必須長在 .cf-wrap「裡面」 ─────────────────────
+   * 規格紅線：.cf-wrap 必須永遠是 #daily-digest 的 firstElementChild
+   * （tests/verify-live-confluence.mjs 的斷言、paintConfluence 的置頂
+   * 語意都依賴這點）。所以橫條不能插在它**前面**，只能當它的第一個
+   * 子節點；收合態再把 .cf-wrap 的其餘子節點用 CSS 藏起來，
+   * 版面就從「五格 + 摘要」變成「一條橫條」，而結構位置完全沒動。
+   *
+   * ── 為什麼是由 renderConfluence 產生而不是 render() 事後插入 ──
+   * paintConfluence() 在共振資料晚到時會**整個替換** .cf-wrap 節點。
+   * 事後插入的節點會被那次替換吃掉，症狀是「先看到橫條，資料到就消失」。
+   * 讓橫條成為 cf-wrap 的固定子節點，兩條渲染路徑就必然一致。
+   *
+   * 保留的四件事（規格要求「單行高度內」）：
+   *   ① 共振分數／狀態   ② 大盤燈號（CORRECTION 必須有紅燈意識）
+   *   ③ 資料日           ④ 展開／收起按鈕
+   *
+   * @param {object} cf 共振快照
+   * @param {object} [d] digest（提供 regime 與 scanDate）
+   * @returns {string}
+   */
+  function renderDetailBar(cf, d) {
+    var rg = (d && d.regime) ? d.regime : null;
+    var level = rg ? String(rg.level || '') : '';
+    var isCorr = level === 'CORRECTION';
+    var label = rg ? (rg.levelLabel || rg.level || '—') : '—';
+
+    var hasScore = cf && cf.avgConfluenceScore != null && isFinite(cf.avgConfluenceScore);
+    var avg = hasScore ? n(cf.avgConfluenceScore, 1) : '—';
+    var grade = hasScore ? confGradeText(cf.avgConfluenceScore) : '';
+    var date = (d && d.scanDate) ? String(d.scanDate) : '';
+    /* 資料日縮成 MM-DD：完整年份在這一行沒有資訊價值，390px 寬要留給燈號 */
+    var dateShort = /^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(5, 10) : date;
+
+    var aria = '今日擇要（精簡）：共振平均 ' + avg + '/11'
+      + (grade ? '（' + grade + '）' : '')
+      + '；大盤燈號 ' + (rg ? label : '無資料')
+      + (isCorr ? '，僅限觀察' : '')
+      + (date ? '；資料日 ' + date : '');
+
+    var out = [];
+    out.push('<div class="dg-cbar' + (isCorr ? ' is-correction' : '') + '"'
+      + ' role="group" aria-label="' + esc(aria) + '">');
+
+    out.push('<span class="dg-cbar-cf"><i>共振</i><b>' + esc(avg + '/11') + '</b>'
+      + (grade ? '<em>' + esc(grade) + '</em>' : '') + '</span>');
+
+    /* 紅燈意識：CORRECTION 時 pill 直接寫「修正 · 僅限觀察」＋🛑，
+       不只靠顏色。單行橫條上「紅」可能被讀成「漲」（本專案紅=漲），
+       文字是唯一不會被誤讀的部分。 */
+    out.push('<span class="dg-pill ' + regimeClass(level) + ' dg-cbar-pill">'
+      + (isCorr ? '<span class="dg-cbar-warn" aria-hidden="true">🛑</span>' : '')
+      + esc(isCorr ? '修正 · 僅限觀察' : label) + '</span>');
+
+    if (dateShort) {
+      out.push('<span class="dg-cbar-date" title="' + esc(date) + '">' + esc(dateShort) + '</span>');
+    }
+
+    out.push('<button type="button" class="dg-cbar-btn" id="dgCbarToggle" aria-expanded="false">'
+      + '<span class="dg-cbar-btn-t">展開擇要</span>'
+      + '<span class="dg-cbar-btn-ico" aria-hidden="true">▾</span></button>');
+    out.push('</div>');
+    return out.join('');
+  }
+
+  /**
    * 渲染五格股指共振卡片。
    *
    * ── 為什麼放在 digest 最上面 ──────────────────────────────
@@ -474,9 +644,10 @@
    * 因為它是「更細一層」的判斷，先粗後細會讓細的被跳過。
    *
    * @param {object} cf  { ok, avgConfluenceScore, assets, scores, gapAlerts, ... }
+   * @param {object} [d] digest（個股頁收合橫條要用的 regime / scanDate）
    * @returns {string}
    */
-  function renderConfluence(cf) {
+  function renderConfluence(cf, d) {
     if (!cf) return '';
 
     var out = [];
@@ -490,6 +661,9 @@
     };
 
     out.push('<div class="cf-wrap">');
+    /* ⚠ 必須是 .cf-wrap 的第一個子節點 —— 見 renderDetailBar 的說明。
+       非個股頁由 CSS（.dg-cbar { display:none }）隱藏，DOM 不分支。 */
+    out.push(renderDetailBar(cf, d));
     out.push('<div class="cf-head">');
     out.push('<span class="cf-title">四大股指共振</span>');
     if (cf.avgConfluenceScore != null) {
@@ -993,7 +1167,12 @@
     var box = $('daily-digest');
     if (!box || !currentConfluence) return;
 
-    var html = renderConfluence(currentConfluence);
+    /*
+     * 第二個參數是目前的 digest：收合橫條要顯示燈號與資料日，
+     * 那些欄位在 digest 上而不是共振快照上。用 current（模組變數）
+     * 而不是重讀 DOM —— 它與畫面上那份 digest 是同一個物件。
+     */
+    var html = renderConfluence(currentConfluence, current);
     if (!html) return;
 
     var wrap = box.querySelector('.cf-wrap');
@@ -1012,6 +1191,13 @@
       if (box.firstElementChild !== fresh) {
         box.insertBefore(fresh, box.firstElementChild);
       }
+      /*
+       * 新節點裡的橫條是全新的按鈕：收合態與 aria 必須重新落地，
+       * 否則「共振先到、digest 後到」這條路上橫條會是壞的
+       * （按了沒反應、aria-expanded 永遠 false）。
+       */
+      bindDetailBar(box);
+      applyDetailMode();
       return;
     }
 
@@ -1030,6 +1216,9 @@
      *（重新整理鈕）都會失效——而那顆鈕是使用者唯一的更新手段。
      */
     box.insertAdjacentHTML('afterbegin', html);
+    /* 同上：補畫出來的橫條也要綁事件並套上收合態 */
+    bindDetailBar(box);
+    applyDetailMode();
   }
 
   /**
@@ -1162,7 +1351,32 @@
   function boot() {
     if (started) return;
     started = true;
-    window.addEventListener('hashchange', syncRouteVisibility);
+    window.addEventListener('hashchange', function () {
+      /*
+       * 換標的（或離開個股頁）就回到收合態。
+       * 「展開」是對這一頁的一次性動作，不是跨頁的永久偏好——
+       * 若記住它，下次點進另一檔又得手動收起來才看得到報價卡。
+       */
+      detailExpanded = false;
+      syncRouteVisibility();
+    });
+
+    /*
+     * ── 為什麼還要監看 body 的 class ──────────────────────────
+     * app.js 在個股模式下會用 history.replaceState 同步網址
+     * （app.js:676-678），那個呼叫**不會觸發 hashchange**。
+     * 只靠上面的監聽，進入個股詳情的那一刻收合態會晚一拍，
+     * 使用者會看到完整版擇要閃一下才收起來。
+     * body.detail-mode 是那條路徑唯一可觀察的訊號，所以盯它。
+     *
+     * attributeFilter 限定 class：body 的其他屬性變動（例如
+     * 主題、離線狀態）不該讓這裡跟著跑。
+     */
+    if (window.MutationObserver && document.body) {
+      new MutationObserver(function () { applyDetailMode(); })
+        .observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
+
     syncRouteVisibility();
     load();
   }
