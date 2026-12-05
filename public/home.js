@@ -51,19 +51,6 @@
     return (v > 0 ? '+' : '') + v.toFixed(2) + '%';
   }
 
-  /** 相對時間（「3 小時前」）。新聞卡用它，時間戳本身放 title。 */
-  function ago(ms) {
-    if (!ms || !isFinite(ms)) return '';
-    var diff = Date.now() - ms;
-    if (diff < 0) return '剛剛';
-    var m = Math.floor(diff / 60000);
-    if (m < 60) return m + ' 分鐘前';
-    var h = Math.floor(m / 60);
-    if (h < 24) return h + ' 小時前';
-    var d = Math.floor(h / 24);
-    return d + ' 天前';
-  }
-
   /* ============================================================
      狀態
      ============================================================ */
@@ -75,6 +62,13 @@
     tf: '1d',               // 1h | 1d | 1wk
     loaded: { news: false, market: false, watch: false },
     digest: null,
+    /* 市況歸因版的兩個檢視狀態。刻意放在 state 而不是 DOM：
+       從 CHART 態按 Esc 返回時，整個 #homeNews 只是被 hidden 再顯示，
+       DOM 原封不動，所以這兩個值天然被保留（規格 DoD 要求）。 */
+    activeTopic: 'all',     // all | 主軸 id
+    tlOrder: 'asc',         // asc（盤勢演變，舊→新）| desc（最新優先）
+    newsBusy: false,        // 防連點「↻ 更新」造成重複請求
+    focusSel: null,         // 重繪後要還原焦點的選擇器
     analysis: null,         // CHART 態的 /api/analyze 完整回應
     kline: null,            // CHART 態的 K 線
     klineBusy: false,
@@ -164,19 +158,198 @@
      所以這裡直接取前 N 則，不重新排序（重排會讓兩邊的順序不一致）。
      ============================================================ */
 
-  function storyCard(st, i) {
-    var tickers = (st.tickers || []).map(function (s) {
+  /* ---- 市況歸因版（docs/specs/home-news-topic-timeline.md §3.1）----
+     四個區塊全部由這裡的字串組裝，維持原生 ES5：
+     不用樣板字串、不用箭頭函式、不用 const/let。
+     任何文字都先過 SA.esc()，不信任後端傳來的字串（即使是自家 API）。 */
+
+  /** 傾向 → 語義 class（藍／橘／紫／灰；刻意不用紅綠，避免與股價漲跌混淆） */
+  function toneClass(tone) {
+    if (tone === 'positive') return 't-pos';
+    if (tone === 'negative') return 't-neg';
+    if (tone === 'mixed') return 't-mix';
+    return 't-neu';
+  }
+
+  /** 只放行 http(s) 連結，其餘一律當純文字（防 javascript: 注入） */
+  function safeLink(link) {
+    var s = String(link || '');
+    return /^https?:\/\//i.test(s) ? s : '';
+  }
+
+  /** 盤面快照錨點列：讓讀者一眼對照「AI 正在解釋哪一組數字」 */
+  function pulseStrip(mp) {
+    if (!mp || !mp.available || !mp.items || !mp.items.length) return '';
+    var cells = [];
+    for (var i = 0; i < mp.items.length; i += 1) {
+      var it = mp.items[i];
+      if (!it || it.ok === false || it.price === null || it.price === undefined) continue;
+      cells.push('<span class="hn-pulse-item">'
+        + '<span class="hn-pulse-k">' + esc(it.key) + '</span>'
+        + '<span class="hn-pulse-v">' + esc(fmtPx(it.price)) + '</span>'
+        + '<span class="hn-pulse-chg ' + dirClass(it.changePct) + '">' + esc(fmtPct(it.changePct)) + '</span>'
+        + '</span>');
+    }
+    if (!cells.length) return '';
+    var date = mp.dataDate ? '<span class="hn-pulse-date">資料日 ' + esc(mp.dataDate) + '</span>' : '';
+    return '<div class="hn-pulse-strip" aria-label="盤面快照">' + cells.join('') + date + '</div>';
+  }
+
+  /** 關聯標的（inline 膠囊，供主軸卡與時間軸共用） */
+  function tickerChips(list) {
+    if (!list || !list.length) return '';
+    return '<div class="hn-ticks">' + list.map(function (sym) {
+      var s = String(sym || '').toUpperCase();
+      if (!s) return '';
       return '<a class="hn-tick" href="#/stock/' + encodeURIComponent(s) + '">' + esc(s) + '</a>';
+    }).join('') + '</div>';
+  }
+
+  /** 主軸標籤列：第一顆固定「全部主軸」，其餘依 d.topics 動態產生 */
+  function topicBar(topics, activeTopic, total) {
+    var all = '<button type="button" class="hn-topic-btn' + (activeTopic === 'all' ? ' is-active' : '')
+      + '" data-topic="all" aria-pressed="' + (activeTopic === 'all' ? 'true' : 'false') + '">'
+      + '全部主軸<span class="hn-topic-cnt">' + total + '</span></button>';
+
+    var rest = topics.map(function (t) {
+      var on = activeTopic === t.id;
+      return '<button type="button" class="hn-topic-btn' + (on ? ' is-active' : '')
+        + '" data-topic="' + esc(t.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">'
+        + '#' + esc(t.label || '') + '<span class="hn-topic-cnt">' + (t.storyCount || 0) + '</span></button>';
     }).join('');
-    return '<article class="hn-card' + (i === 0 ? ' is-lead' : '') + '">'
-      + '<h3 class="hn-title">' + esc(st.title || '（無標題）') + '</h3>'
-      + '<div class="hn-meta">'
-      + (st.publisher ? '<span class="hn-pub">' + esc(st.publisher) + '</span>' : '')
-      + (st.time ? '<span class="hn-time" title="' + esc(new Date(st.time).toISOString()) + '">' + esc(ago(st.time)) + '</span>' : '')
+
+    return '<div class="hn-topic-bar" role="group" aria-label="市況驅動主軸">' + all + rest + '</div>';
+  }
+
+  /** 「全部主軸」時的速覽小卡：點整張卡等同點該主軸標籤 */
+  function miniCard(t) {
+    return '<button type="button" class="hn-topic-mini" data-topic="' + esc(t.id) + '" aria-pressed="false">'
+      + '<span class="hn-mini-head">'
+      + '<span class="hn-mini-name">#' + esc(t.label || '') + '</span>'
+      + '<span class="hn-tone ' + toneClass(t.tone) + '">' + esc(t.toneLabel || '中性') + '</span>'
+      + '</span>'
+      + '<span class="hn-mini-sum">' + esc(t.summary || '') + '</span>'
+      + '<span class="hn-mini-cnt">' + (t.storyCount || 0) + ' 則事件</span>'
+      + '</button>';
+  }
+
+  /** 選中單一主軸時的重點解讀卡 */
+  function topicFocus(t) {
+    if (!t) return '';
+    var tags = (t.tags || []).map(function (x) {
+      return '<span class="hn-topic-tag">#' + esc(x) + '</span>';
+    }).join('');
+    return '<div class="hn-topic-focus">'
+      + '<div class="hn-tf-head">'
+      + '<h4 class="hn-tf-name">' + esc(t.label || '') + '</h4>'
+      + '<span class="hn-tone ' + toneClass(t.tone) + '">' + esc(t.toneLabel || '中性') + '</span>'
       + '</div>'
-      + (st.excerpt ? '<p class="hn-excerpt">' + esc(st.excerpt) + '</p>' : '')
-      + (tickers ? '<div class="hn-ticks">' + tickers + '</div>' : '')
-      + '</article>';
+      + (tags ? '<div class="hn-topic-tags">' + tags + '</div>' : '')
+      + '<p class="hn-topic-sum">' + esc(t.summary || '') + '</p>'
+      + tickerChips(t.tickers)
+      + '</div>';
+  }
+
+  /** 次要摘要：只有在「真的補充了標題沒說的東西」時才顯示。
+      Google News 的 description 常常就是標題＋媒體名，直接印出來等於
+      同一句話講兩次，還把時間軸拉長一倍。 */
+  function secondaryExcerpt(ev) {
+    var raw = String(ev.excerpt || '').trim();
+    if (!raw) return '';
+    var pub = String(ev.publisher || '').trim();
+    if (pub && raw.length > pub.length && raw.slice(-pub.length) === pub) {
+      raw = raw.slice(0, raw.length - pub.length).trim();
+    }
+    var norm = function (s) {
+      return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    };
+    var t = norm(ev.title);
+    var x = norm(raw);
+    if (!x || !t) return '';
+    if (x.indexOf(t) >= 0 || t.indexOf(x) >= 0) return '';
+    return raw;
+  }
+
+  /** 時間軸節點：時段＋市場時間戳＋來源等級＋標題＋盤面連動＋關聯標的 */
+  function timelineEvent(ev, showTopic) {
+    var link = safeLink(ev.link);
+    var title = link
+      ? '<a class="hn-link" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + esc(ev.title || '（無標題）') + '</a>'
+      : esc(ev.title || '（無標題）');
+
+    var tag = (showTopic && ev.topicId)
+      ? '<button type="button" class="hn-tl-topic-tag" data-topic="' + esc(ev.topicId) + '">#' + esc(ev.topicLabel || '') + '</button>'
+      : '';
+
+    var excerpt = secondaryExcerpt(ev);
+    var exHtml = excerpt ? '<p class="hn-tl-excerpt">' + esc(excerpt) + '</p>' : '';
+
+    return '<li class="hn-tl-item' + (ev.tier === 1 ? ' is-tier1' : '') + '">'
+      + '<article class="hn-card hn-tl-card">'
+      + '<div class="hn-tl-meta">'
+      + '<span class="hn-tl-sess">' + esc(ev.sessionLabel || '時段未標示') + '</span>'
+      + '<span class="hn-tl-time" title="' + esc(ev.ageText || '') + '">' + esc(ev.timeLabel || '時間未標示') + '</span>'
+      + '<span class="hn-pub">' + esc(ev.publisher || '') + ' · Tier ' + esc(ev.tier || 3) + '</span>'
+      + tag
+      + '</div>'
+      + '<h4 class="hn-title">' + title + '</h4>'
+      + excerpt
+      + '<p class="hn-tl-react"><span class="hn-tl-react-k">盤面連動：</span>' + esc(ev.reaction || '') + '</p>'
+      + tickerChips(ev.tickers)
+      + '</article></li>';
+  }
+
+  /** 時間軸排序：asc 舊→新（預設），desc 新→舊；無時間戳者一律排末 */
+  function sortTimeline(list, order) {
+    var copy = list.slice(0);
+    copy.sort(function (a, b) {
+      var ta = (a.time !== null && a.time !== undefined && isFinite(a.time)) ? a.time : null;
+      var tb = (b.time !== null && b.time !== undefined && isFinite(b.time)) ? b.time : null;
+      if (ta === null && tb === null) return (a.id || 0) - (b.id || 0);
+      if (ta === null) return 1;
+      if (tb === null) return -1;
+      return order === 'desc' ? (tb - ta) : (ta - tb);
+    });
+    return copy;
+  }
+
+  function topicById(topics, id) {
+    for (var i = 0; i < topics.length; i += 1) {
+      if (topics[i].id === id) return topics[i];
+    }
+    return null;
+  }
+
+  function timelineSection(d, activeTopic, topics) {
+    var all = (d.timeline && d.timeline.length) ? d.timeline : [];
+    var evs = all;
+    if (activeTopic !== 'all') {
+      evs = all.filter(function (e) { return e.topicId === activeTopic; });
+    }
+    evs = sortTimeline(evs, state.tlOrder);
+
+    var cur = (topics.length && activeTopic !== 'all') ? topicById(topics, activeTopic) : null;
+    var scope = cur
+      ? '<span class="hn-tl-scope">' + esc(cur.label || '') + ' · ' + evs.length + ' 筆</span>'
+      : '';
+
+    var orderLabel = state.tlOrder === 'asc' ? '時間序：盤勢演變 ↑' : '時間序：最新優先 ↓';
+
+    var list = evs.length
+      ? '<ol class="hn-timeline">' + evs.map(function (ev) {
+        return timelineEvent(ev, activeTopic === 'all');
+      }).join('') + '</ol>'
+      : '<p class="re-body">這個主軸目前沒有可顯示的事件。</p>';
+
+    return '<section class="hn-timeline-sec" aria-label="盤勢演變時間軸">'
+      + '<div class="hn-tl-head">'
+      + '<h3 class="hn-h3">盤勢演變時間軸</h3>'
+      + scope
+      + '<button type="button" class="hn-sort-btn" data-order="' + state.tlOrder + '" aria-label="切換時間軸排序">'
+      + orderLabel + '</button>'
+      + '</div>'
+      + list
+      + '</section>';
   }
 
   function tickerPills(list) {
@@ -224,59 +397,137 @@
       return;
     }
 
-    var stories = (d.topStories || []).slice(0, 5);
-    if (!stories.length) {
-      body.innerHTML = '<p class="re-body">今日尚未彙整到主要新聞。</p>' + caveatList(d.caveats);
-      return;
+    var topics = (d.topics && d.topics.length) ? d.topics : [];
+    var total = d.count || 0;
+
+    /* 重新整理後主軸可能整批換掉。若還停在舊主軸 id，畫面會變成
+       「已選中但一張卡都沒有」——那不是資料問題，是狀態殘留。
+       所以先驗證選中的主軸還在，不在就退回全部。 */
+    if (state.activeTopic !== 'all' && !topicById(topics, state.activeTopic)) {
+      state.activeTopic = 'all';
     }
 
-    /* 敘事：AI 模式與規則模式要看得出來差別。
-       規則式敘事是「統計描述」而不是「分析」，混在一起會讓人誤以為
-       那是 AI 的判斷。規格 §9 要求把這件事說清楚。 */
+    /* 敘事來源要看得出來：規則式敘事是「統計描述」不是「分析」，
+       混在一起會讓人誤以為那是 AI 的判斷（規格 §9）。 */
     var src = d.aiMode === 'llm'
-      ? '<span class="hn-badge hn-badge-ai">AI 分析</span>'
-      : '<span class="hn-badge">規則式摘要</span>';
+      ? '<span class="hn-badge hn-badge-ai">AI 市況歸因</span>'
+      : '<span class="hn-badge">規則式市況摘要</span>';
 
-    var html = '';
-
-    if (d.narrative) {
-      html += '<section class="hn-narrative" aria-label="當日敘事分析">'
-        + '<div class="hn-narr-head"><h3>當日敘事分析</h3>' + src
-        + '<span class="hn-count">' + (d.count || 0) + ' 則</span></div>'
-        + '<p class="hn-narr-body">' + esc(d.narrative) + '</p>'
-        + '</section>';
-    }
-
-    html += '<section class="hn-stories" aria-label="今日主要新聞">'
-      + '<h3 class="hn-h3">今日主要新聞</h3>'
-      + stories.map(storyCard).join('')
+    var html = '<section class="hn-narrative" aria-label="今日市況歸因總覽">'
+      + '<div class="hn-narr-head">'
+      + '<h3>今日市況歸因</h3>' + src
+      + '<span class="hn-count">' + total + ' 則</span>'
+      + '<button type="button" class="hn-refresh-btn" data-act="refresh">↻ 更新</button>'
+      + '</div>'
+      + (d.verdict ? '<p class="hn-verdict">' + esc(d.verdict) + '</p>' : '')
+      + pulseStrip(d.marketPulse)
+      + '<p class="hn-narr-body">' + esc(d.narrative || '') + '</p>'
       + '</section>';
 
+    var detail;
+    if (state.activeTopic === 'all') {
+      detail = topics.length
+        ? '<div class="hn-topic-grid">' + topics.map(miniCard).join('') + '</div>'
+        : '<p class="re-body">今日尚未彙整出明確主軸。</p>';
+    } else {
+      detail = topicFocus(topicById(topics, state.activeTopic));
+    }
+
+    html += '<section class="hn-topics-sec" aria-label="市況驅動主軸">'
+      + topicBar(topics, state.activeTopic, total)
+      + '<div class="hn-topic-detail">' + detail + '</div>'
+      + '</section>';
+
+    html += timelineSection(d, state.activeTopic, topics);
+
     html += tickerPills(d.tickers);
-    html += themeList((d.themes || []).map(function (t) { return t.label || t; }));
+    /* 主題列只在沒有主軸時當備援（有主軸時它就是標籤列，不必重複） */
+    if (!topics.length) html += themeList((d.themes || []).map(function (t) { return t.label || t; }));
     html += caveatList(d.caveats);
 
     body.innerHTML = html;
+    restoreNewsFocus();
   }
 
-  function loadNews() {
+  /** 重繪會把剛點擊的按鈕換掉，鍵盤使用者的焦點會憑空消失。
+      在重繪前記下選擇器，重繪後把焦點放回去。 */
+  function restoreNewsFocus() {
+    var sel = state.focusSel;
+    if (!sel) return;
+    state.focusSel = null;
     var body = $('homeNewsBody');
+    if (!body) return;
+    var el = null;
+    try { el = body.querySelector(sel); } catch (e) { el = null; }
+    if (el && el.focus) {
+      try { el.focus(); } catch (e2) { /* 忽略：焦點不是致命功能 */ }
+    }
+  }
+
+  function loadNews(force) {
+    var body = $('homeNewsBody');
+    if (state.newsBusy) return;
+    state.newsBusy = true;
     if (body && !state.digest) body.innerHTML = '<p class="re-body">正在彙整今日新聞…</p>';
-    SA.api('/api/news/digest?market=us&limit=20')
+    SA.api('/api/news/digest?market=us&limit=20' + (force ? '&refresh=1' : ''))
       .then(function (d) {
         state.digest = d;
         state.loaded.news = true;
+        state.newsBusy = false;
         renderNews(d);
       })
       .catch(function (err) {
         /* 失敗也要標記 loaded，否則每次切回新聞標籤都會重打一次
            註定失敗的請求。使用者要更新可以按重新整理。 */
         state.loaded.news = true;
+        state.newsBusy = false;
         if (body) {
           body.innerHTML = '<p class="re-body">'
             + esc((err && err.message) || '今日新聞暫時取不到') + '</p>';
         }
       });
+  }
+
+  /**
+   * 新聞區的事件委派。
+   *
+   * ── 為什麼不用逐顆綁 ─────────────────────────────────────
+   * 主軸切換會整塊重繪（時間軸、解讀卡都變），逐顆綁等於每次重繪
+   * 都要重綁一輪；漏綁一顆就有一個按鈕靜靜失效，而 console 是乾淨的。
+   * 委派綁在容器上，重繪幾次都有效。
+   */
+  function bindNews() {
+    var body = $('homeNewsBody');
+    if (!body || body.__newsBound) return;
+    body.__newsBound = true;
+
+    body.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+
+      var sortBtn = t.closest('.hn-sort-btn');
+      if (sortBtn) {
+        state.tlOrder = state.tlOrder === 'asc' ? 'desc' : 'asc';
+        state.focusSel = '.hn-sort-btn';
+        renderNews(state.digest);
+        return;
+      }
+
+      var refresh = t.closest('.hn-refresh-btn');
+      if (refresh) {
+        loadNews(true);
+        return;
+      }
+
+      var topicBtn = t.closest('[data-topic]');
+      if (topicBtn) {
+        var id = topicBtn.getAttribute('data-topic');
+        if (!id) return;
+        state.activeTopic = id;
+        state.focusSel = '.hn-topic-btn[data-topic="' + id + '"]';
+        renderNews(state.digest);
+      }
+    });
   }
 
   /* ============================================================
@@ -1343,6 +1594,7 @@
 
   function init() {
     bindTabs();
+    bindNews();
     bindChart();
     bindRailJump();
     setTf(state.tf);

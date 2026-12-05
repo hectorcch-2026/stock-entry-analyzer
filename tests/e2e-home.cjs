@@ -294,6 +294,158 @@ function section(t) { console.log('\n' + t); }
     await ctx.close();
   }
 
+  /* ============ C2. 市況歸因：主軸過濾、時間軸排序、返回保留 ============ */
+  section('C2 市況歸因：主軸標籤過濾、時間軸排序切換、CHART 返回後保留狀態');
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+
+    await page.goto(BASE + '/#/home', { waitUntil: 'networkidle', timeout: 60000 });
+    await page.waitForTimeout(8000);
+
+    const base = await page.evaluate(() => {
+      const items = [...document.querySelectorAll('#homeNewsBody .hn-timeline .hn-tl-item')];
+      const sortBtn = document.querySelector('#homeNewsBody .hn-sort-btn');
+      const topicBtns = [...document.querySelectorAll('#homeNewsBody .hn-topic-btn')];
+      return {
+        verdict: (document.querySelector('.hn-verdict') || {}).textContent || '',
+        topicBtns: topicBtns.length,
+        allActive: !!document.querySelector('.hn-topic-btn[data-topic="all"].is-active'),
+        minis: document.querySelectorAll('#homeNewsBody .hn-topic-mini').length,
+        tlCount: items.length,
+        tlCards: document.querySelectorAll('#homeNewsBody .hn-tl-item .hn-card').length,
+        sortText: sortBtn ? sortBtn.textContent.trim() : '',
+        sortOrder: sortBtn ? sortBtn.getAttribute('data-order') : '',
+        allCnt: parseInt(((document.querySelector('.hn-topic-btn[data-topic="all"] .hn-topic-cnt') || {}).textContent || '0'), 10),
+        hasPulse: !!document.querySelector('.hn-pulse-strip'),
+        bodies: document.querySelectorAll('#homeNewsBody .hn-narr-body').length,
+      };
+    });
+
+    ok(base.verdict.length > 10, '有盤面定調句（verdict）', `長度 ${base.verdict.length}`);
+    ok(base.bodies === 1, '歸因總覽內文唯一（.hn-narr-body）', `實得 ${base.bodies}`);
+    ok(base.topicBtns >= 1, '主軸標籤列至少含「全部主軸」', `實得 ${base.topicBtns} 顆`);
+    ok(base.allActive, '預設選中「全部主軸」');
+    ok(base.tlCount > 0, '時間軸有事件節點', `實得 ${base.tlCount}`);
+    ok(base.allCnt === base.tlCount, '「全部主軸」筆數等於時間軸筆數',
+      `標籤 ${base.allCnt} / 時間軸 ${base.tlCount}`);
+    ok(base.tlCards === base.tlCount, '每個時間軸節點都是 .hn-card（既有選擇器契約）',
+      `${base.tlCards}/${base.tlCount}`);
+    ok(base.sortOrder === 'asc' && /盤勢演變/.test(base.sortText),
+      '預設排序為「盤勢演變（舊→新）」', `實得「${base.sortText}」`);
+
+    /* ── 主軸過濾 ─────────────────────────────────────────── */
+    const topicId = await page.evaluate(() => {
+      const b = document.querySelector('.hn-topic-btn:not([data-topic="all"])');
+      return b ? b.getAttribute('data-topic') : null;
+    });
+
+    if (!topicId) {
+      console.log('  （今日只有一個主軸，跳過主軸過濾斷言 —— 需至少 2 個主軸）');
+    } else {
+      await page.click('#homeNewsBody .hn-topic-btn[data-topic="' + topicId + '"]');
+      await page.waitForTimeout(600);
+
+      const f = await page.evaluate((id) => {
+        const btn = document.querySelector('.hn-topic-btn[data-topic="' + id + '"]');
+        return {
+          focus: !!document.querySelector('.hn-topic-focus'),
+          active: !!btn && btn.classList.contains('is-active'),
+          pressed: btn ? btn.getAttribute('aria-pressed') : '',
+          badge: btn ? parseInt(((btn.querySelector('.hn-topic-cnt') || {}).textContent || '0'), 10) : -1,
+          grid: document.querySelectorAll('.hn-topic-mini').length,
+          tl: document.querySelectorAll('#homeNewsBody .hn-timeline .hn-tl-item').length,
+          scope: (document.querySelector('.hn-tl-scope') || {}).textContent || '',
+          tags: document.querySelectorAll('.hn-tl-topic-tag').length,
+          sumLen: ((document.querySelector('.hn-topic-sum') || {}).textContent || '').trim().length,
+        };
+      }, topicId);
+
+      ok(f.focus, '選中主軸後顯示單一主軸解讀卡');
+      ok(f.active && f.pressed === 'true', '主軸按鈕 is-active 且 aria-pressed=true',
+        `active=${f.active} pressed=${f.pressed}`);
+      ok(f.grid === 0, '選中主軸後速覽小卡收起');
+      ok(f.tl === f.badge, '主軸標籤筆數＝時間軸過濾筆數（兩個數字不可打架）',
+        `標籤 ${f.badge} / 時間軸 ${f.tl}`);
+      ok(f.tl <= base.tlCount, '時間軸依主軸過濾', `${f.tl} / 全部 ${base.tlCount}`);
+      ok(f.scope.indexOf('筆') >= 0, '時間軸標題列顯示該主軸筆數', `「${f.scope}」`);
+      ok(f.sumLen > 10, '主軸解讀有實質文字', `長度 ${f.sumLen}`);
+      ok(f.tags === 0, '單一主軸模式不重複顯示主軸標籤', `實得 ${f.tags}`);
+
+      /* ── 排序切換（在主軸過濾狀態下操作，順便驗兩者不互相清空） ── */
+      const before = await page.evaluate(() => {
+        const items = [...document.querySelectorAll('#homeNewsBody .hn-timeline .hn-tl-item')];
+        return {
+          first: items.length ? items[0].querySelector('.hn-title').textContent.trim() : '',
+          last: items.length ? items[items.length - 1].querySelector('.hn-title').textContent.trim() : '',
+        };
+      });
+
+      await page.click('#homeNewsBody .hn-sort-btn');
+      await page.waitForTimeout(600);
+
+      const afterSort = await page.evaluate(() => {
+        const btn = document.querySelector('#homeNewsBody .hn-sort-btn');
+        const items = [...document.querySelectorAll('#homeNewsBody .hn-timeline .hn-tl-item')];
+        return {
+          order: btn ? btn.getAttribute('data-order') : '',
+          text: btn ? btn.textContent.trim() : '',
+          first: items.length ? items[0].querySelector('.hn-title').textContent.trim() : '',
+          last: items.length ? items[items.length - 1].querySelector('.hn-title').textContent.trim() : '',
+          active: !!document.querySelector('.hn-topic-btn.is-active:not([data-topic="all"])'),
+          tl: items.length,
+        };
+      });
+
+      ok(afterSort.order === 'desc' && /最新優先/.test(afterSort.text),
+        '排序切換為「最新優先（新→舊）」', `實得「${afterSort.text}」/ ${afterSort.order}`);
+      ok(afterSort.active, '切換排序不會清掉已選主軸');
+      ok(afterSort.tl === f.tl, '切換排序不改變事件筆數', `${afterSort.tl} vs ${f.tl}`);
+
+      if (afterSort.tl >= 2 && before.first) {
+        ok(afterSort.first !== before.first || afterSort.last !== before.last,
+          '舊→新與新→舊的首尾順序確實不同',
+          `前「${before.first.slice(0, 12)}」→ 後「${afterSort.first.slice(0, 12)}」`);
+      } else {
+        console.log('  （可排序事件不足 2 筆，跳過首尾順序比對）');
+      }
+
+      /* ── CHART 態返回後保留主軸與排序 ────────────────────── */
+      const railCount = await page.evaluate(() => document.querySelectorAll('#railWtList .rail-item').length);
+      if (railCount === 0) {
+        console.log('  （左欄無標的，跳過「CHART 返回保留狀態」斷言）');
+      } else {
+        await page.click('#railWtList .rail-item');
+        await page.waitForTimeout(9000);
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(700);
+
+        const back = await page.evaluate((id) => {
+          const btn = document.querySelector('.hn-topic-btn[data-topic="' + id + '"]');
+          const sortBtn = document.querySelector('#homeNewsBody .hn-sort-btn');
+          return {
+            newsHidden: document.getElementById('homeNews').hidden,
+            active: !!btn && btn.classList.contains('is-active'),
+            focus: !!document.querySelector('.hn-topic-focus'),
+            order: sortBtn ? sortBtn.getAttribute('data-order') : '',
+            cards: document.querySelectorAll('#homeNewsBody .hn-card').length,
+          };
+        }, topicId);
+
+        ok(back.newsHidden === false, 'Esc 從 CHART 返回新聞區');
+        ok(back.active && back.focus, '返回後仍停在原選中主軸（含解讀卡）',
+          `active=${back.active} focus=${back.focus}`);
+        ok(back.order === 'desc', '返回後仍保留「最新優先」排序', `實得 ${back.order}`);
+        ok(back.cards > 0, '返回後時間軸卡片仍在', `實得 ${back.cards}`);
+      }
+    }
+
+    ok(errs.length === 0, '無 JS 錯誤', errs.slice(0, 2).join(' | '));
+    await ctx.close();
+  }
+
   /* ============ D. 四尺寸版面 ============ */
   section('D 四尺寸版面健檢');
   for (const [w, h] of [[1440, 900], [1180, 900], [834, 1000], [390, 844]]) {

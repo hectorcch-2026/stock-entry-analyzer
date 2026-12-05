@@ -800,8 +800,15 @@
  * ── v1.0.66（篩選空結果清空 #screenBody 殘留列） ────────────
  *   · screen.js：renderResult 與 loadPicks 空結果分支清空 #screenBody
  *     並隱藏 #screenTableWrap，避免前一次篩選/清單的 tr.sc-row 節點殘留。
+ *
+ * ── v1.0.67（首頁新聞改為市況歸因版） ──────────────────────
+ *   · home.js：新聞分頁改為「定調＋盤面快照 → 主軸標籤 → 事件時間軸」，
+ *     新增 activeTopic / tlOrder 兩個檢視狀態（原生 ES5）。
+ *   · styles.css：新增 .hn-verdict / .hn-pulse-* / .hn-topic-* / .hn-tl-* /
+ *     .hn-sort-btn / .hn-refresh-btn 與 900／820／560px 響應式規則。
+ *   · 未新增任何靜態資產，SHELL_ASSETS 清單不變，只遞增版本以汰換舊殼。
  */
-const VERSION = 'v1.0.66';
+const VERSION = 'v1.0.67';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

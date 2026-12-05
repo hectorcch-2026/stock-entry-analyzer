@@ -46,7 +46,7 @@ docs/specs/waitlist-batch-export.md   ←→   feat/waitlist-batch-export
 
 | 檔名 | 功能名稱 | 分支 | 狀態 | 更新日 |
 | :--- | :--- | :--- | :--- | :--- |
-| _（尚無規格）_ | - | - | - | - |
+| [home-news-topic-timeline.md](./home-news-topic-timeline.md) | 首頁市況歸因版新聞分析（標籤分主題 ＋ 事件時間軸） | `feat/home-news-topic-timeline` | `已確認` | 2026-12-05 |
 
 ## 相關文件
 

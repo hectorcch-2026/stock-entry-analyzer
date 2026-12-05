@@ -10485,6 +10485,234 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   font-size: var(--fs-sm); line-height: 1.75; color: #7c4a03;
 }
 
+/* ---------- 市況歸因版（docs/specs/home-news-topic-timeline.md §3.1） ----------
+
+   四塊：定調＋脈動快照 → 主軸標籤與解讀 → 事件時間軸 → 影響標的與限制。
+
+   ── 兩個反覆出現的地雷（寫在這裡免得下一手又踩） ──────────────
+   ① **不用 white-space:nowrap**：`#viewHome` 的葉節點溢位檢查看的是
+      scrollWidth > clientWidth。nowrap + ellipsis 在視覺上「截斷得很漂亮」，
+      但 scrollWidth 仍大於 clientWidth，四視口測試會直接紅。一律 flex-wrap。
+   ② **字級 ≥ 12.5px**：--fs-sm 是 12px，低於本功能的下限，所以這裡
+      不引用它，全部寫實數（12.5 / 13 / 14 / 15px）。 */
+
+.hn-verdict {
+  margin: 0 0 10px;
+  font-size: 15px; line-height: 1.65; font-weight: 650;
+  color: var(--text);
+}
+
+.hn-refresh-btn {
+  display: inline-flex; align-items: center;
+  min-height: 28px; padding: 3px 10px;
+  font-size: 12.5px; font-weight: 600;
+  font-family: inherit;
+  color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 999px;
+  cursor: pointer; transition: color .15s, border-color .15s, background .15s;
+}
+.hn-refresh-btn:hover {
+  color: var(--brand); border-color: var(--brand); background: var(--brand-soft);
+}
+.hn-refresh-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* 盤面快照錨點列：可換行，不橫向捲動 */
+.hn-pulse-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+  margin: 0 0 12px;
+}
+.hn-pulse-item {
+  display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  padding: 4px 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12.5px; line-height: 1.5;
+}
+.hn-pulse-k { font-weight: 700; color: var(--text-2); letter-spacing: .3px; }
+.hn-pulse-v {
+  font-family: var(--num-font); color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.hn-pulse-chg {
+  font-family: var(--num-font); font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.hn-pulse-chg.up { color: var(--up); }
+.hn-pulse-chg.down { color: var(--down); }
+.hn-pulse-chg.flat { color: var(--text-3); }
+.hn-pulse-date { font-size: 12.5px; color: var(--text-3); }
+
+/* ── 主軸標籤列 ─────────────────────────────────────────────── */
+.hn-topics-sec { margin: 18px 0; }
+.hn-topic-bar {
+  display: flex; flex-wrap: wrap; gap: 7px;
+  margin-bottom: 12px;
+}
+.hn-topic-btn {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  min-height: 32px; padding: 5px 11px;
+  font-size: 12.5px; font-weight: 600; font-family: inherit;
+  color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 999px;
+  cursor: pointer; transition: color .15s, border-color .15s, background .15s;
+}
+.hn-topic-btn:hover { border-color: var(--border-strong); color: var(--text); }
+.hn-topic-btn.is-active {
+  color: var(--brand); border-color: var(--brand); background: var(--brand-soft);
+}
+.hn-topic-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.hn-topic-cnt {
+  font-size: 12.5px; font-family: var(--num-font); font-weight: 600;
+  color: var(--text-3); background: var(--surface-2);
+  border-radius: 999px; padding: 0 6px;
+}
+.hn-topic-btn.is-active .hn-topic-cnt { color: var(--brand); background: var(--surface); }
+
+/* 全部主軸時的速覽小卡：桌機雙欄，窄螢幕單欄 */
+.hn-topic-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.hn-topic-mini {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  padding: 12px 14px; text-align: left;
+  font-family: inherit;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer; transition: border-color .15s, box-shadow .15s;
+}
+.hn-topic-mini:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.hn-topic-mini:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.hn-mini-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.hn-mini-name { font-size: 13.5px; font-weight: 700; color: var(--text); }
+.hn-mini-sum {
+  font-size: 12.5px; line-height: 1.7; color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.hn-mini-cnt { font-size: 12.5px; color: var(--text-3); font-family: var(--num-font); }
+
+/* 傾向徽章：藍（偏多）／橘（偏空）／紫（分歧）／灰（中性）。
+   刻意不用紅綠 —— 紅綠在這站是「漲跌」，不是「多空傾向」。 */
+.hn-tone {
+  display: inline-flex; align-items: center;
+  padding: 1px 8px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 700;
+  border: 1px solid transparent;
+}
+.hn-tone.t-pos { color: var(--brand); background: var(--brand-soft); border-color: #c7d6ff; }
+.hn-tone.t-neg { color: var(--warn); background: var(--warn-soft); border-color: #f2ddb4; }
+.hn-tone.t-mix { color: #6d28d9; background: #f4ecff; border-color: #ddccfb; }
+.hn-tone.t-neu { color: var(--text-2); background: var(--surface-2); border-color: var(--border); }
+
+/* 單一主軸的重點解讀卡：沿用敘事卡的品牌色淡底＋左粗邊語彙 */
+.hn-topic-focus {
+  padding: 14px 16px;
+  background: var(--brand-soft);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--radius);
+}
+.hn-tf-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-bottom: 8px;
+}
+.hn-tf-name {
+  margin: 0; font-size: 15px; font-weight: 700; color: var(--text);
+}
+.hn-topic-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.hn-topic-tag {
+  padding: 1px 8px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600;
+  color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--border);
+}
+.hn-topic-sum {
+  margin: 0 0 10px; font-size: 13px; line-height: 1.8;
+  color: var(--text-2); overflow-wrap: anywhere;
+}
+
+/* ── 事件時間軸 ─────────────────────────────────────────────── */
+.hn-timeline-sec { margin: 20px 0 8px; }
+.hn-tl-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-bottom: 12px;
+}
+.hn-tl-head .hn-h3 { margin: 0; }
+.hn-tl-scope { font-size: 12.5px; color: var(--text-3); }
+.hn-sort-btn {
+  margin-left: auto;
+  display: inline-flex; align-items: center;
+  min-height: 32px; padding: 5px 12px;
+  font-size: 12.5px; font-weight: 600; font-family: inherit;
+  color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 999px;
+  cursor: pointer; transition: color .15s, border-color .15s;
+}
+.hn-sort-btn:hover { color: var(--brand); border-color: var(--brand); }
+.hn-sort-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+.hn-timeline {
+  list-style: none;
+  margin: 0; padding: 0 0 0 22px;
+  position: relative;
+}
+.hn-timeline::before {
+  content: '';
+  position: absolute; left: 7px; top: 8px; bottom: 8px;
+  width: 2px; background: var(--border);
+}
+.hn-tl-item { position: relative; margin: 0 0 12px; }
+.hn-tl-item::before {
+  content: '';
+  position: absolute; left: -18px; top: 18px;
+  width: 9px; height: 9px; box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--text-3);
+}
+/* Tier 1 權威來源：圓點加粗並填品牌色，掃視時一眼看出哪幾則是硬消息 */
+.hn-tl-item.is-tier1::before {
+  left: -19px; width: 11px; height: 11px;
+  background: var(--brand); border-color: var(--brand);
+}
+.hn-tl-card { margin: 0; }
+.hn-tl-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12.5px; color: var(--text-3);
+}
+.hn-tl-sess {
+  padding: 1px 8px; border-radius: 999px;
+  font-weight: 700; color: var(--text-2);
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.hn-tl-time {
+  font-family: var(--num-font); font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.hn-tl-topic-tag {
+  padding: 1px 8px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; font-family: inherit;
+  color: var(--brand); background: var(--brand-soft);
+  border: 1px solid var(--brand); cursor: pointer;
+}
+.hn-tl-topic-tag:hover { background: var(--brand-soft-2); }
+.hn-tl-topic-tag:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.hn-link { color: var(--text); text-decoration: none; }
+.hn-link:hover { color: var(--brand); text-decoration: underline; }
+.hn-tl-excerpt {
+  margin: 4px 0 0; font-size: 12.5px; line-height: 1.7;
+  color: var(--text-3); overflow-wrap: anywhere;
+}
+.hn-tl-react {
+  margin: 6px 0 0;
+  font-size: 12.5px; line-height: 1.75;
+  color: var(--text-2); overflow-wrap: anywhere;
+}
+.hn-tl-react-k { font-weight: 700; color: var(--text); }
+
 /* ---------- 市場標籤 ---------- */
 
 .home-market-body { padding: 4px 0 24px; }
@@ -10701,11 +10929,26 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 
 /* ---------- 響應式 ---------- */
 
+/* 834 / 820 平板：主軸速覽小卡改單欄（桌機才雙欄）。
+   為什麼門檻是 900 而不是 820：834 的 iPad 直向也在「單欄」這一側，
+   若沿用 820，834 會停在雙欄、每張小卡只剩約 370px，摘要會擠成 4 行。 */
+@media (max-width: 900px) {
+  .hn-topic-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 820px) {
   .hn-card.is-lead .hn-title { font-size: 16px; }
   .hn-title { font-size: 14px; }
   .hn-narrative { padding: 13px 14px; }
   .hn-narr-body { font-size: var(--fs-sm); line-height: 1.8; }
+
+  /* 市況歸因：頂列與時間軸標題列一律換行，排序鈕不再靠右硬撐 */
+  .hn-verdict { font-size: 14px; }
+  .hn-tl-head { gap: 8px; }
+  .hn-sort-btn { margin-left: 0; }
+  /* 觸控目標至少 32px 高（規格 §3.2） */
+  .hn-topic-btn { min-height: 34px; }
+  .hn-tl-topic-tag { min-height: 26px; padding: 2px 9px; }
 
   /* 分頁列：與 .sub-tab 的窄螢幕規則一致（見上方 820 區塊的 .sub-tab） */
   .home-tabs { gap: 6px; }
@@ -10724,6 +10967,19 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 
   .hc-chip { min-width: 66px; padding: 5px 8px; }
   .hc-chip-v { font-size: var(--fs-sm); }
+}
+
+/* 手機（390）：時間軸左邊距收緊到 14px，把寬度讓給內文；
+   軸線與圓點的半徑同步內縮，否則圓點會浮在卡片外。 */
+@media (max-width: 560px) {
+  .hn-timeline { padding-left: 14px; }
+  .hn-timeline::before { left: 4px; top: 6px; bottom: 6px; }
+  .hn-tl-item::before { left: -13px; top: 16px; }
+  .hn-tl-item.is-tier1::before { left: -14px; }
+  .hn-tl-item { margin-bottom: 10px; }
+  .hn-topic-mini { padding: 11px 12px; }
+  .hn-topic-focus { padding: 12px 13px; }
+  .hn-pulse-item { padding: 4px 9px; }
 }
 
 @media (max-width: 400px) {

@@ -1223,15 +1223,40 @@ const server = http.createServer(async (req, res) => {
        ========================================================== */
     if (pathname === '/api/news/digest' && req.method === 'GET') {
       try {
+        /*
+         * 盤面快照注入（規格 §4.1）：與 /api/pulse 共用同一份 10 分鐘快取，
+         * 讓「AI 正在解釋哪一組數字」有實際依據，而不是只讀標題。
+         *
+         * ── 為什麼要加上限 4 秒 ──────────────────────────────────
+         * readDashboard 冷啟動要抓五檔上游，可能數秒。新聞端點本身已經
+         * 要抓新聞＋跑 LLM；若無上限地等盤面，首頁會長時間停在「正在
+         * 彙整」。所以最多等 4 秒，逾時視同沒有快照（caveats 會明說
+         * 「未取得即時指數快照」），絕不讓歸因失敗或無限等待。
+         */
+        let marketSnapshot = null;
+        try {
+          marketSnapshot = await new Promise(function (resolve) {
+            var timer = setTimeout(function () { resolve(null); }, 4000);
+            if (timer && typeof timer.unref === 'function') timer.unref();
+            crossMarket.readDashboard({ datasource: datasource, refresh: false, range: '1y', interval: '1d' })
+              .then(function (snap) { clearTimeout(timer); resolve(snap || null); })
+              .catch(function () { clearTimeout(timer); resolve(null); });
+          });
+        } catch (e) {
+          marketSnapshot = null;
+        }
+
         const out = await newsDigest.getDigest({
           market: q.market || 'us',
           limit: q.limit != null && q.limit !== '' ? Number(q.limit) : 20,
           force: q.refresh === '1',
+          marketSnapshot,
         });
         return sendJSON(res, 200, out);
       } catch (e) {
         return sendJSON(res, 200, {
           ok: false, count: 0, topStories: [], narrative: '',
+          verdict: '', marketPulse: null, topics: [], timeline: [],
           error: { code: 'DIGEST_FAILED', message: e.message },
         });
       }
