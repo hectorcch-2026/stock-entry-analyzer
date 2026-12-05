@@ -683,7 +683,25 @@ ok('成功才寫入狀態檔', async () => {
     { stateFile, nowFn: () => Date.parse('2026-11-20T10:00:00+08:00') },
   );
   await n1.push({});
-  assert.ok(!fs.existsSync(stateFile), '失敗不應產生狀態檔');
+
+  /* ⚠ 這條斷言在 2026-12-05 改過，理由必須留下：
+     原本寫的是 `assert.ok(!fs.existsSync(stateFile), '失敗不應產生狀態檔')`。
+     那句話守的其實是「失敗不得被標記成已推」——而「連檔案都不產生」
+     只是當年實作的副作用，不是目的。
+
+     這個副作用正是 T0 查不動的根因：連續 7 天推播失敗，狀態檔裡
+     一個字都沒有，於是「每天跑、每天失敗」與「從來沒跑過」在系統裡
+     長得一模一樣。
+
+     現在失敗**會**寫檔（lastAttempt / lastError），所以不能再用
+     「檔案不存在」當作通過條件；改為直接驗真正的意圖：
+       ① 不得出現 sent[dateKey]（下次才會重試）
+       ② 必須留下失敗紀錄（否則又回到靜音狀態） */
+  assert.ok(fs.existsSync(stateFile), '失敗也應寫入狀態檔（供事後診斷）');
+  const badSt = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.ok(!badSt.sent || !badSt.sent['2026-11-20'], '失敗不得標記已推');
+  assert.strictEqual(badSt.lastAttempt.ok, false, '應留下失敗的 lastAttempt');
+  assert.ok(badSt.lastError && badSt.lastError.summary, '應留下 lastError 供診斷');
 
   const good = tgStub();
   const n2 = N.createNotifier(
@@ -691,9 +709,10 @@ ok('成功才寫入狀態檔', async () => {
     { stateFile, nowFn: () => Date.parse('2026-11-20T10:00:00+08:00') },
   );
   await n2.push({});
-  assert.ok(fs.existsSync(stateFile), '成功應寫入狀態檔');
   const st = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   assert.ok(st.sent['2026-11-20'], '應記錄該發送日');
+  assert.strictEqual(st.lastAttempt.ok, true, '成功後 lastAttempt 應轉為 ok');
+  assert.strictEqual(st.failStreak, 0, '成功後失敗計數應歸零');
 });
 
 ok('分批時某一則失敗，整批不標記已推', async () => {
@@ -710,7 +729,14 @@ ok('分批時某一則失敗，整批不標記已推', async () => {
   );
   const r = await n.push({});
   assert.strictEqual(r.ok, false);
-  assert.ok(!fs.existsSync(stateFile), '只要有一則失敗就不應標記已推');
+  /* 同上一條：驗「不得標記已推」這個意圖，而不是「檔案不存在」這個手段。
+     批次中第二則失敗時，還要確認 lastAttempt 記的是失敗那一則，
+     否則事後只看得到「失敗」，看不出「第幾則、為什麼」。 */
+  const st = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.ok(!st.sent || !st.sent['2026-11-20'], '只要有一則失敗就不應標記已推');
+  assert.strictEqual(st.lastAttempt.ok, false);
+  assert.strictEqual(st.lastAttempt.messages, 2, '應記錄實際送出幾則（第 2 則失敗）');
+  assert.ok(st.lastError.summary.includes('second message failed'), '應保留失敗那一則的原因');
 });
 
 ok('狀態檔損壞時視為沒推過（寧可多推一次）', async () => {

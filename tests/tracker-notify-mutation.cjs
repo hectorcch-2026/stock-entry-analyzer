@@ -103,8 +103,15 @@ const MUTATIONS = [
   },
   {
     name: '失敗也標記已推',
-    find: '    if (allOk) {\n      const st = state();',
-    replace: '    if (true) {\n      const st = state();',
+    /* 2026-12-05 調整了尋找樣式，理由要留：
+       原本找的是 `if (allOk) {`。為了在失敗時也能留下 lastAttempt / lastError，
+       那段改寫成「先寫嘗試紀錄，再在 extra 回呼裡依 allOk 決定是否標記已推」，
+       於是守衛變成提前返回 `if (!allOk) return;`。
+       守護的不變量完全一樣（失敗不得寫 st.sent），只是形狀變了。
+       若不改這裡，變異會因為「找不到字串」而被跳過——那等於這條守衛
+       從此沒有變異測試在守，而報表只會說「0 逃逸」，看起來一切正常。 */
+    find: '      if (!allOk) return;',
+    replace: '      if (false) return;',
     why: 'Telegram 掛掉後那天就永遠不會再推，且系統顯示「已推送」，完全看不出漏推',
   },
   {
