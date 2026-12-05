@@ -866,7 +866,16 @@
        * 切換週期時資料還沒回來的那一瞬間，兩者不一致；若用
        * state.interval，會拿新週期的格式去印舊週期的資料。
        */
-      ctx.fillText(fmtTick(series[xi][0], state.dataIv), xOf(xi), H - padB / 2);
+      var tickTxt = fmtTick(series[xi][0], state.dataIv);
+      /*
+       * 首末根的標籤以刻度為中心畫，中心只離邊界 padL(8px)＋半個 slot，
+       * 而「12/4 10:30」這種寬度遠大於它，左半邊會落到畫布外被切掉。
+       * 把標籤盒夾在 [2, W-2] 內：寧可離刻度幾像素，也不要把日期切掉。
+       */
+      var tw = ctx.measureText(tickTxt).width;
+      var tx = xOf(xi);
+      tx = Math.max(tw / 2 + 2, Math.min(W - tw / 2 - 2, tx));
+      ctx.fillText(tickTxt, tx, H - padB / 2);
     }
 
     /* ---- 通道（最底層填色） ---- */
@@ -953,7 +962,10 @@
       ctx.fillStyle = '#1d4ed8';
       var lbl = fmt(series[state.hover][4]);
       var lw2 = ctx.measureText(lbl).width + 8;
-      ctx.fillRect(padL + plotW + 2, hy - 8, Math.max(lw2, padR - 4), 16);
+      /* 標籤底框不得超出畫布右緣（長價位如 1,234.56 會多出幾像素） */
+      var rlX = padL + plotW + 2;
+      var rlW = Math.min(Math.max(lw2, padR - 4), Math.max(8, W - rlX - 2));
+      ctx.fillRect(rlX, hy - 8, rlW, 16);
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'left';
       ctx.fillText(lbl, padL + plotW + 6, hy);

@@ -381,13 +381,26 @@ body {
   .workbench[data-route="screen"],
   .workbench[data-route="tracker"],
   .workbench[data-route="rrg"],
-  .workbench[data-route="home"] {
+  .workbench[data-route="home"],
+  /*
+   * detail＝#/stock/SYMBOL（個股詳情，個股 K 線主舞台）
+   * macro＝宏觀圖表頁
+   *
+   * 這兩頁的主體都是「一張要看得清細節的圖」，右欄對它們只有擠壓作用。
+   * 為什麼不含 predict：`/`（K 線預測）維持三欄是既有設計，
+   * tests/e2e-stage2-fixes.cjs 有 1440×900 三欄 300px 的斷言，
+   * 且那一頁的右欄承載脈動解讀，不是純空白。
+   */
+  .workbench[data-route="detail"],
+  .workbench[data-route="macro"] {
     grid-template-columns: 300px minmax(0, 1fr);
   }
   .workbench[data-route="screen"] #railRight,
   .workbench[data-route="tracker"] #railRight,
   .workbench[data-route="rrg"] #railRight,
-  .workbench[data-route="home"] #railRight {
+  .workbench[data-route="home"] #railRight,
+  .workbench[data-route="detail"] #railRight,
+  .workbench[data-route="macro"] #railRight {
     display: none;
   }
 }

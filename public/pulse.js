@@ -118,7 +118,20 @@
     return head + (rows || '<p class="re-body">本次取不到評分資料。</p>');
   }
 
-  var HIDE_RIGHT_RAIL_ROUTES = { screen: true, tracker: true, rrg: true, home: true };
+  /*
+   * 這些路由的右欄一律收起（與 styles.css 的路由收合規則一對一）。
+   *
+   * detail＝#/stock/SYMBOL 個股詳情：主體是 K 線，右欄只會把圖壓窄。
+   * macro＝宏觀圖表：同上。
+   *
+   * 為什麼 CSS 已經 display:none 了還要改這裡：
+   *   CSS 只管「畫不畫」，JS 若不收，rail.hidden 仍是 false、
+   *   is-rail-right-on 仍留著，pulse 會繼續把資料寫進一個看不見的容器，
+   *   而 grid 的軌道數由類別決定——兩邊不一致時，下一個改版面的人
+   *   會以為右欄是「有內容但被藏起來」，從而重複排查。
+   *   兩處必須同步，且以這裡為語意來源。
+   */
+  var HIDE_RIGHT_RAIL_ROUTES = { screen: true, tracker: true, rrg: true, home: true, detail: true, macro: true };
   var lastPulseData = null;
 
   function getActiveRouteName() {

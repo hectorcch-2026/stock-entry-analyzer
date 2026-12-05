@@ -2604,9 +2604,20 @@
        * 標籤會是同一串「12/4」——使用者看到的是「軸壞了」，
        * 而不是「這幾根是同一天的不同時段」。
        */
-      ctx.fillText(state.tf === 'hour'
-        ? axisTimeLabel(dt)
-        : (dt.getMonth() + 1) + '/' + dt.getDate(), xOf(i), H - padB / 2);
+      var lblX = state.tf === 'hour' ? axisTimeLabel(dt) : (dt.getMonth() + 1) + '/' + dt.getDate();
+      /*
+       * 首末根的日期標籤會被畫布左／右緣切掉。
+       *
+       * 標籤是以刻度為中心畫的，而第一根的中心只離左邊界 padL(8px)
+       * 加半個 slot，像「12/31」或小時線的「12/4 10:30」寬度遠大於
+       * 這個距離，左半邊直接落到畫布外——看起來像「日期不見了」。
+       * 這裡改成把標籤盒夾在 [2, W-2] 內，寧可離刻度幾像素，
+       * 也不要把字切掉。
+       */
+      var lw = ctx.measureText(lblX).width;
+      var lx = xOf(i);
+      lx = Math.max(lw / 2 + 2, Math.min(W - lw / 2 - 2, lx));
+      ctx.fillText(lblX, lx, H - padB / 2);
     }
 
     // --- 買入區間帶（L4 背景，最底層） ---
