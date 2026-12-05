@@ -810,7 +810,13 @@
  *     styles.css 新增 .freshness-* 與四斷點，皆已改動，必須升版，
  *     否則舊壳（v1.0.66）會供應沒有晶片的 HTML 搭配新的 CSS。
  */
-const VERSION = 'v1.0.67';
+ * ── v1.0.68（盈虧比雙口徑：現價為主、買區分區標示） ──────────
+ *   · index.html / app.js 改了「盈虧比」的顯示語意：主數字改用現價口徑，
+ *     買區口徑退到 hint／title。畫面文案有變，必須升版，否則舊壳
+ *     （v1.0.67）會供應「只有一個數字」的 HTML 搭配新的 app.js 邏輯。
+ *   · 無新增檔案，SHELL_ASSETS 不需變動。
+ */
+const VERSION = 'v1.0.68';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

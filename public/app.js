@@ -1043,6 +1043,18 @@
    *
    * @param {object} d 分析結果（含 d.actionPlan）
    */
+  /*
+   * 盈虧比「不適用」的原因文案（標準 S5）。
+   * 與後端 rrStatus 一一對應：顯示數字卻不算，等於把「算不出來」
+   * 混進「算出來很低」，兩種情況該做的事完全不同。
+   */
+  function rrStatusText(s) {
+    if (s === 'above_target') return '現價已達目標價';
+    if (s === 'below_stop') return '現價已跌破停損';
+    if (s === 'stop_too_close') return '停損距離過近';
+    return '缺價位資料';
+  }
+
   function renderActionSummary(d) {
     var card = $('actionSummaryCard');
     if (!card) return;
@@ -1138,14 +1150,43 @@
       });
     }
 
-    if (lv.riskReward != null) {
-      /* 與否決門檻同一個數字（AS_DEFAULTS.rrMin = 1.2），
-         低於門檻時上警示色，讓「被這條否決」與「看到這個數字」對得上。 */
+    /*
+     * ── 盈虧比：現價口徑為主、買區口徑分區標示（標準 S5）──────────
+     *
+     * 舊版只有一個數字，而且是「回到買區上緣」算出來的。現價高於買區
+     * （追高）時，那個數字會系統性偏高：VRSN 顯示 1.78，以現價算是
+     * 0.20。同一張卡片上「1.78」與「現價高於買區 +6.5%」並存，使用者
+     * 只會記得前者。
+     *
+     * 三個分支的順序是刻意的：
+     *   1. 能算現價口徑 → 主數字用現價，買區值退到 hint 做分區標示
+     *   2. 算不出（已達目標／已破停損／停損太近）→ 顯示「不適用」＋原因，
+     *      不回頭拿買區的漂亮數字充數
+     *   3. 舊版後端沒有新欄位 → 退回買區值，但把口徑寫出來
+     */
+    var rrStatus = lv.rrStatus || null;
+    var rrZone = lv.riskRewardAtZone != null ? lv.riskRewardAtZone : lv.riskReward;
+    var rrNotApplicable = !!rrStatus && rrStatus !== 'ok' && rrStatus !== 'unavailable';
+    if (lv.riskRewardAtPrice != null) {
       cells.push({
         k: '盈虧比',
-        v: fmt(lv.riskReward, 2) + ' : 1',
-        hint: lv.riskReward < 1.2 ? '低於 1.2' : '',
-        tone: lv.riskReward < 1.2 ? 'warn' : 'good',
+        v: fmt(lv.riskRewardAtPrice, 2) + ' : 1',
+        hint: '現價計' + (rrZone != null ? '｜買區 ' + fmt(rrZone, 2) : ''),
+        tone: lv.riskRewardAtPrice < 1.2 ? 'warn' : 'good',
+      });
+    } else if (rrNotApplicable) {
+      cells.push({
+        k: '盈虧比',
+        v: '不適用',
+        hint: rrStatusText(rrStatus) + (rrZone != null ? '｜買區 ' + fmt(rrZone, 2) : ''),
+        tone: 'warn',
+      });
+    } else if (rrZone != null) {
+      cells.push({
+        k: '盈虧比',
+        v: fmt(rrZone, 2) + ' : 1',
+        hint: '買區口徑',
+        tone: rrZone < 1.2 ? 'warn' : 'good',
       });
     }
 
@@ -1325,7 +1366,17 @@
     $('zoneSupporting').textContent = (z.supporting || []).join('、') || '—';
     $('zoneStop').textContent = fmt(z.stopLoss) + '（' + pct(((z.stopLoss - m.price) / m.price) * 100) + '）';
     $('zoneTarget').textContent = fmt(z.target) + '（' + pct(((z.target - m.price) / m.price) * 100) + '）';
-    $('zoneRR').textContent = z.riskReward + ' : 1';
+    /* 盈虧比在買區卡片裡也走現價口徑（標準 S5）：這一列旁邊的停損／目標
+       是買區價位，但使用者真正要判斷的是「現在追不追」。買區口徑退到
+       title（滑過去看得到），不與現價數字並排打架。 */
+    if (z.riskRewardAtPrice != null) {
+      $('zoneRR').textContent = z.riskRewardAtPrice + ' : 1（現價）';
+      $('zoneRR').title = '以現價計算；回到買區上緣為 '
+        + (z.riskRewardAtZone != null ? z.riskRewardAtZone : z.riskReward) + ' : 1';
+    } else {
+      $('zoneRR').textContent = '不適用（' + rrStatusText(z.rrStatus) + '）';
+      $('zoneRR').title = '買區上緣口徑為 ' + z.riskReward + ' : 1，但現價已不在可計算區間';
+    }
     $('zoneHint').textContent = '策略提示：' + z.positionHint + '。以 ATR(' + fmt(z.atr) + ') 衡量波動，'
       + '若股價在區間內出現放量止跌訊號可分批進場；跌破停損 ' + fmt(z.stopLoss) + ' 應果斷減碼。';
 
