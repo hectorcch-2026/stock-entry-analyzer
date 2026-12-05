@@ -296,14 +296,41 @@
      （同一份計算，不重跑）。
      ============================================================ */
 
+  /**
+   * 把 /api/index-confluence 的 `scores[k]` 正規化成「分數 + 滿分」。
+   *
+   * ── 為什麼需要這一層 ──────────────────────────────────────
+   * 這個欄位是**物件**不是數字：
+   *   scores.VIX = { score: 2, maxScore: 8, evaluatedMax: 8, items: [...], grade: '共振不足' }
+   *
+   * 舊寫法是 `a.score != null ? a.score + '/11' : '—'`——`!= null` 擋得住
+   * null，擋不住物件，於是字串拼接吐出 `[object Object]/11`。這是
+   * 「型別沒對上」而不是「資料沒來」，所以連 console 都不會有錯誤。
+   *
+   * 滿分也不該寫死 11：VIX 的 maxScore 是 8，ES/NQ 是 11。一律顯示
+   * `/11` 會讓 VIX 的 2 分看起來比實際更差，而使用者無從發現。
+   *
+   * 三種輸入都吃：物件（現行）、純數字（舊格式／他處複用）、缺失。
+   * 回傳 null 代表「沒有可顯示的分數」，由呼叫端印「—」。
+   */
+  function readScore(v) {
+    if (v == null) return null;
+    if (typeof v === 'number') return { score: v, max: 11 };
+    if (typeof v === 'object' && typeof v.score === 'number') {
+      return { score: v.score, max: typeof v.maxScore === 'number' ? v.maxScore : 11 };
+    }
+    return null;
+  }
+
   function confRow(a) {
     var ef = a.effective || {};
     var cls = dirClass(ef.changePct);
+    var sc = a.score;
     return '<div class="hm-conf-row">'
       + '<span class="hm-conf-key">' + esc(a.key || '') + '</span>'
       + '<span class="hm-conf-px">' + fmtPx(ef.price) + '</span>'
       + '<span class="hm-conf-chg ' + cls + '">' + fmtPct(ef.changePct) + '</span>'
-      + '<span class="hm-conf-score">' + (a.score != null ? a.score + '/11' : '—') + '</span>'
+      + '<span class="hm-conf-score">' + (sc ? sc.score + '/' + sc.max : '—') + '</span>'
       + (a.isFallback ? '<span class="hm-fb" title="此指數改用代理標的">代理</span>' : '')
       + '</div>';
   }
@@ -331,7 +358,7 @@
         var a = conf.assets[k];
         return {
           key: a.key || k,
-          score: (conf.scores && conf.scores[k] != null) ? conf.scores[k] : null,
+          score: readScore(conf.scores && conf.scores[k]),
           effective: a.effective || {},
           isFallback: a.isFallback,
         };

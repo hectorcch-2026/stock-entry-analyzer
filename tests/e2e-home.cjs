@@ -339,6 +339,87 @@ function section(t) { console.log('\n' + t); }
     await ctx.close();
   }
 
+  /* ============ F. 共振分數的三種輸入型別（B1 回歸） ============ */
+  /*
+   * 這一節釘死一個「靜音」bug 的復發：
+   *
+   * /api/index-confluence 的 scores[k] 是**物件**（{score, maxScore, items…}），
+   * 舊寫法 `a.score != null ? a.score + '/11' : '—'` 擋得住 null 擋不住物件，
+   * 於是首頁印出 `[object Object]/11`。console 乾淨、沒有例外，
+   * 只有眼睛看得到——所以只能用「畫面上那串字」斷言。
+   *
+   * 用 route 攔截而不是注入 DOM：走的是「API 回應 → renderMarket」這條
+   * 真實路徑，型別對不上的問題才會被重現。
+   */
+  section('F 共振分數的輸入型別（物件 / 數字 / 缺失）');
+  {
+    const cases = [
+      {
+        name: '物件（現行格式）→ 2/8',
+        scores: { VIX: { score: 2, maxScore: 8, evaluatedMax: 8, items: [] } },
+        expect: '2/8',
+      },
+      {
+        name: '純數字（舊格式）→ 2/11',
+        scores: { VIX: 2 },
+        expect: '2/11',
+      },
+      {
+        name: '物件但沒有 score 欄位 → —',
+        scores: { VIX: { maxScore: 8 } },
+        expect: '—',
+      },
+      {
+        name: '整個 scores 缺失 → —',
+        scores: null,
+        expect: '—',
+      },
+    ];
+
+    for (const c of cases) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+      const page = await ctx.newPage();
+
+      const payload = {
+        ok: true, vixCooling: false, avgConfluenceScore: null, scoredCount: 1,
+        gapAlertCount: 0, gapAlerts: [], missing: [], usingFallback: false,
+        summary: '測試用', generatedAt: new Date().toISOString(), elapsedMs: 1,
+        sources: [], cached: false, cacheAgeMs: 0,
+        assets: { VIX: { key: 'VIX', label: 'VIX', effective: { price: 21.67, changePct: -1.2 } } },
+        thresholds: {}, labels: {},
+      };
+      if (c.scores !== null) payload.scores = c.scores;
+
+      await page.route('**/api/index-confluence**', (route) => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(payload),
+      }));
+
+      await page.goto(BASE + '/#/home', { waitUntil: 'domcontentloaded', timeout: 60000 });
+      /* 切到「市場」分頁：共振卡在這個 panel 裡 */
+      await page.click('#tab-home-market').catch(() => {});
+      await page.waitForSelector('#homeMarketBody .hm-conf-score', { timeout: 20000 }).catch(() => {});
+      await page.waitForTimeout(400);
+
+      const r = await page.evaluate(() => {
+        const el = document.querySelector('#homeMarketBody .hm-conf-score');
+        const rows = document.querySelectorAll('#homeMarketBody .hm-conf-row').length;
+        return {
+          text: el ? el.textContent.trim() : null,
+          rows,
+          bodyHasObjectObject: /\[object Object\]/.test(document.getElementById('homeMarketBody').textContent || ''),
+        };
+      });
+
+      ok(r.rows >= 1, `${c.name}：共振列有渲染`, `rows=${r.rows}`);
+      ok(r.text === c.expect, `${c.name}：分數顯示正確`, `實得 ${JSON.stringify(r.text)}`);
+      ok(r.bodyHasObjectObject === false, `${c.name}：畫面沒有 [object Object]`, `rows=${r.rows}`);
+
+      await ctx.close();
+    }
+  }
+
   await browser.close();
 
   console.log('\n' + '='.repeat(52));
