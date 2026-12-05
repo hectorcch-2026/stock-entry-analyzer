@@ -396,6 +396,88 @@
       a.classList.toggle('active', on);
       if (r === 'detail') a.hidden = name !== 'detail';
     });
+    centerActiveNav();
+  }
+
+  /* ---------------- 手機導覽捲動提示（R2 / B4） ----------------
+   *
+   * ── 為什麼需要 JS，而不能只靠 CSS ─────────────────────────
+   * 手機（≤640px）的 #mainNav 是單列橫向捲動容器。它的捲軸被
+   * 刻意藏起來（scrollbar-width:none），因為在觸控裝置上那條
+   * 細捲軸既難按又不美觀。但「藏起來」等於使用者不知道右邊還有
+   * 「版塊輪動」——這正是 round 4 把它改成換行的理由。
+   *
+   * 本輪改回單列以換回 47px 的垂直空間，代價就必須由可見的提示
+   * 補上：CSS 用 mask-image 做邊緣淡出，但「哪一側要淡出」CSS
+   * 猜不到，必須由實際的 scrollLeft / scrollWidth 決定，所以寫
+   * 在這裡。狀態寫進 data-nav-fade，CSS 只負責長相。
+   *
+   * 三種情況都要正確：
+   *   不夠寬（scrollWidth <= clientWidth）→ none，兩側都不淡出
+   *   在最左 → end（只有右邊淡）  在最右 → start（只有左邊淡）
+   *   捲到中間 → both（兩側都淡）
+   */
+  function syncNavFade() {
+    var nav = document.getElementById('mainNav');
+    if (!nav || typeof nav.scrollWidth !== 'number') return;
+    var max = nav.scrollWidth - nav.clientWidth;
+    var mode = 'none';
+    if (max > 1) {
+      var atStart = nav.scrollLeft <= 1;
+      var atEnd = nav.scrollLeft >= max - 1;
+      mode = atStart ? 'end' : (atEnd ? 'start' : 'both');
+    }
+    if (nav.getAttribute('data-nav-fade') !== mode) nav.setAttribute('data-nav-fade', mode);
+  }
+
+  /**
+   * 把 active 項目捲進視野。
+   *
+   * 不用 scrollIntoView：它會連祖先捲動容器與整個頁面一起捲
+   * （block:'nearest' 只緩解、不保證），在 sticky 頂欄上會出現
+   * 「切個頁面整頁跳一下」。這裡只算 scrollLeft，影響範圍限縮在
+   * 導覽容器內部。
+   */
+  function centerActiveNav() {
+    var nav = document.getElementById('mainNav');
+    if (!nav || typeof nav.scrollWidth !== 'number') return;
+    var max = nav.scrollWidth - nav.clientWidth;
+    if (max <= 1) { syncNavFade(); return; }
+    var act = nav.querySelector('.nav-item.active');
+    if (!act) { syncNavFade(); return; }
+    /* 用 rect 相減，不用 act.offsetLeft。
+       offsetLeft 是相對「offsetParent」，而 .topbar 是 position:sticky，
+       本身就是 positioned，所以 offsetLeft 量到的是相對 .topbar 的位移，
+       會多算 .topbar-inner 的左右 padding（手機是 12px）。
+       對「捲動容器內的內容座標」而言那是錯的原點。 */
+    var nr = nav.getBoundingClientRect();
+    var ar = act.getBoundingClientRect();
+    var curLeft = ar.left - nr.left + nav.scrollLeft;
+    var target = curLeft - (nav.clientWidth - ar.width) / 2;
+    nav.scrollLeft = Math.max(0, Math.min(max, target));
+    syncNavFade();
+  }
+
+  SA.syncNavFade = syncNavFade;
+
+  function initNavScrollHint() {
+    var nav = document.getElementById('mainNav');
+    if (!nav) return;
+    if (typeof nav.addEventListener === 'function') nav.addEventListener('scroll', syncNavFade, { passive: true });
+    if (typeof global.addEventListener === 'function') {
+      global.addEventListener('resize', function () { centerActiveNav(); });
+      /* 字型／圖示載入完成後寬度可能變，屆時要重算一次淡出狀態。
+         只用 load 而不是輪詢：這是一次性的版面修正，不需要 observer。 */
+      global.addEventListener('load', function () { centerActiveNav(); });
+    }
+    syncNavFade();
+    centerActiveNav();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initNavScrollHint);
+  } else {
+    initNavScrollHint();
   }
 
   var handlers = { onHome: null, onPredict: null, onScreen: null, onVcp: null, onTracker: null, onWatch: null, onMacro: null, onRrg: null, onDetail: null };

@@ -168,6 +168,16 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
     }
 
     console.log('\nC′. 右欄三態（執行期）');
+    /* ── 為什麼這一組改跑 #/predict 而不是 #/macro ──────────────
+       R2 / B2 把 macro（以及 home / detail）納入「收起右欄」的路由，
+       理由是宏觀頁的主內容是四張寬圖表，300px 右欄會把圖壓窄。
+       這是刻意的版面決策，不是故障。
+
+       但「右欄三態」要驗的是 pulse.js 的 syncRightRail：pulse 有
+       資料 → 開欄，pulse 空／失敗 → 關欄。它需要一條「仍擁有
+       右欄」的路由才驗得出來。目前唯一符合的是 predict（/），
+       而預測頁維持 300px 右欄也已被明確裁決不得更動。
+       所以把測試主體搬到 predict，驗的還是同一個行為。 */
     for (const mode of ['ok', 'empty', 'fail']) {
       const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       try {
@@ -177,7 +187,7 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
             status: 200, contentType: 'application/json', body: JSON.stringify({ items: [] }),
           }));
         }
-        await cp.goto(BASE + '/#/macro', { waitUntil: 'domcontentloaded' });
+        await cp.goto(BASE + '/#/predict', { waitUntil: 'domcontentloaded' });
         await cp.waitForTimeout(3800);
         const r = await cp.evaluate(() => {
           const w = document.getElementById('workbench');

@@ -809,14 +809,31 @@
  *   · index.html 在 .topbar-meta 加入晶片、body 層級加入面板，
  *     styles.css 新增 .freshness-* 與四斷點，皆已改動，必須升版，
  *     否則舊壳（v1.0.66）會供應沒有晶片的 HTML 搭配新的 CSS。
- */
+ *
  * ── v1.0.68（盈虧比雙口徑：現價為主、買區分區標示） ──────────
  *   · index.html / app.js 改了「盈虧比」的顯示語意：主數字改用現價口徑，
  *     買區口徑退到 hint／title。畫面文案有變，必須升版，否則舊壳
  *     （v1.0.67）會供應「只有一個數字」的 HTML 搭配新的 app.js 邏輯。
  *   · 無新增檔案，SHELL_ASSETS 不需變動。
+ *
+ * ── v1.0.69（R2 視覺 P0 批次 B1–B4 ＋ 修復 v1.0.68 的 SW 語法錯誤） ──
+ *   · **先修 P0**：v1.0.68 的版本記錄被追加在區塊註解的結束符之後，
+ *     整支 sw.js 因此語法錯誤（Unexpected token '*'）。瀏覽器解析失敗
+ *     就不會更新 Service Worker，舊壳 v1.0.67 一直留著——也就是說
+ *     v1.0.68 的盈虧比修正對「有快取的使用者」根本沒生效。
+ *     已把兩段記錄併回同一個註解區塊，並在本輪加入語法守門測試
+ *     （tests/sw-syntax-guard.cjs），避免同樣的錯誤再靜默上線。
+ *   · styles.css：手機（≤640px）#mainNav 改回單列橫向捲動，並以
+ *     mask-image 邊緣淡出（狀態由 common.js 寫入 data-nav-fade）取代
+ *     round 4 的換行排版；390px 頂欄由 145px 收斂到 98px。同時把
+ *     .wrap 底部留白由 48px 提到 68px，避開左下「觀察清單」浮動鈕。
+ *   · common.js：新增 syncNavFade / centerActiveNav，切換路由時把
+ *     active 導航項捲進視野。畫面行為有變，必須升版。
+ *   · home.js / index-kline.js / rrg-treemap.js / macro-charts.js 皆有
+ *     改動（共振分數取值、軸標籤夾制、熱力圖深色階、季別標籤抽樣）。
+ *   · 無新增檔案，SHELL_ASSETS 不需變動。
  */
-const VERSION = 'v1.0.68';
+const VERSION = 'v1.0.69';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

@@ -36,7 +36,11 @@
 
 const { chromium } = require('playwright');
 
-const BASE = process.env.BASE_URL || 'http://127.0.0.1:5199';
+/* 兩套 e2e 測試分別用 BASE 與 BASE_URL 命名同一個東西：這裡兩種都吃。
+   只認 BASE_URL 的話，用 BASE=<某埠> 執行時會被靜默忽略、改打預設的
+   5199——若那個埠上剛好有一台舊伺服器，測試就會對著舊版的 public/*.js
+   判定成敗（本輪就因此誤判 B1 的共振分數是壞的）。 */
+const BASE = process.env.BASE_URL || process.env.BASE || 'http://127.0.0.1:5199';
 
 let pass = 0;
 let fail = 0;
@@ -409,11 +413,15 @@ function section(t) { console.log('\n' + t); }
           text: el ? el.textContent.trim() : null,
           rows,
           bodyHasObjectObject: /\[object Object\]/.test(document.getElementById('homeMarketBody').textContent || ''),
+          /* 失敗時要能一眼看出「是這筆 payload 沒生效，還是別的東西也畫進來」，
+             所以把整個面板的文字帶出來。只印 text 無法區分這兩種情況。 */
+          bodyText: (document.getElementById('homeMarketBody').textContent || '').replace(/\s+/g, ' ').slice(0, 180),
         };
       });
 
       ok(r.rows >= 1, `${c.name}：共振列有渲染`, `rows=${r.rows}`);
-      ok(r.text === c.expect, `${c.name}：分數顯示正確`, `實得 ${JSON.stringify(r.text)}`);
+      ok(r.text === c.expect, `${c.name}：分數顯示正確`,
+        `實得 ${JSON.stringify(r.text)}（rows=${r.rows}）面板：${r.bodyText}`);
       ok(r.bodyHasObjectObject === false, `${c.name}：畫面沒有 [object Object]`, `rows=${r.rows}`);
 
       await ctx.close();

@@ -484,14 +484,31 @@ function ok(name, cond, detail) {
     await verPage.close();
   }
 
-  /* ==================== 主導航（新增一項後不得溢出） ====================
+  /* ==================== 主導航（行動端不得靜默失去功能） ====================
    *
-   * 這是 round 4「分頁被切掉一半」的同類問題：加入第五個導航項後，
-   * 390px 需要 437px 而可用只有 364px，第五項被切掉。原本容器是
-   * overflow-x:auto 且隱藏捲軸，使用者完全看不出右邊還有東西——
-   * 功能等於消失，而且沒有任何錯誤訊息。
+   * 這條斷言到目前為止有三代，演進理由值得留下來：
+   *
+   * round 4：加入第五個導航項後，390px 需要 437px 而可用只有 364px，
+   *   第五項被切掉。當時容器是 overflow-x:auto 且隱藏捲軸，使用者完全
+   *   看不出右邊還有東西——功能等於消失，而且沒有任何錯誤訊息。
+   *   修法是把 .main-nav 改成 flex-wrap:wrap，讓所有項目永遠可見。
+   *
+   * round 5（R2 / B4）：換行的代價被量出來了。390px 下 7 個項目折成
+   *   2 列，每項 36px + 6px gap，頂欄從 98px 長到 145px；iPhone 13
+   *   實測可用高度只有 664px，導覽吃掉 22%，使用者進站要先滑一次才
+   *   看到第一張卡。因此改回單列橫向捲動，並把「右邊還有東西」做成
+   *   看得見的提示：mask-image 邊緣淡出，狀態由 common.js 依實際
+   *   scrollLeft / scrollWidth 寫入 data-nav-fade（none/end/start/both）。
+   *   round 4 反對的是「藏起捲軸又不給任何提示」，不是橫向捲動本身。
+   *
+   * 所以本段守護的不變式，從「全部塞得下」改成「不會靜默消失」：
+   *   ① 導覽只佔一列——這是頂欄高度的來源，必須鎖住，否則又會長回去
+   *   ② 內容溢出時必須有可見提示（data-nav-fade ≠ none）
+   *   ③ 溢出的項目真的捲得到（捲到最右，最後一項完整落在框內）
+   *   ④ 觸控高度 ≥ 36px 不因橫向化而縮水
+   *   ⑤ 頁面本身不得產生水平捲動（捲動只能發生在導覽容器內部）
    */
-  console.log('\n[6] 主導航在行動端不得被切掉');
+  console.log('\n[6] 主導航在行動端不得靜默失去功能');
   for (const w of [390, 360, 320]) {
     const navPage = await browser.newPage({
       viewport: { width: w, height: 800 }, isMobile: true, hasTouch: true,
@@ -502,24 +519,57 @@ function ok(name, cond, detail) {
       const el = document.getElementById('mainNav');
       const box = el.getBoundingClientRect();
       const items = [...el.querySelectorAll('[data-route]:not([hidden])')];
-      const rects = items.map((a) => {
+      const before = items.map((a) => {
         const r = a.getBoundingClientRect();
-        return { t: a.textContent.trim(), l: r.left, r: r.right, h: r.height };
+        return { t: a.textContent.trim(), h: r.height, top: Math.round(r.top) };
       });
+      /* 一列 = 所有項目的 top 相同。用 top 的相異值個數判斷，
+         比量容器高度可靠（padding / 邊框不會污染結果）。 */
+      const rows = new Set(before.map((x) => x.top)).size;
+      const overflow = el.scrollWidth - el.clientWidth > 1;
+      const fade = el.getAttribute('data-nav-fade');
+      /* 捲到最右，確認最後一項真的進得來——這是「可達性」的實證，
+         不是靠「理論上可以捲」推論。讀 rect 會強制同步 layout，
+         所以不必等 frame。 */
+      el.scrollLeft = el.scrollWidth;
+      const lastBox = items.length ? items[items.length - 1].getBoundingClientRect() : null;
+      const lastReachable = !!lastBox && lastBox.right <= box.right + 1 && lastBox.left >= box.left - 1;
+      el.scrollLeft = 0;
+      const tb = document.querySelector('.topbar');
       return {
-        count: rects.length,
-        clipped: rects.filter((x) => x.r > box.right + 1 || x.l < box.left - 1).map((x) => x.t),
-        overflow: rects.filter((x) => x.r > window.innerWidth + 1 || x.l < -1).map((x) => x.t),
-        smallTouch: rects.filter((x) => x.h < 36).map((x) => `${x.t}:${Math.round(x.h)}px`),
+        count: before.length,
+        rows,
+        navH: Math.round(box.height),
+        topbarH: tb ? Math.round(tb.getBoundingClientRect().height) : 0,
+        overflow,
+        fade,
+        lastReachable,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+        smallTouch: before.filter((x) => x.h < 36).map((x) => `${x.t}:${Math.round(x.h)}px`),
         docW: document.documentElement.scrollWidth,
+        vw: window.innerWidth,
       };
     });
-    ok(`${w}px：五個導航項都完整可見`, nav.clipped.length === 0 && nav.overflow.length === 0,
-      nav.clipped.length ? '被切掉：' + nav.clipped.join('、')
-        : nav.overflow.length ? '溢出視窗：' + nav.overflow.join('、')
-          : `${nav.count} 項全部可見，無水平溢出（docW ${nav.docW}）`);
+    ok(`${w}px：導覽只佔一列（不換行）`, nav.rows === 1,
+      `${nav.rows} 列，容器高 ${nav.navH}px（${nav.count} 項）`);
+    ok(`${w}px：頁面無水平溢位（捲動只發生在導覽內）`, nav.docW <= nav.vw + 1,
+      `docW ${nav.docW} / vw ${nav.vw}`);
     ok(`${w}px：導航項觸控高度 ≥ 36px`, nav.smallTouch.length === 0,
       nav.smallTouch.length ? nav.smallTouch.join('、') : 'OK');
+    if (nav.overflow) {
+      ok(`${w}px：內容溢出時有可見捲動提示`, nav.fade && nav.fade !== 'none',
+        `data-nav-fade=${nav.fade}（scrollWidth ${nav.sw} > clientWidth ${nav.cw}）`);
+      ok(`${w}px：捲到最右時最後一項完整可見`, nav.lastReachable,
+        `scrollWidth ${nav.sw} / clientWidth ${nav.cw}`);
+    } else {
+      ok(`${w}px：不需捲動時兩側都不淡出`, nav.fade === 'none' || nav.fade === null,
+        `data-nav-fade=${nav.fade}`);
+    }
+    if (w === 390) {
+      ok('390：頂欄高度 ≤ 115px（B4 收斂目標，改前為 145px）', nav.topbarH <= 115,
+        `${nav.topbarH}px`);
+    }
     await navPage.close();
   }
 

@@ -67,8 +67,27 @@ function staticChecks() {
   section('1. 靜態契約');
 
   const sw = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
-  ok('sw.js VERSION 已升到 v1.0.67（紅線 4：前端改動必升版）',
-    /const VERSION = 'v1\.0\.67'/.test(sw), (sw.match(/const VERSION = '[^']+'/) || [])[0]);
+  /*
+   * 這條原本寫死 /const VERSION = 'v1.0.67'/，意思是「資料新鮮度
+   * 晶片這一版必須升版」。問題是它把「當下的版本號」當成不變式寫進
+   * 測試：之後每一次發版（v1.0.68、v1.0.69…）都會讓這條變紅，
+   * 而變紅的原因不是功能壞了，只是版本前進了——最後的結果一定是
+   * 有人直接把數字改成最新版，守門於是不再守任何東西。
+   *
+   * 它真正要守的是「不准停在比 freshness 更舊的版本」，所以改成
+   * 版本號下限比較。升版紀律由閘門 5（每次前端改動必須升版）與
+   * sw.js 的版本記錄段落負責，不該由一支 E2E 釘死數字。
+   */
+  const swVer = (sw.match(/const VERSION = '(v\d+\.\d+\.\d+)'/) || [])[1];
+  const verNum = (v) => v.replace(/^v/, '').split('.').map(Number);
+  const verCmp = (a, b) => {
+    const pa = verNum(a);
+    const pb = verNum(b);
+    for (let i = 0; i < 3; i += 1) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    return 0;
+  };
+  ok('sw.js VERSION 不低於 v1.0.67（紅線 4：前端改動必升版）',
+    !!swVer && verCmp(swVer, 'v1.0.67') >= 0, swVer || '找不到 VERSION');
   ok("SHELL_ASSETS 已收錄 '/freshness.js'（否則離線時晶片永遠停在檢查中）",
     /'\/freshness\.js'/.test(sw));
 

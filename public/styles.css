@@ -1433,7 +1433,12 @@ body {
 /* 手機 */
 @media (max-width: 640px) {
   body { font-size: 14.5px; }
-  .wrap { padding: 12px 12px calc(48px + env(safe-area-inset-bottom)); }
+  /* 底部留白必須同時避開兩個東西：iOS 安全區，以及固定在
+     left/bottom 的「觀察清單」浮動鈕（.rail-toggle，820px 以下
+     出現，bottom:16px + 高約 36px = 距底部 52px）。
+     舊值 48px 比按鈕上緣還低 4px，頁尾最後一行會被蓋住，
+     因此提到 68px（52px 按鈕 + 16px 呼吸空間）。 */
+  .wrap { padding: 12px 12px calc(68px + env(safe-area-inset-bottom)); }
   .topbar-inner { padding: 9px 12px; }
   .brand-text strong { font-size: 14px; }
   .topbar-meta { font-size: 11.5px; padding: 4px 9px; }
@@ -2657,6 +2662,25 @@ select.sf-input { cursor: pointer; }
 @media (max-width: 380px) {
   .nav-item { padding: 5px 10px; font-size: 12px; }
   .range-btn { padding: 5px 8px; font-size: 11.5px; }
+
+  /* 320px 的頂欄是 3 列（品牌／資料晶片／導覽），143px。
+     .topbar-inner 的可用寬度只有 296px，品牌 182px + 間距 12px +
+     晶片 108px = 302px，差 6px 就讓晶片掉到下一列——代價是整整
+     40px 的高度，只為了省 6px。
+
+     為什麼只加 overflow:hidden 沒用：flex-wrap 的斷列發生在
+     flexing 之前，用的是「假想主尺寸」（flex-basis / max-content），
+     不會先把項目縮小再判斷。所以必須把 brand 的 flex-basis 設為 0，
+     斷列時它才「不佔寬度」，晶片得以留在第一列；剩下的空間再由
+     flex-grow 分給品牌。
+
+     .brand-text strong 是 nowrap，min-content 就是整串文字，因此還
+     要配 overflow:hidden 讓它真的能被壓縮，文字不夠時以省略號收尾
+     ——比白白多一列 40px 划算。 */
+  .brand { flex: 1 1 0; min-width: 0; overflow: hidden; }
+  .brand-text strong, .brand-text span {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
 }
 
 /* 全站採明亮模式以維持圖表對比一致（不啟用 prefers-color-scheme: dark 覆寫） */
@@ -5929,17 +5953,48 @@ div.fomc-next {
 
    改為換行：容器不再是膠囊，每個項目自帶底色。
    好處是所有項目永遠可見，代價是佔用兩行高度。
+
+   ── round 5（R2 / B4）修正：改回單列，但補上「看得見的捲動提示」 ──
+   round 4 的判斷沒錯（沒有提示的橫向捲動 = 功能消失），但代價被
+   低估了：390px 下 7 個項目折成 2 列，每個 36px + 6px gap，頂欄
+   從 98px 長到 145px。iPhone 13 實測視窗只有 664px，等於進站第一
+   眼就被導覽吃掉近 1/4 高度，還要多滑一次才看到第一張卡。
+
+   因此本輪回到單列橫向捲動，並把「右邊還有東西」做成肉眼可見的
+   淡出遮罩（mask-image）：由 common.js 依實際 scrollLeft /
+   scrollWidth 寫入 data-nav-fade = none | end | start | both，
+   捲到盡頭就取消那一側的遮罩。使用者看到的會是「內容滑到邊界」，
+   而不是「右邊被切掉」——這是與 round 4 反對的「藏起捲軸」的
+   關鍵差別：提示是可見的，而且會隨捲動狀態變化。
+   同時切換路由時會把 active 項目捲進視野中央。
    =================================================== */
 @media (max-width: 640px) {
   .main-nav {
-    flex-wrap: wrap;
-    justify-content: center;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
     gap: 6px;
     background: transparent;
     border: none;
-    padding: 0;
+    padding: 0 2px;
     border-radius: 0;
-    overflow-x: visible;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 邊緣淡出：只在該側確實還有內容時出現（狀態由 JS 寫入） */
+  .main-nav[data-nav-fade="end"] {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%);
+  }
+  .main-nav[data-nav-fade="start"] {
+    -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 26px), transparent 100%);
+    mask-image: linear-gradient(to left, #000 calc(100% - 26px), transparent 100%);
+  }
+  .main-nav[data-nav-fade="both"] {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
   }
   .nav-item {
     flex: 0 0 auto;
@@ -5957,6 +6012,16 @@ div.fomc-next {
     color: #fff;
     border-color: var(--brand);
     box-shadow: none;
+  }
+  /* 鍵盤焦點環必須畫在膠囊內側。
+     CSS 規定：一軸不是 visible 時，另一軸不可能維持 visible，
+     所以 overflow-x:auto 的這個容器一定會縱向裁切。外擴的
+     outline（offset 正值）上下兩邊會被裁掉，只剩下左右兩段，
+     看起來像壞掉。用 offset 負值把 2px 環收進邊框內，並取
+     currentColor：一般項是深灰、active 項是白字，兩種底色上都看得見。 */
+  .nav-item:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
   }
   .nav-item.nav-detail {
     color: var(--brand);

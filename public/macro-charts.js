@@ -118,6 +118,67 @@
     return { min: min, max: max };
   }
 
+  /* ---------------- X 軸季別標籤抽樣 ----------------
+   *
+   * 抽成純函式的原因：這是「390px 下右端擠成一團」那個 bug 的唯一
+   * 邏輯所在，而 Canvas 的繪製結果沒辦法用斷言檢查（像素比對太脆）。
+   * 把決策（要標哪幾格、標在哪）與繪製（fillText）分開後，決策
+   * 就能用假的 measure 函式在 Node 裡窮舉驗證。
+   *
+   * 規則：
+   *   ① 標籤中心間距必須 ≥ 最寬標籤 + 16px（左右各 8px 呼吸，
+   *      外加右端夾回畫布時最多 16px 的位移量）。
+   *   ② 最後一點一定標——右端是預測終點，資訊價值最高。
+   *   ③ 若最後一點與前一個入選點距離不足，讓掉前一個，不是兩個硬畫。
+   *   ④ 標籤中心夾回畫布內，否則置中的末點右緣會超出被切字。
+   *
+   * @param {string[]} labels  每一點的季別文字
+   * @param {number[]} xs      每一點的畫布 x 座標
+   * @param {number}   canvasW 畫布 CSS 寬度
+   * @param {Function} measure 文字寬度量測（傳入 ctx.measureText().width）
+   * @returns {{index:number, x:number, text:string}[]}
+   */
+  function pickQuarterLabels(labels, xs, canvasW, measure) {
+    var n = labels ? labels.length : 0;
+    if (!n || !xs || xs.length !== n) return [];
+    var mf = (typeof measure === 'function') ? measure : function (t) { return t.length * 6.6; };
+
+    var maxW = 0;
+    for (var i = 0; i < n; i++) {
+      var w = mf(labels[i]);
+      if (w > maxW) maxW = w;
+    }
+    var minGap = maxW + 16;
+
+    /* 每格像素：用相鄰兩點的實際間距，不用 plotW / n，
+       這樣即使資料點不是等距也不會算錯。 */
+    var step = n > 1 ? Math.abs(xs[1] - xs[0]) : (canvasW || 1);
+    if (!(step > 0)) step = (canvasW || 1);
+
+    var every = Math.max(1, Math.ceil(minGap / step));
+
+    var idxs = [];
+    for (var k = 0; k < n; k += every) idxs.push(k);
+
+    var last = n - 1;
+    if (idxs[idxs.length - 1] !== last) {
+      var prev = idxs[idxs.length - 1];
+      if (prev !== undefined && Math.abs(xs[last] - xs[prev]) < minGap) idxs.pop();
+      idxs.push(last);
+    }
+
+    var out = [];
+    var limit = canvasW || 0;
+    for (var j = 0; j < idxs.length; j++) {
+      var idx = idxs[j];
+      var tw = mf(labels[idx]);
+      var x = xs[idx];
+      if (limit > 0) x = Math.max(tw / 2 + 2, Math.min(limit - tw / 2 - 2, x));
+      out.push({ index: idx, x: x, text: labels[idx] });
+    }
+    return out;
+  }
+
   function isCanvasVisible(cv, card) {
     if (!cv) return false;
     var vm = $('viewMacro');
@@ -569,15 +630,36 @@
       ctx.stroke();
     }
 
-    /* x 軸標籤：季別（點多時只標奇數索引，避免重疊） */
+    /* x 軸標籤：季別
+       ----------------------------------------------------------
+       舊寫法 every = pts.length > 8 ? 2 : 1 有兩個問題，在 390px
+       的 SOFR 圖上同時發作，右端擠成一團：
+
+       ① 跳格數只看「點數」，不看畫布寬度。手機上 plotW 只剩約
+          280px，2027Q1 這種 6 字標籤在 11px 等寬字下實測約 40px
+          寬，每格 31px——就算 every=2 也只是剛好，遇到 9 點以上
+          的季度序列仍會疊字。
+       ② 強制標最後一點，但不檢查它跟前一個被標的點夠不夠遠。
+          最後一點索引是奇數時，它與前一個偶數點只差一格，於是
+          「2027Q1」與「2028Q4」直接疊在一起。
+
+       改法：跳格數由「標籤實寬 ÷ 每格像素」算出來，最後一點
+       仍然一定標（右端是預測終點，資訊價值最高），但若太近就
+       讓掉前一個；並且把標籤中心夾回畫布內（padR 只有 14px，
+       置中的 2028Q4 右緣會超出畫布被切字）。 */
     ctx.fillStyle = cText3;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    var every = pts.length > 8 ? 2 : 1;
-    for (var n = 0; n < coords.length; n++) {
-      if (n % every !== 0 && n !== coords.length - 1) continue;
-      ctx.fillText(coords[n].p.quarter, coords[n].x, padT + plotH + 8);
+    var labXs = [];
+    var labTx = [];
+    for (var n0 = 0; n0 < coords.length; n0++) {
+      labXs.push(coords[n0].x);
+      labTx.push(coords[n0].p.quarter);
+    }
+    var marks = pickQuarterLabels(labTx, labXs, W, function (t) { return ctx.measureText(t).width; });
+    for (var n = 0; n < marks.length; n++) {
+      ctx.fillText(marks[n].text, marks[n].x, padT + plotH + 8);
     }
 
     /* 十字線與最近季點高亮 */
@@ -945,6 +1027,7 @@
     redrawAll: redrawAll,
     // 供測試使用
     _computeYDomain: computeYDomain,
+    _pickQuarterLabels: pickQuarterLabels,
     _state: state,
   };
 })(typeof window !== 'undefined' ? window : this);
