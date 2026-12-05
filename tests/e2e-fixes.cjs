@@ -168,6 +168,17 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
     }
 
     console.log('\nC′. 右欄三態（執行期）');
+    /*
+     * 這一段驗的是「pulse 三態 → 右欄要不要出現」，**不是**「macro 長什麼樣」。
+     *
+     * 原本跑在 #/macro 上。v1.0.68 依 D-B 裁決把 macro 併入「收合右欄」
+     * （與 screen/tracker/rrg/home 同組），於是 pulse=ok 也只剩兩欄——
+     * 那不是三態壞了，是這一頁本來就不該有右欄。
+     *
+     * 所以載體改成 #/predict：它是唯一刻意保留三欄的路由
+     * （e2e-workbench-p0 對它有硬斷言），正好拿來驗三態。
+     * macro 的新行為另外在下面一條獨立斷言，避免兩件事綁在一起互相掩護。
+     */
     for (const mode of ['ok', 'empty', 'fail']) {
       const cp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       try {
@@ -177,7 +188,7 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
             status: 200, contentType: 'application/json', body: JSON.stringify({ items: [] }),
           }));
         }
-        await cp.goto(BASE + '/#/macro', { waitUntil: 'domcontentloaded' });
+        await cp.goto(BASE + '/#/predict', { waitUntil: 'domcontentloaded' });
         await cp.waitForTimeout(3800);
         const r = await cp.evaluate(() => {
           const w = document.getElementById('workbench');
@@ -196,6 +207,32 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
         ok(r.overflowX === 0, `pulse=${mode} → 無水平溢出`, `實得 ${r.overflowX}`);
       } finally {
         await cp.close();
+      }
+    }
+
+    /* macro 收合右欄（v1.0.68 / D-B 裁決）
+       pulse 有資料也必須維持兩欄 —— 這正是與上面三態相反的方向，
+       所以必須獨立一條，否則「收合」與「三態」會互相抵銷而兩者都測不到。 */
+    {
+      const mpp = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      try {
+        await mpp.goto(BASE + '/#/macro', { waitUntil: 'domcontentloaded' });
+        await mpp.waitForTimeout(3800);
+        const rm = await mpp.evaluate(() => {
+          const w = document.getElementById('workbench');
+          const rail = document.getElementById('railRight');
+          return {
+            cols: getComputedStyle(w).gridTemplateColumns.split(' ').length,
+            railHidden: rail ? rail.hidden : null,
+            overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        });
+        ok(rm.cols === 2 && rm.railHidden === true,
+          'macro 收合右欄（pulse 有資料也是兩欄）',
+          `實得 ${rm.cols} 欄, railHidden=${rm.railHidden}`);
+        ok(rm.overflowX === 0, 'macro 收合後無水平溢出', `實得 ${rm.overflowX}`);
+      } finally {
+        await mpp.close();
       }
     }
 

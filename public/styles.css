@@ -5971,7 +5971,13 @@ div.fomc-next {
     white-space: nowrap;
     padding: 6px 2px;
     font-size: 12px;
-    min-height: 32px;
+    /*
+     * 36px 不是隨便挑的：tests/e2e-tracker.cjs 對 390／360／320 三個寬度
+     * 都斷言「導航項觸控高度 >= 36px」。先前寫 32px 想把高度壓到最低，
+     * 結果直接打紅 —— 觸控目標是可用性下限，不該為了美觀讓步。
+     * 兩行 36px + 4px gap = 76px，仍遠低於改版前的約 160px。
+     */
+    min-height: 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
