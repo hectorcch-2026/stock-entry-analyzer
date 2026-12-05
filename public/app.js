@@ -1171,14 +1171,18 @@
       cells.push({
         k: '盈虧比',
         v: fmt(lv.riskRewardAtPrice, 2) + ' : 1',
-        hint: '現價計' + (rrZone != null ? '｜買區 ' + fmt(rrZone, 2) : ''),
+        /* 「現價」而不是「現價計」：1440 下這格可用寬只有 87px，
+           多一個字就折行，把「1.77」單獨甩到第二行。 */
+        hint: '現價' + (rrZone != null ? '｜買區 ' + fmt(rrZone, 2) : ''),
         tone: lv.riskRewardAtPrice < 1.2 ? 'warn' : 'good',
       });
     } else if (rrNotApplicable) {
+      /* 不適用時只留原因：主值已經不是數字，再掛「買區 1.77」是噪音，
+         而且會誘導使用者拿那個數字自我安慰。 */
       cells.push({
         k: '盈虧比',
         v: '不適用',
-        hint: rrStatusText(rrStatus) + (rrZone != null ? '｜買區 ' + fmt(rrZone, 2) : ''),
+        hint: rrStatusText(rrStatus),
         tone: 'warn',
       });
     } else if (rrZone != null) {
