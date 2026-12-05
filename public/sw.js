@@ -809,8 +809,32 @@
  *   · index.html 在 .topbar-meta 加入晶片、body 層級加入面板，
  *     styles.css 新增 .freshness-* 與四斷點，皆已改動，必須升版，
  *     否則舊壳（v1.0.66）會供應沒有晶片的 HTML 搭配新的 CSS。
+ *
+ * ── v1.0.68（視覺 P0 批次：圖表舞台寬度、裁切、熱力圖可讀性、手機導覽） ──
+ *   · styles.css：
+ *     ① 圖表路由 detail（=#/stock/SYM）與 macro 併入「收合右欄」清單，
+ *        中欄主舞台多回 320px。predict 刻意不收（E2E 硬斷言三欄 300px）。
+ *     ② 640px 以下主導航由「換行」改為 4 欄 grid：7 個項目固定兩行，
+ *        首屏高度由約 160px 降到約 74px，且所有入口仍可見。
+ *     ③ 820px 以下 .rail-center 加 padding-bottom:76px，
+ *        避免左下固定鈕壓住頁尾卡片文字。
+ *   · app.js／index-kline.js：
+ *     ① padL 8 → 18（X 軸日期以 center 對齊畫在第一根 K 線中心，
+ *        原本左半個標籤落在畫布外）。
+ *     ② 首末日期標籤改貼邊對齊。
+ *     ③ index-kline 的 padR 由固定 62 改為依價格字串動態計算（與 app.js 一致）。
+ *   · rrg-treemap.js：色階改五級表（LEVEL_FILL），lv4／lv5 加深到可配白字
+ *     （對比 4.94–6.31，全部 >= AA）；lv>=4 一律白字，不再逐格擇優。
+ *     小方塊標籤：桌機不再印「沒有主語的漲跌幅」，觸控裝置保留 9px 數字
+ *     （手機沒有 hover，刪掉等於丟資料）。
+ *   · macro-charts.js：利率期貨圖 X 軸標籤由「點數 > 8 就隔一個」改為
+ *     依實際標籤寬度與間距抽樣，並讓首末標籤貼邊，窄畫布不再疊成黑塊。
+ *   · home.js：修 `[object Object]/11`（scores[k] 是物件，取值改走 scoreOf）。
+ *
+ *   為什麼必須升版：以上全部是 public/* 的資產變更，
+ *   舊殼的 Stale-While-Revalidate 會先回舊檔，修復等於沒生效。
  */
-const VERSION = 'v1.0.67';
+const VERSION = 'v1.0.68';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
