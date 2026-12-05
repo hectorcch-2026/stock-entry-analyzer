@@ -833,8 +833,17 @@
  *
  *   為什麼必須升版：以上全部是 public/* 的資產變更，
  *   舊殼的 Stale-While-Revalidate 會先回舊檔，修復等於沒生效。
+ *
+ * ── v1.0.69（首頁新聞面板：一個欄位名賠掉整個區塊） ──────────
+ *   · home.js：themes／tickers 改走 toTextList 與逐項防護。
+ *     事故：後端 themes 回 [null,null,null]，舊寫法 `t.label || t`
+ *     在 null 上取屬性直接拋錯，整個 renderNews 中斷 —— 5 張新聞卡、
+ *     敘事、主題膠囊一起消失，畫面只剩「Cannot read properties of null」。
+ *     一段壞資料不該賠掉整個面板：壞的項目丟掉，好的照常顯示。
+ *   · 為什麼必須升版：home.js 是 shell 資產，舊殼會先供應舊檔，
+ *     使用者會繼續看到那個英文字串。
  */
-const VERSION = 'v1.0.68';
+const VERSION = 'v1.0.69';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
