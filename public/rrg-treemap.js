@@ -46,6 +46,35 @@
   var TEXT_DARK = '#101828';
   var TEXT_LIGHT = '#ffffff';
 
+  /*
+   * 最深的兩級改用固定深色，不用內插。
+   *
+   * ── 為什麼要換掉內插 ─────────────────────────────────────
+   * 舊做法是「白色 → 基色」線性內插，最深一級就是基色本身。
+   * 綠色基色 #0f9d58 的相對亮度 0.249：對白字只有 3.51、
+   * 對深字 5.06 —— 於是 textColorFor 一律選深字，畫面上就是
+   * 「深綠底配黑字」，飽和綠上的黑字非常糊。
+   *
+   * ── 為什麼要多一級，不能只改最深色 ───────────────────────
+   * 若只把最深色加深到 #0B7A45（白字 5.41），再用原公式退一級，
+   * 會得到 #0E8A4E，白字對比只有 4.41 —— 差 0.09 就是不過 AA。
+   * 所以倒數第二級也要指定，取 #0C8449：白字 4.76，
+   * 且亮度 0.171 仍高於最深色 0.144，深淺次序沒有顛倒。
+   *
+   * 紅色的最深色一併下調（#d92b2b → #C62A2A），原因同上：
+   * 否則紅色的倒數第二級也會落在 4.5 以下。
+   *
+   * 實測對比值（相對白字）：
+   *   綠 #0C8449 → 4.76　綠 #0B7A45 → 5.41
+   *   紅 #D32F2F → 4.98　紅 #C62A2A → 5.58
+   * tests/rrg-treemap-color-unit.cjs 會把這四個值重新算一遍，
+   * 任何人改色改到 < 4.5 都會直接亮紅。
+   */
+  var DOWN_DEEP2 = '#0C8449';
+  var DOWN_DEEP = '#0B7A45';
+  var UP_DEEP2 = '#D32F2F';
+  var UP_DEEP = '#C62A2A';
+
   var state = {
     data: null,
     period: 'm1',
@@ -101,6 +130,10 @@
     if (level <= 0) return NODATA_BG;          // 無資料
     if (sign === 0) return FLAT_BG;            // 平盤
     var maxLv = state.levels || 5;
+    /* 最深兩級直接用固定深色（見上方常數註解）：這兩級要配白字才達 AA，
+       而從基色線性退一級會得到 4.41 的白字對比，剛好不過。 */
+    if (level >= maxLv) return sign > 0 ? UP_DEEP : DOWN_DEEP;
+    if (level >= maxLv - 1) return sign > 0 ? UP_DEEP2 : DOWN_DEEP2;
     var t = maxLv > 1 ? (level - 1) / (maxLv - 1) : 1;
     var base = sign > 0 ? UP_BASE : DOWN_BASE;
     var minA = 0.18;                            // 最淺也帶 18% 基色
@@ -167,6 +200,11 @@
   function textColorFor(bgCssOrLevel, sign) {
     if (typeof bgCssOrLevel === 'number') {
       if (bgCssOrLevel <= 0 || sign === 0) return TEXT_DARK;
+      /* 最深兩級固定白字。不依賴亮度公式的判斷：那四個色雖然目前
+         都會被判成白字，但公式是「算出來的結論」，改色的人不會知道
+         自己把某一級推到了 4.5 以下。固定下來，再由單測守住對比。 */
+      var mx = state.levels || 5;
+      if (bgCssOrLevel >= mx - 1) return TEXT_LIGHT;
       return textColorFor(levelColor(bgCssOrLevel, sign));
     }
     var rgb = parseCssRgb(bgCssOrLevel);
@@ -362,6 +400,21 @@
     return measureCtx.measureText(txt).width;
   }
 
+  /**
+   * 觸控優先的裝置（手機、平板）。
+   *
+   * 為什麼不用「寬度 < 768」判斷：iPad 橫放有 1024px 寬卻同樣沒有 hover，
+   * 而帶觸控螢幕的筆電既有 hover 也有 coarse 指標。用 pointer 媒體特性
+   * 問「有沒有精確指標」比問寬度更貼近真正的差別：能不能 hover。
+   */
+  function hasCoarsePointer() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
   /** 依可用寬度截斷文字並加省略號 */
   function fitText(txt, maxW, font) {
     if (!txt) return '';
@@ -548,6 +601,8 @@
           var tc = textColorFor(lv, sign);
           var tickFont = 'bold 11px -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
           var pctFont = '10px -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+          var pctFontSm = '9px -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+          var coarse = hasCoarsePointer();
           var cx = x0 + w0 / 2;
           var cy = y0 + h0 / 2;
 
@@ -567,9 +622,16 @@
           } else if (showTicker) {
             ctx.font = tickFont;
             ctx.fillText(leaf.ticker, cx, cy);
-          } else if (w0 > 22 && h0 > 12) {
-            /* 太窄：只畫漲跌幅，代碼靠 tooltip */
-            ctx.font = pctFont;
+          } else if (coarse) {
+            /*
+             * 代碼放不下時的「孤兒百分比」。
+             *
+             * 桌面：不畫。沒有主體的「+2.3%」只會讓人問「這是哪一檔」，
+             *       而且它會擠掉相鄰格子；桌面有 hover，tooltip 講得更清楚。
+             * 觸控（pointer: coarse）：沒有 hover 就沒有 tooltip，
+             *       這裡不畫等於整格空白，所以退而求其次給 9px 百分比。
+             */
+            ctx.font = pctFontSm;
             ctx.fillText(pctTxt, cx, cy);
           }
           ctx.restore();
