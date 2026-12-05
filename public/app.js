@@ -2321,7 +2321,12 @@
      */
     var sampleTxt = fmtPrice(hiEstimate(series));
     var padR = Math.max(62, Math.round(sampleTxt.length * 6.6) + 22);
-    var padL = 8, padT = 14, padB = 26;
+    /*
+     * padL 由 8 改為 18：X 軸日期以 center 對齊畫在第一根 K 線中心，
+     * 中心離左緣只有 padL + slot/2 ≈ 11px，「12/4」半寬 12px
+     * → 左半個字被畫布邊界切掉。與 index-kline.js 同步調整。
+     */
+    var padL = 18, padT = 14, padB = 26;
     var volH = showVol ? Math.max(44, H * 0.16) : 0;
     var plotH = H - padT - padB - volH - (showVol ? 8 : 0);
     var plotW = W - padL - padR;
@@ -2537,7 +2542,6 @@
     }
 
     // --- X 軸日期 ---
-    ctx.textAlign = 'center';
     ctx.fillStyle = COLORS.axis;
     var stepX = Math.max(1, Math.round(n / 5));
     for (var i = 0; i < n; i += stepX) {
@@ -2549,9 +2553,17 @@
        * 標籤會是同一串「12/4」——使用者看到的是「軸壞了」，
        * 而不是「這幾根是同一天的不同時段」。
        */
-      ctx.fillText(state.tf === 'hour'
+      var xlbl = state.tf === 'hour'
         ? axisTimeLabel(dt)
-        : (dt.getMonth() + 1) + '/' + dt.getDate(), xOf(i), H - padB / 2);
+        : (dt.getMonth() + 1) + '/' + dt.getDate();
+      var xlw = ctx.measureText(xlbl).width;
+      var xcx = xOf(i);
+      /* 首末貼邊：center 對齊會把第一個／最後一個日期切掉一半。
+         這與 index-kline.js 的處理一致（兩張畫布同步）。 */
+      ctx.textAlign = 'center';
+      if (xcx - xlw / 2 < 2) { ctx.textAlign = 'left'; xcx = 2; }
+      else if (xcx + xlw / 2 > W - 2) { ctx.textAlign = 'right'; xcx = W - 2; }
+      ctx.fillText(xlbl, xcx, H - padB / 2);
     }
 
     // --- 買入區間帶（L4 背景，最底層） ---

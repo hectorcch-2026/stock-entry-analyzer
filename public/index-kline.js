@@ -773,7 +773,22 @@
     var n = series.length;
 
     var showVol = state.overlays.vol && hasVolume(a);
-    var padL = 8, padT = 12, padB = 24;
+    /*
+     * padL 由 8 改為 18。
+     *
+     * X 軸日期是 textAlign='center' 畫在第一根 K 線的中心（xOf(0)），
+     * 而 xOf(0) = padL + slot/2。padL=8、slot≈6 時中心只離左緣 11px，
+     * 「12/4」半寬約 12px → 左半個字被畫布邊界切掉；
+     * 小時線的「12/4 10:30」更嚴重。多留 10px 讓第一個標籤完整。
+     *
+     * 為什麼不改成 textAlign='left'：那會讓標籤與 K 線中心錯位，
+     * 使用者對不上「這個日期是哪一根」。寧可留白，不要錯位。
+     */
+    var padL = 18, padT = 12, padB = 24;
+    /*
+     * padR 依實際價格字元數動態計算（原本固定 62），在 Y 軸範圍
+     * 算出來之後才定值 —— 見下方 `hi`/`lo` 完成處。
+     */
     var padR = 62;
     var volH = showVol ? Math.max(40, H * 0.18) : 0;
     var plotH = H - padT - padB - volH - (showVol ? 6 : 0);
@@ -817,6 +832,12 @@
       if (isFinite(cLo) && cLo < lo) lo = cLo - span * 0.02;
     }
 
+    /* 價格字串變長（例如 1234.56）時 padR 跟著加寬，否則右緣刻度與
+       現價黑底標籤會被切掉一角。位置必須在 hi 定案之後
+       —— 通道擴張會再改 hi，早算就會用到底較小的那個值。 */
+    padR = Math.max(62, Math.round(fmt(hi).length * 6.6) + 22);
+    plotW = W - padL - padR;
+
     var slot = plotW / n;
     var bw = Math.max(1.2, Math.min(11, slot * 0.6));
     var xOf = function (k) { return padL + slot * k + slot / 2; };
@@ -857,7 +878,6 @@
     }
 
     /* ---- X 軸日期 ---- */
-    ctx.textAlign = 'center';
     ctx.fillStyle = C.axis;
     var stepX = Math.max(1, Math.round(n / 5));
     for (var xi = 0; xi < n; xi += stepX) {
@@ -866,7 +886,15 @@
        * 切換週期時資料還沒回來的那一瞬間，兩者不一致；若用
        * state.interval，會拿新週期的格式去印舊週期的資料。
        */
-      ctx.fillText(fmtTick(series[xi][0], state.dataIv), xOf(xi), H - padB / 2);
+      var lblX = fmtTick(series[xi][0], state.dataIv);
+      var lblW = ctx.measureText(lblX).width;
+      var lblCx = xOf(xi);
+      /* 首末標籤貼邊對齊：center 對齊會讓第一／最後一個日期
+         有半個字落在畫布外（舊版實際症狀就是左邊被切）。 */
+      ctx.textAlign = 'center';
+      if (lblCx - lblW / 2 < 2) { ctx.textAlign = 'left'; lblCx = 2; }
+      else if (lblCx + lblW / 2 > W - 2) { ctx.textAlign = 'right'; lblCx = W - 2; }
+      ctx.fillText(lblX, lblCx, H - padB / 2);
     }
 
     /* ---- 通道（最底層填色） ---- */
