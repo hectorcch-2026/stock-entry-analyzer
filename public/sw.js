@@ -831,6 +831,9 @@
  *     active 導航項捲進視野。畫面行為有變，必須升版。
  *   · home.js / index-kline.js / rrg-treemap.js / macro-charts.js 皆有
  *     改動（共振分數取值、軸標籤夾制、熱力圖深色階、季別標籤抽樣）。
+ *   · index-kline.js 另補 ResizeObserver：首屏在版面套用路由樣式前就把
+ *     圖畫在 1038px 寬上，之後容器縮到 718px，畫布被 CSS 壓扁且不會
+ *     自己重畫（要使用者手動拉視窗才會好）。已改為容器寬度變化即重畫。
  *   · 無新增檔案，SHELL_ASSETS 不需變動。
  */
 const VERSION = 'v1.0.69';

@@ -749,6 +749,8 @@
     }
     var ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    /* 記下這次繪製用的寬度：ResizeObserver 靠它判斷「容器真的變了」。 */
+    state.lastDrawW = w;
     return { cv: cv, ctx: ctx, w: w, h: h };
   }
 
@@ -1655,6 +1657,40 @@
           if (state.data && !$('homeKline').hidden) render();
         }, 150);
       });
+    }
+
+    /*
+     * 容器寬度變了、但視窗沒變時，window 的 resize 不會響。
+     *
+     * 而這張 canvas 的寬度是**依容器量出來的**（setupCanvas 讀
+     * getBoundingClientRect）。實測首次進站：版面尚未套用路由樣式前
+     * 容器寬 1038，圖就照 1038 畫好；之後右欄出現、容器縮到 718，
+     * 畫布被 CSS 等比壓扁（寬度只剩 69%、高度不變）—— 文字跟著變形，
+     * 而且只有使用者自己拉一次視窗才會恢復。
+     *
+     * ResizeObserver 盯容器寬度：與上次繪製寬度差超過 2px 才重畫，
+     * 避免 setupCanvas 改高度引發的二次回呼造成無限重繪。
+     */
+    if (!state.roBound && typeof global.ResizeObserver === 'function') {
+      var host0 = $('homeKline');
+      var cv0 = $('cmxCanvas');
+      if (host0 && cv0 && cv0.parentNode) {
+        state.roBound = 1;
+        state.ro = new global.ResizeObserver(function () {
+          var host = $('homeKline');
+          var cv = $('cmxCanvas');
+          if (!host || !cv || host.hidden || !state.data) return;
+          var w = cv.getBoundingClientRect().width;
+          if (!(w > 0)) return;
+          if (state.lastDrawW && Math.abs(w - state.lastDrawW) < 2) return;
+          if (state.raf) return;
+          state.raf = global.setTimeout(function () {
+            state.raf = 0;
+            render();
+          }, 60);
+        });
+        state.ro.observe(cv0.parentNode);
+      }
     }
 
     /*

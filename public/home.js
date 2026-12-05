@@ -315,9 +315,11 @@
    */
   function readScore(v) {
     if (v == null) return null;
-    if (typeof v === 'number') return { score: v, max: 11 };
-    if (typeof v === 'object' && typeof v.score === 'number') {
-      return { score: v.score, max: typeof v.maxScore === 'number' ? v.maxScore : 11 };
+    /* 只收有限數值：NaN / Infinity 會變成「NaN/11」上畫面，
+       那是比 [object Object] 更難察覺的假數字。 */
+    if (typeof v === 'number') return isFinite(v) ? { score: v, max: 11 } : null;
+    if (typeof v === 'object' && typeof v.score === 'number' && isFinite(v.score)) {
+      return { score: v.score, max: typeof v.maxScore === 'number' && isFinite(v.maxScore) ? v.maxScore : 11 };
     }
     return null;
   }
