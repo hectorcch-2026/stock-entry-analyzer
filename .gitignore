@@ -64,3 +64,4 @@ reports/peak-backtest/summary-*.json
 
 # 視覺稽核腳本（圓角/字級量測、截圖，不進版控）
 .tmp-audit/
+tests/out-g9/
