@@ -118,7 +118,22 @@
     return head + (rows || '<p class="re-body">本次取不到評分資料。</p>');
   }
 
-  var HIDE_RIGHT_RAIL_ROUTES = { screen: true, tracker: true, rrg: true, home: true };
+  /*
+   * 哪些路由不顯示右欄。
+   *
+   * 這裡與 styles.css 的「收合右欄」清單必須同步 —— 兩者是同一件事的
+   * 兩個層面：CSS 負責**首屏就有兩欄**（不必等 /api/pulse 回來），
+   * JS 負責**資料回來後不要把欄位打開**。
+   *
+   * 本輪新增 macro 與 detail（個股詳情）。
+   * ⚠ predict 刻意不在名單內：tests/e2e-workbench-p0.cjs 對預設路由
+   *   `/`（= predict）硬斷言「三欄 + 右欄 300px」，收合會直接打紅，
+   *   而且 predict 的三欄本身就是版面示範。
+   */
+  var HIDE_RIGHT_RAIL_ROUTES = {
+    screen: true, tracker: true, rrg: true, home: true,
+    macro: true, detail: true,
+  };
   var lastPulseData = null;
 
   function getActiveRouteName() {

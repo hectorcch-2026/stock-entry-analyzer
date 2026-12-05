@@ -381,13 +381,35 @@ body {
   .workbench[data-route="screen"],
   .workbench[data-route="tracker"],
   .workbench[data-route="rrg"],
-  .workbench[data-route="home"] {
+  .workbench[data-route="home"],
+  /*
+   * 圖表路由也要收合右欄。
+   *
+   * 原本清單只有上面四個「寬表／對稱」路由，結果 stock（個股詳情）、
+   * predict（K 線預測）、macro（宏觀）三頁仍吃著 300px 右欄，
+   * 中欄圖表被壓到 780px 以下——1440 螢幕上畫一張 K 線卻只剩 700 多 px。
+   *
+   * ── 為什麼是 detail 而不是 stock ─────────────────────────
+   * #/stock/SYM 在 parseHash 裡會被正規化成 name='detail'（見
+   * public/common.js），寫 .workbench[data-route="stock"] 永遠不會命中。
+   * 這個選擇器是照路由**內部名稱**寫的，不是照網址字串。
+   *
+   * ── 為什麼刻意不含 predict ───────────────────────────────
+   * tests/e2e-workbench-p0.cjs 對預設路由 `/`（= predict）硬斷言
+   * 「三欄 + 右欄 300px」。收合 predict 會直接把那條 E2E 打紅，
+   * 而且右欄在 predict 上是「三欄佈局」本身的展示。
+   * 要改它必須連測試契約一起改，那是另一個決定（D-B 已裁決維持）。
+   */
+  .workbench[data-route="detail"],
+  .workbench[data-route="macro"] {
     grid-template-columns: 300px minmax(0, 1fr);
   }
   .workbench[data-route="screen"] #railRight,
   .workbench[data-route="tracker"] #railRight,
   .workbench[data-route="rrg"] #railRight,
-  .workbench[data-route="home"] #railRight {
+  .workbench[data-route="home"] #railRight,
+  .workbench[data-route="detail"] #railRight,
+  .workbench[data-route="macro"] #railRight {
     display: none;
   }
 }
@@ -620,6 +642,11 @@ body {
   .rail-right { position: static; }
   .pulse-inner { padding: 0 12px; }
   .pulse-meta { padding: 4px 12px 6px; }
+
+  /* 左下角固定鈕（#railToggle）會蓋住頁尾卡片的最後幾行文字：
+     它 position:fixed 且左下角，手機上滾到底時正好壓在內容上。
+     預留 76px 安全邊距（鈕高 ~40px + 16px 底距 + 20px 呼吸）。 */
+  .rail-center { padding-bottom: 76px; }
 }
 
 /* 抽屜打開時的遮罩（由 JS 切 .is-open 與 .is-shown） */
@@ -5906,22 +5933,34 @@ div.fomc-next {
 }
 
 /* ===================================================
-   主導航在行動端改為換行（不橫向捲動）
+   主導航在行動端改為「4 欄網格（兩行）」
    ---------------------------------------------------
-   加入「推介追蹤」後，五個項目在 390px 需要 437px，
+   歷史：加入「推介追蹤」後五個項目在 390px 需要 437px，
    而可用寬度只有 364px。原本容器是 overflow-x:auto 且
    scrollbar-width:none——捲軸被藏起來，使用者不會知道
    右邊還有「版塊輪動」，等同於功能消失。這與 round 4
    分頁溢出的問題是同一類，因此這裡不重複那個做法。
 
-   改為換行：容器不再是膠囊，每個項目自帶底色。
-   好處是所有項目永遠可見，代價是佔用兩行高度。
+   於是改成換行：容器不再是膠囊，每個項目自帶底色，
+   好處是所有項目永遠可見，代價是佔用多行高度。
+
+   ── 為什麼再改一次（7 個項目之後）──────────────────────
+   換行本身沒錯，錯在「項目變多時高度失控」：390px 上 7 個項目
+   實際排成 4 行、吃掉約 160px，首屏第一張卡片被推到摺線以下。
+
+   現在的折衷：**仍然確保所有入口可見**（不回到橫向捲動），
+   但容器改成 4 欄 grid，7 個項目固定佔兩行：
+   每格 ~86px、字級 12px、最小高度 32px，高度約 74px。
+
+   為什麼是 4 欄：390px 扣邊距約 358px，4 欄每格 86px，
+   最長的「宏觀與基本面」6 字 × 12px = 72px 放得下；
+   3 欄會變成 3 行，等於白改。
    =================================================== */
 @media (max-width: 640px) {
   .main-nav {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
     background: transparent;
     border: none;
     padding: 0;
@@ -5929,13 +5968,13 @@ div.fomc-next {
     overflow-x: visible;
   }
   .nav-item {
-    flex: 0 0 auto;
     white-space: nowrap;
-    padding: 7px 13px;
-    font-size: 13px;
-    min-height: 36px;
+    padding: 6px 2px;
+    font-size: 12px;
+    min-height: 32px;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     background: var(--surface);
     border: 1px solid var(--border-strong);
   }
