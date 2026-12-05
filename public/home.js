@@ -296,6 +296,40 @@
      （同一份計算，不重跑）。
      ============================================================ */
 
+  /**
+   * 從 `conf.scores[k]` 取出**數值**。
+   *
+   * 為什麼需要這一層：`/api/index-confluence` 的 `scores[k]` 是**物件**
+   * （`{score, …}`，見 lib/index-confluence.js 的 `snap.scores[...].score`），
+   * 但早期版本這裡直接把整個物件存進 `a.score`，再於畫面上做
+   * `a.score + '/11'` —— 物件與字串相加的結果是 `[object Object]/11`，
+   * 首頁市場分頁因此顯示一串亂碼。
+   *
+   * 三種輸入都要能吃：
+   *   · 物件（現行格式）→ 取 `.score`
+   *   · 數字（舊快取或未來的扁平化格式）→ 直接用
+   *   · null／undefined／缺欄 → null（畫面顯示「—」，不是 0）
+   *
+   * 最後一項是刻意設計：缺資料顯示 0 分會被讀成「共振極弱」，
+   * 那是錯的結論；「—」才是誠實的。
+   */
+  function scoreOf(scores, k) {
+    if (!scores) return null;
+    var s = scores[k];
+    if (s == null) return null;
+    if (typeof s === 'number') return isFinite(s) ? s : null;
+    if (typeof s === 'object' && typeof s.score === 'number' && isFinite(s.score)) return s.score;
+    return null;
+  }
+
+  /**
+   * 共振分數的顯示格式。分母固定 11（四大指數＋七個版塊）。
+   * 非數值一律「—」：寧可留白，也不要再出現 `[object Object]`。
+   */
+  function fmtScore11(v) {
+    return (typeof v === 'number' && isFinite(v)) ? v + '/11' : '—';
+  }
+
   function confRow(a) {
     var ef = a.effective || {};
     var cls = dirClass(ef.changePct);
@@ -303,7 +337,7 @@
       + '<span class="hm-conf-key">' + esc(a.key || '') + '</span>'
       + '<span class="hm-conf-px">' + fmtPx(ef.price) + '</span>'
       + '<span class="hm-conf-chg ' + cls + '">' + fmtPct(ef.changePct) + '</span>'
-      + '<span class="hm-conf-score">' + (a.score != null ? a.score + '/11' : '—') + '</span>'
+      + '<span class="hm-conf-score">' + fmtScore11(a.score) + '</span>'
       + (a.isFallback ? '<span class="hm-fb" title="此指數改用代理標的">代理</span>' : '')
       + '</div>';
   }
@@ -331,7 +365,7 @@
         var a = conf.assets[k];
         return {
           key: a.key || k,
-          score: (conf.scores && conf.scores[k] != null) ? conf.scores[k] : null,
+          score: scoreOf(conf.scores, k),
           effective: a.effective || {},
           isFallback: a.isFallback,
         };
