@@ -569,15 +569,32 @@
       ctx.stroke();
     }
 
-    /* x 軸標籤：季別（點多時只標奇數索引，避免重疊） */
+    /* x 軸標籤：季別。
+     *
+     * 抽樣門檻改用「實際可用寬度」，不再用「點數 > 8 就每兩個標一次」。
+     * 理由：同一份 8 季資料，1440px 上八個標籤放得下，390px 上不行；
+     * 用點數判斷等於讓桌面與手機套同一條規則，手機必然爆字疊成黑塊。
+     * 現在依量到的標籤寬度與實際間距算 step，寬度夠就全標、不夠才抽。
+     */
     ctx.fillStyle = cText3;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    var every = pts.length > 8 ? 2 : 1;
+    var labW = 0;
+    coords.forEach(function (c) {
+      var w = ctx.measureText(c.p.quarter).width;
+      if (w > labW) labW = w;
+    });
+    var spacing = coords.length > 1 ? plotW / (coords.length + 1) : plotW;
+    var every = Math.max(1, Math.ceil((labW + 8) / Math.max(1, spacing)));
     for (var n = 0; n < coords.length; n++) {
       if (n % every !== 0 && n !== coords.length - 1) continue;
-      ctx.fillText(coords[n].p.quarter, coords[n].x, padT + plotH + 8);
+      /* 首末標籤改成貼邊對齊，避免 center 對齊把字推到畫布外 */
+      var lx = coords[n].x;
+      ctx.textAlign = 'center';
+      if (lx - labW / 2 < 2) { ctx.textAlign = 'left'; lx = 2; }
+      else if (lx + labW / 2 > W - 2) { ctx.textAlign = 'right'; lx = W - 2; }
+      ctx.fillText(coords[n].p.quarter, lx, padT + plotH + 8);
     }
 
     /* 十字線與最近季點高亮 */
