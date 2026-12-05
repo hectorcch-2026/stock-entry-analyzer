@@ -161,44 +161,65 @@ async function measure(page) {
       await ctx.close();
     }
 
-    /* ── ⑥ 手機熱力圖：點格子必須出 tooltip（沒有 hover 也不能沒有資訊） ── */
-    console.log('\n── #/rrg 手機點格 tooltip @ 390 ──');
+    /* ── ⑥ 手機熱力圖：點個股格必須給出資訊（觸控沒有 hover，不能只靠 tooltip） ── */
+    /*
+     * 這一頁在觸控裝置上的行為與桌機不同：
+     *   · 點「版塊標題帶」→ 展開／收合該版塊
+     *   · 點「個股格」    → 彈出 `.tm-mob-card` 預覽卡（再點一次才跳轉）
+     * 所以驗收對象是那張預覽卡，不是滑鼠用的 `#rrgTip`。只驗 #rrgTip
+     * 會得到「沒出現」的假失敗——那是驗錯了元素，不是功能壞了。
+     */
+    console.log('\n── #/rrg 手機點格（預覽卡）@ 390 ──');
     {
-      const ctx = await browser.newContext({ viewport: NARROW, deviceScaleFactor: 1, serviceWorkers: 'block' });
+      /* 必須是「真的觸控裝置」的 context：桌機 Chromium 即使視窗只有
+         390px，`pointer: coarse` 仍是 false，程式會走「點一下就跳轉」
+         的桌機分支，預覽卡永遠不會出現——那是驗證環境錯，不是功能壞。
+         hasTouch + isMobile 才會讓 matchMedia 回 coarse。 */
+      const ctx = await browser.newContext({
+        viewport: NARROW, deviceScaleFactor: 1, serviceWorkers: 'block',
+        isMobile: true, hasTouch: true,
+      });
       const page = await ctx.newPage();
       const errs = [];
       page.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
       await page.goto(BASE + '/#/rrg', { waitUntil: 'domcontentloaded', timeout: 60000 });
       await page.waitForSelector('#rrgTmCanvas', { timeout: 40000 });
       await page.waitForTimeout(3000);
+      await page.locator('#rrgTmCanvas').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
 
       const box = await page.evaluate(() => {
         const c = document.getElementById('rrgTmCanvas');
         const r = c.getBoundingClientRect();
         return { x: r.x, y: r.y, w: r.width, h: r.height };
       });
-      /* 點畫布中心偏左上：那裡一定是某個版塊的格子 */
-      await page.mouse.click(box.x + box.w * 0.42, box.y + box.h * 0.38);
-      await page.waitForTimeout(600);
 
-      const tip = await page.evaluate(() => {
-        const el = document.getElementById('rrgTip');
-        if (!el) return { exists: false };
-        return {
-          exists: true,
-          hidden: el.hidden,
-          text: (el.textContent || '').trim().slice(0, 80),
-          w: el.getBoundingClientRect().width,
-        };
-      });
-      ok('手機點格後 tooltip 出現（不是 hover-only）', tip.exists && !tip.hidden && tip.w > 0,
-        JSON.stringify(tip));
-      ok('tooltip 有實際內容', !!tip.text, tip.text);
+      /* 從上往下掃幾個點：標題帶會展開版塊，個股格才會彈預覽卡。
+         掃描終止條件就是「預覽卡出現」，掃不到才是真的壞了。 */
+      let card = null;
+      for (const fy of [0.55, 0.65, 0.75, 0.85, 0.45]) {
+        for (const fx of [0.3, 0.5, 0.7]) {
+          await page.touchscreen.tap(box.x + box.w * fx, box.y + box.h * fy);
+          await page.waitForTimeout(350);
+          card = await page.evaluate(() => {
+            const el = document.querySelector('.tm-mob-card');
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { visible: r.width > 0 && r.height > 0, text: (el.textContent || '').trim().slice(0, 120), w: r.width };
+          });
+          if (card && card.visible) break;
+        }
+        if (card && card.visible) break;
+      }
+
+      ok('手機點個股格後彈出預覽卡（不是 hover-only）', !!card && card.visible,
+        card ? `w=${Math.round(card.w)}` : '掃過 15 個點都沒出現');
+      ok('預覽卡有實際內容（代碼／漲跌）', !!card && !!card.text, card ? card.text : '');
       ok('rrg 390 無水平溢出',
         await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0);
       ok('rrg 390 無 JS 錯誤', errs.length === 0, errs.join(' | '));
 
-      await page.screenshot({ path: path.join(OUT, 'g9-rrg-tooltip-390.png'), fullPage: false });
+      await page.screenshot({ path: path.join(OUT, 'g9-rrg-tap-390.png'), fullPage: false });
       await ctx.close();
     }
   } catch (e) {
