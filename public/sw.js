@@ -854,8 +854,31 @@
  *     規則。畫面與版位有實質變化，必須升版，否則舊壳（v1.0.69）
  *     會供應沒有橫條的 HTML 搭配新的 CSS。
  *   · 無新增檔案，SHELL_ASSETS 不需變動。
+ * ── v1.0.71（規則層先出、AI 後補 ＋ 三處時間語義） ──────────────
+ *   · news-ai.js：`#/rrg` 的宏觀 AI 改成兩段式載入。先打 `mode=rule`
+ *     立刻出規則層內容（不等 LLM），再用 `mode=auto` 在背景升級；
+ *     兩段各自以 seq 守門，先到的舊回應不會蓋掉後到的。徽章會依序
+ *     顯示「AI 深度解讀生成中…」→「AI 未取得（維持規則層）」，且
+ *     規則層文字保存於 data-rule-text，不會被二次寫入吃掉。
+ *   · lib/sector-macro-ai.js：規則層每條 thesis 改成「理論句 ＋ 今天的
+ *     實測數值句」（值／截至日／變化量／方向／近五年百分位）。只寫理論
+ *     的話，那句話任何一天都成立，等於沒有回答「今天」。缺值時明說
+ *     暫缺、不捏造數字；direction 為 flat 時數值句不得出現上行／下行。
+ *   · 同一支的快取鍵補上 window（回溯長度）／period（K 線週期）／
+ *     trail（尾跡）三個參數。舊鍵只有 timeframe 與 benchmark，切換
+ *     這三項會命中上一組的排名——症狀極安靜，圖上點全變了、右邊
+ *     排名卻沒動。
+ *   · home.js：市場分頁的現價與漲跌改讀 classic.close 與 changePct，
+ *     並以 `typeof x === 'number' && isFinite(x)` 守住三態：值、
+ *     「—」（null）、0（真結論）。原本 `isFinite('7305')` 會把字串
+ *     當數字放行，把缺值寫成一個看起來很合理的價格。
+ *   · 三個時間語義標籤一次講清楚：`行情 · 資料至 M/D`（價格截止）、
+ *     `新聞 · N 分鐘前`（新聞時效，ISO 留在 title）、
+ *     `AI · 生成於 HH:MM`（分析產生時刻；沒有就不寫，不從
+ *     `new Date()` 假造）。
+ *   · 無新增檔案，SHELL_ASSETS 不需變動。
  */
-const VERSION = 'v1.0.70';
+const VERSION = 'v1.0.71';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

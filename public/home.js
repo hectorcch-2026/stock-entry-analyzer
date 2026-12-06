@@ -64,6 +64,23 @@
     return d + ' 天前';
   }
 
+  /**
+   * ISO 時間 → 本地 HH:MM。
+   *
+   * 敘事卡標頭要回答「這段文字是什麼時候產生的」。缺值或格式錯誤時
+   * 回 null，由呼叫端寫「生成時間未提供」——**不可以**退回
+   * `new Date()`：用前端當下時間冒充生成時間，等於在畫面上製造一個
+   * 不存在的證據，而使用者沒有任何方法看得出來。
+   */
+  function localHm(iso) {
+    if (!iso) return null;
+    var t = new Date(iso);
+    if (!isFinite(t.getTime())) return null;
+    var h = t.getHours();
+    var m = t.getMinutes();
+    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+  }
+
   /* ============================================================
      狀態
      ============================================================ */
@@ -172,7 +189,7 @@
       + '<h3 class="hn-title">' + esc(st.title || '（無標題）') + '</h3>'
       + '<div class="hn-meta">'
       + (st.publisher ? '<span class="hn-pub">' + esc(st.publisher) + '</span>' : '')
-      + (st.time ? '<span class="hn-time" title="' + esc(new Date(st.time).toISOString()) + '">' + esc(ago(st.time)) + '</span>' : '')
+      + (st.time ? '<span class="hn-time" title="' + esc(new Date(st.time).toISOString()) + '">' + esc('新聞 · ' + ago(st.time)) + '</span>' : '')
       + '</div>'
       + (st.excerpt ? '<p class="hn-excerpt">' + esc(st.excerpt) + '</p>' : '')
       + (tickers ? '<div class="hn-ticks">' + tickers + '</div>' : '')
@@ -319,9 +336,25 @@
     if (d.narrative) {
       var parts = splitLead(d.narrative);
       var themes = leadThemes(d.themes);
+      /*
+       * 三種「時間」在首頁長得一樣，意思卻完全不同：
+       *   · 上欄脈動「行情 · 資料至 M/D」  → 報價是哪一天的
+       *   · 新聞卡「新聞 · 3 小時前」      → 這則新聞什麼時候發的
+       *   · 這裡「生成於 HH:MM」          → 這段敘事什麼時候被寫出來
+       * 三者混用時，使用者會把「3 小時前的新聞」讀成「3 小時前的行情」。
+       * 所以各加一個來源前綴，時間本身不動。
+       *
+       * 前綴用 AI/規則 而不是一律寫 AI：規則式敘事不是模型寫的，
+       * 標成 AI 會和旁邊那顆 src 徽章互相矛盾。
+       */
+      var genHm = localHm(d.generatedAt);
+      var isLlm = d.aiMode === 'llm';
+      var timeLabel = (isLlm ? 'AI · ' : '規則 · ')
+        + (genHm ? '生成於 ' + genHm : '生成時間未提供');
 
       html += '<section class="hn-narrative" aria-label="當日敘事分析">'
         + '<div class="hn-narr-head"><h3>當日敘事分析</h3>' + src
+        + '<span class="hn-narr-time">' + esc(timeLabel) + '</span>'
         + '<span class="hn-count">' + (d.count || 0) + ' 則</span></div>'
         + '<p class="hn-narr-lead">' + esc(parts.lead) + '</p>';
 
@@ -427,14 +460,45 @@
     return null;
   }
 
+  /**
+   * 共振列的「現價 / 漲跌」取值。
+   *
+   * ── 這裡原本錯在哪 ────────────────────────────────────────
+   * 舊版讀 `a.effective.price` / `a.effective.changePct`。但 effective
+   * 是**取整設定**（step / minGap / requestedStep…），裡面永遠不會有
+   * 價格欄位，所以這一欄從上線起就恆為「—」——畫面看起來像「資料
+   * 還沒到」，實際上是讀錯欄位，而且永遠不會好。
+   *
+   * 正確來源：
+   *   · 現價   → `a.classic.close`（同一份回應的收盤價）
+   *   · 漲跌   → `a.changePct`（後端由同一份 K 線的前後兩根收盤價算出）
+   *
+   * ── 為什麼缺值一定要回 null ──────────────────────────────
+   * 0% 是一個結論（今天平盤），null 是「不知道」。兩者在畫面上不能
+   * 長得一樣，所以這裡只做取值、不做預設，顯示端再把 null 轉成「—」。
+   *
+   * @param {object} a 單一資產（/api/index-confluence 的 assets[k]）
+   * @returns {{close:number|null, changePct:number|null}}
+   */
+  function confPriceOf(a) {
+    var cl = (a && a.classic) || {};
+    /* 只接受真正的 number：JSON 回來的價格一定是數字，字串代表上游
+       格式壞了。與 readScore 同一條規矩 —— 寧可顯示「—」，
+       也不要把 '7305' 這種字串當成價格印上畫面。 */
+    var close = (typeof cl.close === 'number' && isFinite(cl.close)) ? cl.close : null;
+    var chg = (a && typeof a.changePct === 'number' && isFinite(a.changePct))
+      ? a.changePct : null;
+    return { close: close, changePct: chg };
+  }
+
   function confRow(a) {
-    var ef = a.effective || {};
-    var cls = dirClass(ef.changePct);
+    var px = confPriceOf(a);
+    var cls = dirClass(px.changePct);
     var sc = a.score;
     return '<div class="hm-conf-row">'
       + '<span class="hm-conf-key">' + esc(a.key || '') + '</span>'
-      + '<span class="hm-conf-px">' + fmtPx(ef.price) + '</span>'
-      + '<span class="hm-conf-chg ' + cls + '">' + fmtPct(ef.changePct) + '</span>'
+      + '<span class="hm-conf-px">' + (px.close == null ? '—' : fmtPx(px.close)) + '</span>'
+      + '<span class="hm-conf-chg ' + cls + '">' + (px.changePct == null ? '—' : fmtPct(px.changePct)) + '</span>'
       + '<span class="hm-conf-score">' + (sc ? sc.score + '/' + sc.max : '—') + '</span>'
       + (a.isFallback ? '<span class="hm-fb" title="此指數改用代理標的">代理</span>' : '')
       + '</div>';
@@ -461,9 +525,16 @@
     if (conf && conf.ok && conf.assets) {
       var rows = Object.keys(conf.assets).map(function (k) {
         var a = conf.assets[k];
+        /* classic / changePct 必須**原樣帶下來**。
+           這裡是一個「投影」：只挑要用的欄位組成新物件，漏掉誰，
+           下游就永遠拿不到誰。第一版漏了這兩個，於是 confPriceOf()
+           明明寫對了（單測也過），畫面卻還是每一格「—」——
+           純函式測得再好，也測不到「呼叫端沒把參數傳進來」。 */
         return {
           key: a.key || k,
           score: readScore(conf.scores && conf.scores[k]),
+          classic: a.classic,
+          changePct: a.changePct,
           effective: a.effective || {},
           isFallback: a.isFallback,
         };

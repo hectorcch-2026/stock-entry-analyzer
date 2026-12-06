@@ -4902,6 +4902,10 @@ div.fomc-next {
 }
 .macro-ai-badge.is-llm { background: var(--brand-soft); color: var(--brand); border-color: #c7d7fd; }
 .macro-ai-badge.is-rule { background: var(--warn-soft); color: var(--warn); border-color: #f2ddb4; }
+/* 兩段式載入的中間態：規則層已畫好、AI 敘述還在路上。
+   刻意不用 loading 動畫 —— 畫面上已經有完整內容，轉圈會讓人以為
+   「還沒好、先別看」，實際上他現在就能讀排名與關聯。 */
+.macro-ai-badge.is-pending { background: var(--surface-2); color: var(--text-3); border-style: dashed; }
 .ghost-btn-sm { padding: 4px 10px; font-size: 12px; }
 
 .macro-ai-lead {
@@ -10675,6 +10679,17 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
   border-color: var(--brand);
 }
 .hn-count { margin-left: auto; font-size: var(--fs-xs); color: var(--text-3); font-family: var(--mono); }
+
+/* 生成時間：與「則數」同屬標頭的次要資訊，但語意完全不同
+   （一個講「幾則」，一個講「什麼時候寫的」）。用虛線框區隔，
+   避免被讀成同一組數字。 */
+.hn-narr-time {
+  font-size: var(--fs-xs); color: var(--text-3);
+  font-family: var(--mono);
+  padding: 1px 6px; border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+  white-space: nowrap;
+}
 
 /* 新聞卡：標題 18px（規格 §3.2），第一則放大 */
 .hn-h3 {

@@ -1272,6 +1272,61 @@
 
   var macroState = { loading: false, seq: 0, params: null };
 
+  /**
+   * 標頭上的「階段」提示。
+   *
+   * ── 為什麼要另外寫一個函式而不是改 renderMacroAi ──────────
+   * renderMacroAi 每次都用 `badge.textContent = ...` 整批覆寫。
+   * 兩段式載入的情況下，我們需要「規則層已畫好、AI 還在路上」這個
+   * 中間態，而它只是把規則層的徽章**加一句話**，不該在 render 裡
+   * 留下一個只有 loading 時才用的分支（那會讓 render 多一個狀態）。
+   *
+   * data-rule-text 記住規則層原文：phase 切換時才有東西可以還原，
+   * 否則連續兩次 pending 會把提示字串接成兩層。
+   */
+  function setMacroPhase(phase) {
+    var badge = $('macroAiBadge');
+    if (!badge) return;
+    if (phase === 'pending') {
+      var base = badge.getAttribute('data-rule-text');
+      if (base == null) {
+        base = badge.textContent || '';
+        badge.setAttribute('data-rule-text', base);
+      }
+      badge.textContent = base + ' · AI 深度解讀生成中…';
+      badge.classList.add('is-pending');
+      return;
+    }
+    if (phase === 'fallback') {
+      var base2 = badge.getAttribute('data-rule-text');
+      badge.textContent = (base2 == null ? badge.textContent : base2) + ' · AI 未取得（維持規則層）';
+      badge.classList.remove('is-pending');
+      badge.removeAttribute('data-rule-text');
+      return;
+    }
+    /* phase === 'done'：交給 renderMacroAi 重寫，這裡只清暫存屬性 */
+    badge.classList.remove('is-pending');
+    badge.removeAttribute('data-rule-text');
+  }
+
+  /**
+   * RRG × 宏觀 AI 分析。
+   *
+   * ── 為什麼是兩段式（rule 先、auto 後）───────────────────
+   * mode=auto 會等 LLM（數十秒）。在 Render 免費實例上，這段等待
+   * 期間整張卡是空的——使用者看不到排名、看不到宏觀關聯，只看到
+   * 轉圈，於是「AI 分析」變成一個他不會等的功能。
+   *
+   * 但排名、關聯卡、一致性判定**全部是純函式算出來的**（只有敘述
+   * 走 LLM）。所以第一段先要 mode=rule：伺服器不用等模型，1 秒內
+   * 就有完整結構；第二段在背景要 mode=auto，回來後原地升級敘述。
+   * 使用者先看到「事實」，之後才看到「AI 的解讀」。
+   *
+   * ── 為什麼背景失敗不清畫面 ──────────────────────────────
+   * 規則層已經是一份可用的分析（而且每個數字都是實測值）。
+   * 因為 LLM 逾時就把整張卡洗成錯誤頁，等於用「修辭失敗」抹掉
+   * 「事實」。所以只把徽章改成「AI 未取得（維持規則層）」。
+   */
   function loadMacroAi(opts) {
     var o = opts || {};
     var card = $('macroAiCard');
@@ -1286,19 +1341,41 @@
     var p = readRrgParams();
     macroState.params = p;
 
-    var q = '/api/sector-macro-ai?timeframe=' + encodeURIComponent(p.timeframe)
+    var base = '/api/sector-macro-ai?timeframe=' + encodeURIComponent(p.timeframe)
       + '&window=' + encodeURIComponent(p.window)
       + '&benchmark=' + encodeURIComponent(p.benchmark)
       + '&trail=' + encodeURIComponent(p.trail)
-      + '&period=' + encodeURIComponent(p.period)
-      + '&mode=auto';
-    if (o.refresh) q += '&refresh=1';
+      + '&period=' + encodeURIComponent(p.period);
 
-    SA.api(q).then(function (d) {
+    /* ---------- 第一段：規則層（秒開） ---------- */
+    SA.api(base + '&mode=rule').then(function (dRule) {
       if (seq !== macroState.seq) return;
       macroState.loading = false;
       showLoading('macroAi', false);
-      renderMacroAi(d);
+      renderMacroAi(dRule);
+
+      /* 規則層已是 LLM 結果（伺服器端快取命中 llm）就不必再等第二段 */
+      if (dRule && dRule.ai && dRule.ai.mode === 'llm') {
+        setMacroPhase('done');
+        return null;
+      }
+
+      setMacroPhase('pending');
+
+      /* ---------- 第二段：背景升級為 LLM 敘述 ---------- */
+      return SA.api(base + '&mode=auto' + (o.refresh ? '&refresh=1' : ''))
+        .then(function (dAuto) {
+          if (seq !== macroState.seq) return;
+          setMacroPhase('done');
+          /* auto 也可能回規則層（例如後端沒有 LLM 金鑰）：
+             那就沿用它的結果，畫面內容一致、徽章也不謊稱 AI。 */
+          renderMacroAi(dAuto || dRule);
+        })
+        .catch(function () {
+          if (seq !== macroState.seq) return;
+          /* 保留畫面上的規則層結果，只把階段講清楚 */
+          setMacroPhase('fallback');
+        });
     }).catch(function (err) {
       if (seq !== macroState.seq) return;
       macroState.loading = false;

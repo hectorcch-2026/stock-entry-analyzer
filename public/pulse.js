@@ -201,7 +201,12 @@
         bits.push('共振 ' + data.avgScore.toFixed(1) + '/10');
       }
       if (data && data.grade) bits.push(data.grade);
-      if (data && data.dataDate) bits.push('資料至 ' + String(data.dataDate).slice(5).replace('-', '/'));
+      /* 三種時間語意之一：這裡講的是**行情**的資料日。
+         加「行情 · 」前綴，是為了和首頁的「新聞 · 3 小時前」、
+         「AI · 生成於 08:12」區隔 —— 三者混用時，使用者會把
+         「3 小時前的報導」讀成「3 小時前的報價」。
+         「資料至 M/D」字樣刻意保留（既有測試與使用者習慣都認這個詞）。 */
+      if (data && data.dataDate) bits.push('行情 · 資料至 ' + String(data.dataDate).slice(5).replace('-', '/'));
       meta.innerHTML = bits.map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('');
       meta.hidden = bits.length === 0;
     }
