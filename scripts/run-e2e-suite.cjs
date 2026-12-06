@@ -126,6 +126,11 @@ const DEFAULT_E2E = [
      放進本清單的理由：它原本在 test:all 裡被直接呼叫，但沒有任何環節
      負責啟動 5310，等於「永遠紅、永遠沒人跑」。 */
   'tests/e2e-action-card.mjs',
+  /* v1.0.72 · 車道 C（R3-B）：左鍵平移、Shift 臨時框選、容器級全螢幕、
+     Esc 分層退出、#actionPx 與 #qAsOf。這支量幾何與同源性，不是量
+     「元素在不在」——全螢幕沒重算 canvas 時畫面「看起來有變大」，
+     只有像素高度對得上 CSS 高度才抓得出來。預設打 5177。 */
+  'tests/e2e-chart-fs.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

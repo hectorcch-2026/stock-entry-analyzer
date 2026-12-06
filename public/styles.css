@@ -12042,3 +12042,173 @@ body.freshness-lock { overflow: hidden; }
   .freshness-panel,
   .freshness-backdrop { display: none !important; }
 }
+
+/* ============================================================
+   v1.0.72 · 圖表全螢幕（容器級）＋ 行動卡現價 ＋ 報價資料日
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   全螢幕：把卡片撐滿視窗
+   ------------------------------------------------------------
+   為什麼用 class 而不是 Fullscreen API，見 app.js 的 fsApply()。
+
+   兩個關鍵決定：
+   1. z-index 900 —— 要高於一般卡片與右欄（<100），但**低於**
+      #raPanel 的 58 嗎？不行：58 < 900，面板會被蓋住。
+      所以下面另外把 .ra-panel 在全螢幕時抬到 960。
+      （面板是 fixed 定位且掛在 body 下，不屬於這張卡的堆疊脈絡。）
+   2. 卡片自己 flex column、圖表區 flex:1，這樣圖會真的變高，
+      而不是只把周圍空白放大。#priceChart 原本寫死 height:420px，
+      在全螢幕裡要改成 100%。
+   ------------------------------------------------------------ */
+.chart-card.is-fs {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  /* ⚠ !important 是必要的，不是懶。
+     `.tab-panel > .card:first-child { margin-top: 14px }` 的特異度是
+     (0,3,0)，與 `.tab-panel > .chart-card.is-fs` 同級；一旦哪天有人把
+     那條規則往後搬，fixed 定位的元素只要 top:0 而 margin-top:14，
+     就會整張卡往下掉 14px、高度少 14px —— 圖變小 14px 不會有任何
+     錯誤訊息，只會看起來「全螢幕沒吃滿」。 */
+  margin: 0 !important;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 18px 14px;
+  overflow: hidden;
+}
+.chart-card.is-fs .card-head,
+.chart-card.is-fs .chart-legend { flex: 0 0 auto; }
+/* 全螢幕的目的只有一個：把圖看大。
+   回測統計／手勢說明是「參考文字」，在 420px 的常態版面很合理，
+   但佔掉全螢幕三分之一的垂直空間就變成阻力。這裡只隱藏、
+   不刪除——退出全螢幕它們就回來，功能與資料都沒有少。 */
+.chart-card.is-fs .chart-help,
+.chart-card.is-fs .chart-infobar,
+.chart-card.is-fs .trend-stats { display: none; }
+.chart-card.is-fs .chart-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* height:100% 需要父層有確定高度 —— .chart-wrap 由 flex 給出高度 */
+.chart-card.is-fs #priceChart { height: 100%; }
+
+/* 首頁指數圖（index-kline.js）用同一套語言，但它的容器是 .hk-wrap */
+.hk-wrap.is-fs {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  margin: 0 !important;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 18px 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.hk-wrap.is-fs .hk-head,
+.hk-wrap.is-fs .hk-panel,
+.hk-wrap.is-fs .cmx-legend { flex: 0 0 auto; }
+.hk-wrap.is-fs .hk-canvas-wrap {
+  /* flex-basis:0 而不是 auto —— 高度必須純粹來自剩餘空間。
+     用 auto 時基準是內容高度，而內容（canvas）的高度又是量容器來的，
+     兩者會互相推高（每畫一次就長一點）。 */
+  flex: 1 1 0;
+  min-height: 0;
+}
+/* canvas 的高度由 JS 依容器量測寫入 style，這裡只確保外框不塌 */
+.hk-wrap.is-fs #cmxCanvas { height: 100%; }
+
+/* 全螢幕時鎖住頁面捲動，否則滾輪會在背後捲動整頁 */
+body.is-chart-fs { overflow: hidden; }
+
+/* 分析面板與提示框必須浮在全螢幕之上。
+   面板原本 z-index 58（低於 900）→ 全螢幕時拉到 960。 */
+body.is-chart-fs .ra-panel { z-index: 960; }
+body.is-chart-fs #chartTooltip { z-index: 20; }
+
+/* 手勢說明在窄螢幕會被擠成三行；全螢幕時本來就有空間，保持一行 */
+@media (max-width: 820px) {
+  .chart-card.is-fs { padding: 8px 10px 10px; }
+  .chart-card.is-fs .chart-help { display: none; }
+  .hk-wrap.is-fs { padding: 8px 10px 10px; }
+}
+
+/* ------------------------------------------------------------
+   AI 分析鈕搬進 #zoomBar 後的對齊修正
+   ------------------------------------------------------------
+   .tab-tool 原本在 .tab-group（圖層列）用 margin-left:auto 靠右，
+   那是為了與 14 顆圖層鈕分開。搬進 zoom-group 之後，auto 會把
+   它推到最右、與 zoomLabel 之間留下大片空白 —— 這裡取消 auto，
+   並把分隔線改成左側實線（zoomBar 內用間距區隔即可）。
+   ------------------------------------------------------------ */
+.zoom-group .tab-tool { margin-left: 4px; }
+.zoom-group .tab-tool::before {
+  left: -4px;
+  top: 15%;
+  bottom: 15%;
+}
+
+/* ------------------------------------------------------------
+   D20261206-01：行動建議卡標頭的現價與漲跌
+   ------------------------------------------------------------
+   放在標題右側、與 actionSetup 同一個 flex 列。
+   用等寬數字（tabular-nums）避免漲跌跳動時整行左右晃：
+   1,234.56 與 987.65 的字寬不同，不固定的話每次更新都會位移。
+   ------------------------------------------------------------ */
+.action-px {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.action-px[hidden] { display: none; }
+.apx-price {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.apx-chg {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.apx-chg.pos { color: var(--up); background: var(--up-soft); }
+.apx-chg.neg { color: var(--down); background: var(--down-soft); }
+.apx-chg.flat { color: var(--text-2); background: var(--surface-2); }
+
+@media (max-width: 420px) {
+  .apx-price { font-size: 14px; }
+  .apx-chg { font-size: 12px; }
+}
+
+/* ------------------------------------------------------------
+   D20261206-03：報價卡的行情資料日
+   ------------------------------------------------------------
+   用虛線膠囊而不是實心標籤：它是一個「限定條件」，
+   不是這檔股票的身分（symbol／market／exchange 才是）。
+   實心標籤會讓它看起來同等重要，讀者會以為那是新的分類。
+   ------------------------------------------------------------ */
+.quote-asof {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-3);
+  background: transparent;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.quote-asof[hidden] { display: none; }

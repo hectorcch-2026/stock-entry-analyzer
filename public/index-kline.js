@@ -236,6 +236,10 @@
           + '" role="tab" data-key="' + k + '" aria-selected="' + (k === state.key) + '">' + k + '</button>';
       }).join('')
       + '      </div>'
+      + '      <button type="button" class="hk-gear hk-fs" id="hkFs" aria-pressed="false" '
+      + '        title="全螢幕（F）" aria-label="全螢幕">'
+      + '        <span aria-hidden="true">&#9974;</span><span class="hk-gear-t">全螢幕</span>'
+      + '      </button>'
       + '      <button type="button" class="hk-gear hk-refresh" id="hkRefresh" '
       + '        title="重新取得最新 K 線（同時繞過前端與伺服器快取）">'
       + '        <span aria-hidden="true">&#8635;</span><span class="hk-gear-t">更新</span>'
@@ -681,6 +685,67 @@
   }
 
   /**
+   * 全螢幕（容器級）：把 .hk-wrap 撐滿視窗，不用 Fullscreen API。
+   *
+   * ── 為什麼不用 requestFullscreen ────────────────────────────
+   * 與 #priceChart 的 fsApply() 同一個理由：離開的時機由瀏覽器決定，
+   * 而這張 canvas 的寬高是「依容器量出來的」——收不到可靠的退出
+   * 通知就會留下一張按舊尺寸畫的圖（文字變形、K 線被拉扁）。
+   * 用 class 切換則完全在我們控制內。
+   *
+   * ── 重繪時機 ────────────────────────────────────────────────
+   * 寬度一變，canvas 的 ResizeObserver 會自己重繪；但那條路徑有
+   * 60ms 節流且要求寬度差 > 2px。這裡在下一幀再主動 render 一次，
+   * 讓「按下去就變大」是即時的，不必等觀察器。
+   */
+  function bindFs() {
+    var b = $('hkFs');
+    if (!b || b.dataset.bound) return;
+    b.dataset.bound = '1';
+
+    var on = false;
+
+    function apply(next) {
+      var wrap = $('homeKline') && $('homeKline').querySelector('.hk-wrap');
+      if (!wrap) return;
+      on = !!next;
+      wrap.classList.toggle('is-fs', on);
+      document.body.classList.toggle('is-chart-fs', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.title = on ? '退出全螢幕（F 或 Esc）' : '全螢幕（F）';
+      global.requestAnimationFrame(function () {
+        if (state.data && !$('homeKline').hidden) render();
+      });
+    }
+
+    b.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      apply(!on);
+    });
+
+    /* F 切換：只在首頁指數圖可見時搶鍵，避免在個股頁攔到別人的 F。 */
+    global.document.addEventListener('keydown', function (ev) {
+      var t = ev.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      var host = $('homeKline');
+      if (!host || host.hidden) return;
+      if (ev.key !== 'f' && ev.key !== 'F') return;
+      ev.preventDefault();
+      apply(!on);
+    });
+
+    /* Esc：先讓分析面板／設定面板處理，最後才退全螢幕。
+       capture 階段先看到 DOM 現況，才不會一按退兩層。 */
+    global.document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape' || !on) return;
+      if (state.panelOpen) return;      /* 這一按是給設定面板的 */
+      ev.preventDefault();
+      apply(false);
+    }, true);
+  }
+
+  /**
    * 「更新」鈕：強制重抓。
    *
    * ── 為什麼要在標題列放這顆，而不是只留設定面板的重試 ────────
@@ -697,7 +762,6 @@
     var b = $('hkRefresh');
     if (!b || b.dataset.bound) return;
     b.dataset.bound = '1';
-
     function settle() {
       b.classList.remove('is-busy');
       b.disabled = false;
@@ -739,7 +803,20 @@
     var dpr = Math.min(global.devicePixelRatio || 1, 2);
     var rect = cv.getBoundingClientRect();
     var w = Math.max(320, rect.width || 640);
-    var h = Math.max(240, Math.min(420, Math.round(w * 0.42)));
+
+    /*
+     * 高度：常態版面沿用 w×0.42、上限 420px —— 那條上限是為了「首頁卡片
+     * 不要吃掉整屏」，不是畫布本身的限制。
+     *
+     * 全螢幕時正好相反：目的就是把圖放滿。此時高度改由 flex 分配到的
+     * 容器高度決定（.hk-canvas-wrap 在全螢幕下是 flex:1 1 0，高度純粹
+     * 來自剩餘空間、不受內容影響，所以量它不會造成「越畫越高」的回饋）。
+     */
+    var wrap = cv.parentNode;
+    var inFs = !!(wrap && wrap.classList && typeof wrap.closest === 'function'
+      && wrap.closest('.hk-wrap.is-fs'));
+    var fsH = inFs ? Math.round(wrap.getBoundingClientRect().height) : 0;
+    var h = fsH > 240 ? fsH : Math.max(240, Math.min(420, Math.round(w * 0.42)));
     cv.style.height = h + 'px';
     var targetW = Math.round(w * dpr);
     var targetH = Math.round(h * dpr);
@@ -1552,6 +1629,11 @@
 
     /* 「更新」鈕（強制重抓，繞過兩層快取） */
     bindRefresh();
+
+    /* 全螢幕（容器級）。與 #priceChart 用同一套視覺語言，
+       但各自實作 —— 兩張圖由不同模組繪製，共用一支就得把
+       drawChart 也抽成介面，代價比 15 行重複大。 */
+    bindFs();
 
     /*
      * 面板內的選項全部用**事件委派**掛在面板容器上。

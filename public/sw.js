@@ -878,7 +878,39 @@
  *     `new Date()` 假造）。
  *   · 無新增檔案，SHELL_ASSETS 不需變動。
  */
-const VERSION = 'v1.0.71';
+
+/* ============================================================
+ * v1.0.72 · WB-20261206-02（車道 C · R3-B）
+ * ------------------------------------------------------------
+ *   · range-analysis.js：DEFAULT_TOOL_ON 改 false —— 左鍵拖曳回到
+ *     「平移」。舊版把主手勢讓給框選，等於每次平移都要按 Alt。
+ *     現在：左鍵＝平移、Shift＋左鍵＝臨時框選、開啟 AI 分析後
+ *     左鍵＝框選（Alt＋左鍵仍可平移）。isToolOn() 早已存在，
+ *     所以是改常數與 beginDrag 的准入條件，沒有動其餘狀態機。
+ *   · app.js：拖曳平移改用 requestAnimationFrame 節流（mousemove
+ *     在 144Hz 滑鼠下可達 150+ 次／秒，而 drawChart 是整張重繪）。
+ *     節流期間記住最後座標，放手時補畫一幀，避免「放手後再跳一格」。
+ *   · 兩張圖各加容器級全螢幕：主 K 線（#priceChart／.chart-card）與
+ *     首頁指數圖（#cmxCanvas／.hk-wrap）。F 切換、Esc 分層退出
+ *     （先關 #raPanel 再退全螢幕）。不用 Fullscreen API 的理由寫在
+ *     app.js 的 fsApply()：離開時機不可靠會留下按舊尺寸畫的圖。
+ *   · index.html：#raToolBtn 從收合的圖層 <details> 搬進 #zoomBar，
+ *     與縮放鈕同列；仍不帶 data-overlay，#chartLayersCount 分母
+ *     維持 5 個資料圖層。
+ *   · 個股頁：#actionPx（行動卡標頭現價／漲跌，與 #qPrice 同源）、
+ *     #qAsOf（行情資料日，按交易所時區取日期，不用 new Date()）。
+ *   · macro.js：標頭「資料時間」正名為「生成於」，與表格各列的
+ *     真實指標資料日分開。
+ *   · app.js：十字線改在「真的位移 ≥2px」之後才清，按下去不清。
+ *     觸控 tap 會合成一次 mousedown；既然左鍵按下＝平移，在按下時
+ *     清 hoverIndex 就等於「點某根 K 線想看它，資訊立刻被抹掉」——
+ *     手機上表現為「點了沒反應」。位移才清，語意也更準。
+ *   · range-analysis.js：初始狀態列改寫成同時交代「尚未選取」與
+ *     兩種手勢（預設工具關閉，舊文案「點選後才能框選」已不成立）。
+ *   · 契約未變：<h2>/<h3> 仍為 43／20；無新增檔案，SHELL_ASSETS
+ *     不需變動。
+ * ============================================================ */
+const VERSION = 'v1.0.72';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

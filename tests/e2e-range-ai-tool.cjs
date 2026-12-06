@@ -68,14 +68,17 @@ function ok(cond, name, detail) {
   await p.waitForTimeout(400);
 
   /* ═══ [1] 按鈕存在且外觀正確 ═══ */
-  console.log('\n[1] AI 工具鈕在顯示圖層列內');
+  console.log('\n[1] AI 工具鈕的位置與外觀');
   const btn = await p.evaluate(() => {
     const b = document.getElementById('raToolBtn');
     if (!b) return null;
-    const group = b.closest('.tab-group');
     return {
       exists: true,
-      inLayerGroup: !!group && !!group.closest('#chartLayers'),
+      /* v1.0.72 起它從圖層 <details> 搬到 #zoomBar（與縮放鈕同列）。
+         驗的是「在哪一個容器」，不是「還在原來那個容器」——
+         位置是這次刻意改的，測試若鎖死舊位置就會擋住正確的改動。 */
+      inZoomBar: !!b.closest('#zoomBar'),
+      stillInLayers: !!b.closest('#chartLayers'),
       hasDataOverlay: b.hasAttribute('data-overlay'),
       pressed: b.getAttribute('aria-pressed'),
       active: b.classList.contains('active'),
@@ -88,7 +91,8 @@ function ok(cond, name, detail) {
     };
   });
   ok(!!btn && btn.exists, '#raToolBtn 存在');
-  ok(btn && btn.inLayerGroup, '按鈕位於 #chartLayers 的圖層列內（與圖層鈕同一組）', btn && String(btn.inLayerGroup));
+  ok(btn && btn.inZoomBar, '按鈕位於 #zoomBar（與縮放／全螢幕鈕同一列）', btn && String(btn.inZoomBar));
+  ok(btn && btn.stillInLayers === false, '已不在收合的圖層 <details> 內（不必開兩層才搆得到）');
   ok(btn && btn.hasDataOverlay === false, '工具鈕刻意不帶 data-overlay（避免被 app.js 當成圖層 toggle）');
   ok(btn && /AI 分析/.test(btn.text), '按鈕文字為「AI 分析」', btn && btn.text);
   ok(btn && /A\)|快捷鍵 A/.test(btn.title), '提示含快捷鍵說明', btn && btn.title.slice(0, 30));
@@ -111,43 +115,62 @@ function ok(cond, name, detail) {
   ok(new RegExp('^' + counts.activeLayers + ' 項開啟$').test(counts.countText),
     '開啟數只數資料圖層（不含 AI 工具）', counts.countText + ' vs active=' + counts.activeLayers);
 
-  /* ═══ [3] 點按鈕可切換開/關 ═══ */
-  console.log('\n[3] 點按鈕切換工具狀態');
+  /* ═══ [3] 預設關閉（左鍵＝平移），點按鈕可開啟 ═══ */
+  console.log('\n[3] 預設關閉，點按鈕切換');
   const before = await p.evaluate(() => ({
     on: window.SA.rangeAnalysis.isToolOn(),
+    constDefault: !!(window.SA.rangeAnalysis._toolConst || {}).DEFAULT_TOOL_ON,
     active: document.getElementById('raToolBtn').classList.contains('active'),
     pressed: document.getElementById('raToolBtn').getAttribute('aria-pressed'),
   }));
   await p.evaluate(() => document.getElementById('raToolBtn').click());
   await p.waitForTimeout(300);
-  const afterOff = await p.evaluate(() => ({
+  const afterOn = await p.evaluate(() => ({
     on: window.SA.rangeAnalysis.isToolOn(),
     active: document.getElementById('raToolBtn').classList.contains('active'),
     pressed: document.getElementById('raToolBtn').getAttribute('aria-pressed'),
     status: (document.getElementById('raStatus') || {}).textContent.trim(),
     cursorOff: document.getElementById('priceChart').classList.contains('is-tool-off'),
   }));
-  ok(before.on === true, '預設為啟用（DEFAULT_TOOL_ON）', String(before.on));
-  ok(before.active && before.pressed === 'true', '初始外觀與內部狀態一致');
-  ok(afterOff.on === false, '點一下關閉工具');
-  ok(afterOff.active === false && afterOff.pressed === 'false', 'aria-pressed 同步為 false');
-  ok(afterOff.cursorOff === true, '圖表加上 is-tool-off（游標不再顯示 col-resize）');
-  ok(/停用/.test(afterOff.status), '狀態列說明工具已停用', afterOff.status.slice(0, 40));
+  /* v1.0.72：預設改成關閉。理由見 range-analysis.js 的 DEFAULT_TOOL_ON 註解：
+     左鍵拖曳＝平移是看盤最高頻的動作，框選不該拿走主手勢。 */
+  ok(before.constDefault === false, 'DEFAULT_TOOL_ON 為 false（左鍵拖曳預設＝平移）');
+  ok(before.on === false, '預設為關閉', String(before.on));
+  ok(before.active === false && before.pressed === 'false', '初始外觀與內部狀態一致（關閉態）');
+  ok(afterOn.on === true, '點一下啟用工具');
+  ok(afterOn.active === true && afterOn.pressed === 'true', 'aria-pressed 同步為 true');
+  ok(afterOn.cursorOff === false, '移除 is-tool-off（游標回到框選樣式）');
+  ok(/啟用/.test(afterOn.status), '狀態列說明工具已啟用', afterOn.status.slice(0, 40));
 
-  /* ═══ [4] 關閉狀態下拖曳不得建立選取（需求①的核心） ═══ */
-  console.log('\n[4] 工具關閉時拖曳不建立選取');
+  /* ═══ [4] 工具關閉時拖曳＝平移，不得建立選取（v1.0.72 的核心） ═══ */
+  console.log('\n[4] 工具關閉時拖曳＝平移（不建立選取）');
+  await p.evaluate(() => document.getElementById('raToolBtn').click());   /* 關閉 */
+  await p.waitForTimeout(300);
   await p.evaluate(() => window.SA.rangeAnalysis.clear());
   await p.waitForTimeout(250);
+
+  /* 先縮小視圖，才「有東西可平移」。
+     onDragStart 在全顯示（count >= total）時會回 false —— 那時沒有任何
+     隱藏區段可推，硬要驗平移會得到「沒反應」，誤判成功能壞了。 */
+  await p.evaluate(() => {
+    const st = window.SA.state;
+    st.view.count = 120;
+    st.view.start = 60;
+    window.SA.redrawChart();
+  });
+  await p.waitForTimeout(400);
+
   const drag = await p.evaluate(() => {
     const cv = document.getElementById('priceChart');
     const g = cv.__geom;
     const r = cv.getBoundingClientRect();
-    const from = Math.min(60, g.n - 60);
-    const to = from + 39;
+    const from = 10;
+    const to = 49;
     return {
       x0: r.left + g.xOf(from),
       x1: r.left + g.xOf(to),
       y: r.top + g.padT + g.plotH / 2,
+      startBefore: window.SA.state.view.start,
     };
   });
   await p.mouse.move(drag.x0, drag.y);
@@ -165,6 +188,8 @@ function ok(cond, name, detail) {
        * 而 undefined === true 是 false，會誤報成「遮罩跑出來了」。 */
       marqueeVisible: !!el && !el.hidden,
       selecting: document.getElementById('priceChart').classList.contains('is-selecting'),
+      dragging: document.getElementById('priceChart').classList.contains('dragging'),
+      startMid: window.SA.state.view.start,
     };
   });
   await p.mouse.up();
@@ -173,25 +198,67 @@ function ok(cond, name, detail) {
     sel: window.SA.rangeAnalysis._state.sel,
     panelHidden: document.getElementById('raPanel').hidden,
     status: (document.getElementById('raStatus') || {}).textContent.trim(),
+    startAfter: window.SA.state.view.start,
   }));
   ok(midOff.marqueeVisible === false, '拖曳中不畫選取遮罩');
   ok(midOff.selecting === false, '拖曳中不進入框選狀態');
+  ok(midOff.dragging === true, '拖曳中圖表標記為平移中（dragging）');
+  ok(midOff.startMid !== drag.startBefore, '拖曳期間視圖左緣持續移動（真的在平移）',
+    drag.startBefore + ' → ' + midOff.startMid);
   ok(afterOffDrag.sel === null, '放開後沒有建立選取（工具未開）');
   ok(afterOffDrag.panelHidden === true, '沒有彈出分析面板');
-  ok(/先.*點選.*AI 分析/.test(afterOffDrag.status), '狀態列提示要先點選工具', afterOffDrag.status.slice(0, 60));
+  ok(!/先.*點選.*AI 分析/.test(afterOffDrag.status),
+    '平移手勢不跳「請先點 AI 分析」的錯誤提示（那不是誤操作）',
+    afterOffDrag.status.slice(0, 60));
 
-  /* 連續點擊不洗版：第二次點不該重寫狀態列 */
-  const statusOnce = afterOffDrag.status;
+  /* ═══ [4b] 工具關閉時 Shift＋拖曳＝臨時框選 ═══ */
+  console.log('\n[4b] 工具關閉時 Shift＋拖曳可直接框選');
+  await p.evaluate(() => {
+    window.SA.rangeAnalysis.clear();
+    const st = window.SA.state;
+    st.view.start = 0;
+    st.view.count = null;
+    window.SA.redrawChart();
+  });
+  await p.waitForTimeout(400);
+  const drag2 = await p.evaluate(() => {
+    const cv = document.getElementById('priceChart');
+    const g = cv.__geom;
+    const r = cv.getBoundingClientRect();
+    const from = Math.min(60, g.n - 60);
+    const to = from + 39;
+    return { x0: r.left + g.xOf(from), x1: r.left + g.xOf(to), y: r.top + g.padT + g.plotH / 2 };
+  });
+  await p.keyboard.down('Shift');
+  await p.mouse.move(drag2.x0, drag2.y);
+  await p.mouse.down();
+  for (let i = 1; i <= 10; i += 1) {
+    await p.mouse.move(drag2.x0 + ((drag2.x1 - drag2.x0) * i) / 10, drag2.y);
+    await p.waitForTimeout(16);
+  }
+  await p.mouse.up();
+  await p.keyboard.up('Shift');
+  await p.waitForTimeout(800);
+  const shiftSel = await p.evaluate(() => ({
+    sel: window.SA.rangeAnalysis._state.sel,
+    on: window.SA.rangeAnalysis.isToolOn(),
+  }));
+  ok(shiftSel.on === false, '框選完成後工具仍保持關閉（Shift 只是這次的臨時授權）');
+  ok(!!shiftSel.sel && shiftSel.sel.count === 40, 'Shift＋拖曳建立了 40 根選取',
+    shiftSel.sel && String(shiftSel.sel.count));
+
+  /* 連續拖曳不洗版：第二段拖曳不該重寫狀態列（工具關閉時本來就沒有提示） */
+  const statusOnce = await p.evaluate(() => (document.getElementById('raStatus') || {}).textContent.trim());
   await p.mouse.move(drag.x1, drag.y);
   await p.mouse.down();
   await p.mouse.move(drag.x1 + 30, drag.y);
   await p.mouse.up();
   await p.waitForTimeout(300);
   const statusTwice = await p.evaluate(() => (document.getElementById('raStatus') || {}).textContent.trim());
-  ok(statusTwice === statusOnce, '重複點擊不重寫提示（避免洗版）');
+  ok(statusTwice === statusOnce, '連續拖曳不重寫狀態列（避免洗版）', statusOnce.slice(0, 40));
 
-  /* ═══ [5] 重新開啟後可正常框選 ═══ */
-  console.log('\n[5] 重新開啟後框選恢復');
+  /* ═══ [5] 開啟工具後可正常框選 ═══ */
+  console.log('\n[5] 開啟工具後框選');
   await p.evaluate(() => document.getElementById('raToolBtn').click());
   await p.waitForTimeout(300);
   const reOn = await p.evaluate(() => ({
@@ -199,14 +266,26 @@ function ok(cond, name, detail) {
     status: (document.getElementById('raStatus') || {}).textContent.trim(),
     cursorOff: document.getElementById('priceChart').classList.contains('is-tool-off'),
   }));
-  ok(reOn.on === true, '再次點擊恢復啟用');
+  ok(reOn.on === true, '再次點擊啟用工具');
   ok(reOn.cursorOff === false, '移除 is-tool-off');
   ok(/啟用/.test(reOn.status), '狀態列說明已啟用', reOn.status.slice(0, 40));
 
-  await p.mouse.move(drag.x0, drag.y);
+  /* ⚠ 座標必須現算，不能沿用 [4] 那一組。
+     [4] 的 drag 是在「只顯示 120 根」時算的；[4b] 之後視圖已重置成
+     全顯示（250 根）。同樣的像素跨度在全顯示下對應到約兩倍的根數
+     （40 → 83），看起來像「框選多框了」，其實是測試自己拿錯基準。 */
+  const dragSel = await p.evaluate(() => {
+    const cv = document.getElementById('priceChart');
+    const g = cv.__geom;
+    const r = cv.getBoundingClientRect();
+    const from = Math.min(60, g.n - 60);
+    const to = from + 39;
+    return { x0: r.left + g.xOf(from), x1: r.left + g.xOf(to), y: r.top + g.padT + g.plotH / 2 };
+  });
+  await p.mouse.move(dragSel.x0, dragSel.y);
   await p.mouse.down();
   for (let i = 1; i <= 10; i += 1) {
-    await p.mouse.move(drag.x0 + ((drag.x1 - drag.x0) * i) / 10, drag.y);
+    await p.mouse.move(dragSel.x0 + ((dragSel.x1 - dragSel.x0) * i) / 10, dragSel.y);
     await p.waitForTimeout(16);
   }
   await p.mouse.up();

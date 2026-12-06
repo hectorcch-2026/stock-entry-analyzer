@@ -495,6 +495,14 @@
         <h2 class="action-title" id="actionLabel">—</h2>
         <p class="action-summary" id="actionSummary">—</p>
       </div>
+      <!-- 現價與漲跌（D20261206-01）。
+           為什麼要放在行動建議的標頭而不是只在報價卡：
+           390×844 首屏只看得到「行動建議」那張卡，報價卡在它下面。
+           使用者的第一句話永遠是「那現在多少錢？」—— 少了這一行，
+           他必須往下捲才知道自己在什麼價位被建議「等回檔」。
+           資料源與 #qPrice / #qChange 完全相同，不另算、不猜；
+           缺值時維持 hidden（不印「—」，那只會多一行噪音）。 -->
+      <span class="action-px" id="actionPx" hidden></span>
       <span class="action-setup" id="actionSetup" hidden></span>
     </div>
 
@@ -541,6 +549,15 @@
             <span class="tag" id="qSymbol">—</span>
             <span class="tag tag-ghost" id="qMarket">—</span>
             <span class="tag tag-ghost" id="qExchange">—</span>
+            <!-- 行情資料日（D20261206-03）。
+                 為什麼需要：成交價旁邊只有漲跌％時，使用者無法分辨
+                 「這是剛剛的價」還是「這是上週五的收盤」。尤其週末或
+                 休市日打開頁面，漲跌％看起來像即時，其實是歷史。
+                 來源只能是行情資料本身的日期（sessionCloseAt／最後一根
+                 bar 的時間），**嚴禁以 new Date() 在前端推算**——
+                 那會把「抓取時間」印成「資料時間」，比不顯示更誤導。
+                 缺值維持 hidden。 -->
+            <span class="quote-asof" id="qAsOf" hidden></span>
           </div>
         </div>
         <div class="quote-price">
@@ -815,12 +832,42 @@
             <button type="button" class="range-btn" data-range="2y">2 年</button>
             <button type="button" class="range-btn" data-range="5y">5 年</button>
           </div>
-          <div class="zoom-group" id="zoomBar" role="group" aria-label="縮放與平移">
+          <div class="zoom-group" id="zoomBar" role="group" aria-label="縮放、平移、AI 分析與全螢幕">
             <button type="button" class="icon-btn" id="zoomIn" title="放大（滾輪上／+）" aria-label="放大">＋</button>
             <button type="button" class="icon-btn" id="zoomOut" title="縮小（滾輪下／−）" aria-label="縮小">－</button>
             <button type="button" class="icon-btn" id="panLeft" title="往左平移（較早）" aria-label="往左平移">←</button>
             <button type="button" class="icon-btn" id="panRight" title="往右平移（較晚）" aria-label="往右平移">→</button>
             <button type="button" class="icon-btn wide" id="zoomReset" title="顯示全部（0）">重置</button>
+            <!-- ── AI 分析：互動工具，不是圖層 ──────────────────────
+                 ⚠ 這一顆**刻意不帶 data-overlay**。
+                 app.js 有一個 document.querySelectorAll('.tab') 迴圈，
+                 它把每顆 .tab 的 dataset.overlay 當 key 去 toggle
+                 state.overlays[key]。若這顆也叫 data-overlay="ai"，
+                 那個迴圈會寫入 state.overlays.ai = true ——
+                 'ai' 不是圖層，updateLayersCount() 會多數一項、
+                 圖例多一格，而且**完全不會報錯**（物件多一個 key 是合法的）。
+                 沒有 dataset.overlay 時，那個迴圈的 key 是 undefined，
+                 state.overlays[undefined] 仍會被寫入一個 true，
+                 所以 range-analysis.js 裡的點擊處理用 stopPropagation
+                 斷開事件流，兩道防線都要有。
+
+                 ── 為什麼從「顯示圖層」<details> 搬到這裡 ──────────
+                 v1.0.72 起左鍵拖曳＝平移，框選需要先開這個工具（或按
+                 Shift）。把開啟框選的開關藏在一個預設收合的 <details>
+                 裡，等於「想框選先開兩層」。
+
+                 代價：圖層列不再有它。已用 #chartLayersCount 的分母
+                 驗證過 —— 那顆數字只數資料圖層（5 項），本來就不含它，
+                 搬移不會讓「5 項開啟」變成「4 項」。 -->
+            <button class="tab tab-tool" id="raToolBtn" type="button"
+                    aria-pressed="false"
+                    title="AI 分析：點選後才能在圖上拖曳框選一段進行分析（快捷鍵 A）">
+              <span class="tab-tool-i" aria-hidden="true">◎</span>AI 分析
+            </button>
+            <!-- 全螢幕：容器級（把 .chart-card 撐滿視窗），不是 Fullscreen API。
+                 理由見 app.js 的 fsApply() 註解。 -->
+            <button type="button" class="icon-btn" id="chartFsBtn" aria-pressed="false"
+                    title="全螢幕（F）" aria-label="全螢幕">⛶</button>
             <span class="zoom-label" id="zoomLabel">—</span>
             <span class="zoom-range" id="zoomRange"></span>
           </div>
@@ -879,36 +926,28 @@
             <button type="button" class="tab tab-cm" data-overlay="fib" title="八階斐波那契：0／0.236／0.382／0.5／0.618／0.786／0.886／1">Fib 八階</button>
             <button type="button" class="tab tab-cm" data-overlay="chan" title="平行通道：最近兩個峰連線為上軌，平行下移為下軌">通道</button>
             <button type="button" class="tab tab-cm" data-overlay="gaps" title="未回補缺口（虛線框）與 Inside Bar（青色三角）">缺口／內包</button>
-            <!-- ── AI 分析：互動圖層中的「工具」，不是普通圖層 ──────────
-                 ⚠ 這一顆**刻意不帶 data-overlay**。
-                 app.js 有一個 document.querySelectorAll('.tab') 迴圈，
-                 它把每顆 .tab 的 dataset.overlay 當 key 去 toggle
-                 state.overlays[key]。若這顆也叫 data-overlay="ai"，
-                 那個迴圈會寫入 state.overlays.ai = true ——
-                 'ai' 不是圖層，updateLayersCount() 會多數一項、
-                 圖例多一格，而且**完全不會報錯**（物件多一個 key 是合法的）。
-                 沒有 dataset.overlay 時，那個迴圈的 key 是 undefined，
-                 state.overlays[undefined] 仍會被寫入一個 true，
-                 所以 range-analysis.js 裡的點擊處理用 stopPropagation
-                 斷開事件流，兩道防線都要有。
-                 視覺上用 tab-tool 與圖層鈕區隔：它改變的是「能不能框選」，
-                 不是「畫不畫某條線」。 -->
-            <button class="tab tab-tool" id="raToolBtn" type="button"
-                    aria-pressed="false"
-                    title="AI 分析：點選後才能在圖上拖曳框選一段進行分析（快捷鍵 A）">
-              <span class="tab-tool-i" aria-hidden="true">◎</span>AI 分析
-            </button>
+            <!-- ── AI 分析鈕已於 v1.0.72 移到上方 #zoomBar ────────────
+                 原因：左鍵拖曳改成預設平移之後，框選變成需要「先開工具」
+                 的動作；把開關藏在預設收合的 <details> 裡等於要點兩層。
+                 現在它與「＋ － ← → 重置 ⛶」同列，一眼看得到。
+
+                 ⚠ 該鈕仍然**不得**帶 data-overlay（見上方 #zoomBar 內的
+                 長註解）。搬位置不改契約：#chartLayersCount 的分母仍是
+                 5 個資料圖層，不含它。 -->
           </div>
         </details>
       </header>
       <div class="chart-wrap">
-        <canvas id="priceChart" role="img" tabindex="0" aria-label="K 線圖，標示現價、決策線與技術位；拖曳可框選區間，滾輪縮放，按住 Alt 拖曳或單指雙指可平移"></canvas>
+        <canvas id="priceChart" role="img" tabindex="0" aria-label="K 線圖，標示現價、決策線與技術位；左鍵拖曳可平移，按住 Shift 拖曳或先開啟 AI 分析可框選區間，滾輪縮放，F 切換全螢幕"></canvas>
         <div class="chart-tooltip" id="chartTooltip" hidden></div>
       </div>
-      <!-- 手勢說明。拖曳從「平移」改成「框選」之後，這一行若不改
-           就是教使用者做錯事：他照著「拖曳平移」去拖，結果彈出分析面板。
-           平移的替代手勢（Alt+拖曳）必須寫出來，否則等於把功能藏起來。 -->
-      <p class="chart-help">開啟「AI 分析」後拖曳框選區間（A 切換）　·　Alt＋拖曳平移　·　滾輪／雙指縮放　·　聚焦圖表後可用 + − 方向鍵，0 重置</p>
+      <!-- 手勢說明。這一行的內容必須與實際綁定的行為逐字一致：
+           寫錯一行，使用者就會照著做錯事，然後以為功能壞了。
+           v1.0.72 的手勢分工：
+             左鍵拖曳 = 平移（預設）
+             Shift + 拖曳 = 臨時框選（不必先開工具）
+             開啟「AI 分析」後 = 左鍵框選、Alt + 拖曳 = 平移 -->
+      <p class="chart-help">左鍵拖曳平移　·　Shift＋拖曳直接框選（或開啟「AI 分析」後拖曳，A 切換）　·　滾輪／雙指縮放　·　F 全螢幕　·　聚焦圖表後可用 + − 方向鍵，0 重置</p>
       <!-- A7：行動端固定資訊列。桌面端不顯示，量表在 ≤900px 才啟用。 -->
       <div class="chart-infobar" id="chartInfoBar" hidden aria-live="polite">
         <span class="cib-tag">選取</span>

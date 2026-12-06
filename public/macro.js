@@ -498,7 +498,7 @@
         }
 
         var st = d.status || {};
-        setStamp('資料時間 ' + new Date(d.generatedAt).toLocaleString('zh-TW', { hour12: false }));
+        setStamp('生成於 ' + new Date(d.generatedAt).toLocaleString('zh-TW', { hour12: false }));
 
         if (st.degraded) {
           var names = (st.unavailableKeys || []).map(function (x) { return x.label; });
@@ -671,7 +671,7 @@
         var s = $('macroSub');
         if (t) t.textContent = '宏觀經濟儀表板';
         if (s) s.textContent = '資料來源：FRED（聖路易斯聯準銀行）＋ Federal Reserve';
-        setStamp('資料時間 ' + new Date(state.macro.generatedAt).toLocaleString('zh-TW', { hour12: false }));
+        setStamp('生成於 ' + new Date(state.macro.generatedAt).toLocaleString('zh-TW', { hour12: false }));
         switchTab(state.tab || 'overview');
         return;
       }

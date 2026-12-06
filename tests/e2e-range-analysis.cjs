@@ -158,6 +158,12 @@ function intersects(a, b, tol) {
     };
   });
 
+  /* v1.0.72 起左鍵拖曳預設＝平移，框選要先開工具（或按 Shift）。
+     這一步是測試的前置動作，不是被測行為：這裡要驗的是「框選本身」的
+     座標與計量是否正確，所以直接開啟工具，讓拖曳走框選路徑。 */
+  await p.evaluate(() => window.SA.rangeAnalysis.setTool(true));
+  await p.waitForTimeout(200);
+
   await p.mouse.move(dragPlan.x0, dragPlan.y);
   await p.mouse.down();
   /* 分多步移動：一次跳到終點不會觸發中間的 pointermove，

@@ -1076,6 +1076,45 @@
     $('actionSummary').textContent = a.oneLineSummary || '';
 
     /*
+     * 現價與漲跌（D20261206-01）。
+     *
+     * ── 為什麼在這裡而不是只在報價卡 ──────────────────────
+     * 390×844 首屏只看得到這一張卡，報價卡在它下面。使用者讀到
+     * 「等回檔再進」的第一個疑問是「那現在多少錢」，少了這一行
+     * 他必須往下捲才查得到自己在什麼價位被這樣建議。
+     *
+     * ── 為什麼讀 d.meta 而不是 actionPlan.levels.price ─────
+     * levels.price 是分析當下的價，meta.price 是報價卡的價。
+     * 兩者理論上相同，但只要有一邊缺值或延遲更新，畫面上就會
+     * 出現兩個不同的現價——那比不顯示更糟。兩個數字只留一個來源：
+     * 與 #qPrice / #qChange 完全同源（d.meta），不另算。
+     *
+     * 缺值時維持 hidden，不印「—」：那只會多一行噪音。
+     */
+    var pxEl = $('actionPx');
+    if (pxEl) {
+      var mm = d.meta || {};
+      var hasPx = typeof mm.price === 'number' && isFinite(mm.price);
+      if (hasPx) {
+        var chgPct = (typeof mm.changePercent === 'number' && isFinite(mm.changePercent))
+          ? mm.changePercent : null;
+        pxEl.hidden = false;
+        pxEl.innerHTML = '';
+        var sp = document.createElement('span');
+        sp.className = 'apx-price';
+        sp.textContent = fmt(mm.price) + (mm.currency ? ' ' + mm.currency : '');
+        var sc = document.createElement('span');
+        sc.className = 'apx-chg ' + (chgPct == null ? 'flat' : clsOf(chgPct));
+        sc.textContent = pct(chgPct);
+        pxEl.appendChild(sp);
+        pxEl.appendChild(sc);
+      } else {
+        pxEl.hidden = true;
+        pxEl.textContent = '';
+      }
+    }
+
+    /*
      * 卡片主色調由 actionTone 決定（pos / warn / neg / mute）。
      * 用 class 而不是 inline style：顏色定義留在 CSS，
      * 之後調整配色不必改 JS。
@@ -1339,6 +1378,46 @@
 
     $('qDayRange').textContent = fmt(m.dayLow) + ' – ' + fmt(m.dayHigh);
     $('qPrevClose').textContent = fmt(m.previousClose);
+
+    /*
+     * 行情資料日（D20261206-03）。
+     *
+     * ── 為什麼不是 new Date() ──────────────────────────────
+     * 「資料至 12/04」講的是**行情本身**是哪一天的，不是「我什麼時候
+     * 抓的」。用前端當下時間推算，週末打開頁面會顯示「資料至 12/06」
+     * 而畫面上其實是 12/04 的收盤——那不是精度問題，是把舊資料
+     * 標成新的。所以只認 payload 裡的交易所收盤時間。
+     *
+     * ── 為什麼要按交易所時區取日期 ────────────────────────
+     * sessionCloseAt 是 UTC（美股收盤 21:00Z＝美東 16:00，同一天；
+     * 但以本機 +08:00 解讀會變成隔天 05:00）。直接用 new Date() 取
+     * getDate() 會差一天，正是上面那個錯誤的變體。這裡用交易所時區
+     * 格式化；沒有時區資訊時退回 UTC 日期切片（兩者對美股／港股
+     * 的收盤時間都落在同一個 UTC 日）。
+     */
+    (function paintAsOf() {
+      var el = $('qAsOf');
+      if (!el) return;
+      var dq = d.dataQuality || {};
+      var iso = dq.sessionCloseAt ? String(dq.sessionCloseAt) : '';
+      if (!iso) { el.hidden = true; el.textContent = ''; return; }
+      var ymd = null;
+      try {
+        if (m.timezone) {
+          var parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: m.timezone, year: 'numeric', month: '2-digit', day: '2-digit'
+          }).format(new Date(iso)).split('-');
+          if (parts.length === 3 && parts[0] && parts[1] && parts[2]) ymd = parts;
+        }
+      } catch (e) { ymd = null; }
+      if (!ymd) ymd = iso.slice(0, 10).split('-');
+      var mm2 = parseInt(ymd[1], 10);
+      var dd2 = parseInt(String(ymd[2]).slice(0, 2), 10);
+      if (!isFinite(mm2) || !isFinite(dd2)) { el.hidden = true; el.textContent = ''; return; }
+      el.hidden = false;
+      el.textContent = '資料至 ' + mm2 + '/' + dd2;
+      el.title = '行情資料日（交易所收盤）：' + ymd[0] + '-' + ymd[1] + '-' + String(ymd[2]).slice(0, 2);
+    })();
     $('qVolume').textContent = fmtInt(m.volume);
     $('qAtr').textContent = fmt(d.snapshot.atr) + (d.snapshot.atrPct != null ? ' (' + d.snapshot.atrPct.toFixed(2) + '%)' : '');
     var r252 = d.levels.range252;
@@ -6765,7 +6844,7 @@
     }, { passive: false });
 
     /* ---------------- 拖拽平移 ---------------- */
-    var dragState = { active: false, x0: 0, startBars: 0 };
+    var dragState = { active: false, moved: false, x0: 0, startBars: 0, raf: 0, pendingX: 0 };
 
     function onDragStart(clientX) {
       var g = state.chartGeom;
@@ -6774,11 +6853,18 @@
       var count = state.view.count == null ? total : state.view.count;
       if (count >= total) return false;   // 全顯示時無可平移
       dragState.active = true;
+      dragState.moved = false;
       dragState.x0 = clientX;
       dragState.startBars = state.view.start || 0;
-      state.hoverIndex = null;
       cv.classList.add('dragging');
-      tip.hidden = true;
+      /*
+       * 這裡**刻意不**清 hoverIndex。
+       *
+       * 按下去不等於要平移：觸控裝置的 tap 會合成一次 mousedown，
+       * 若在按下時就清十字線，手指點在某一根 K 線上想看它，
+       * 資訊會在 touchstart 剛填好、mousedown 立刻抹掉——使用者只會
+       * 覺得「點了沒反應」。十字線改到**真的位移之後**才清（見 onDrag）。
+       */
       return true;
     }
 
@@ -6786,6 +6872,15 @@
       var g = state.chartGeom;
       if (!g || !dragState.active) return;
       var dx = clientX - dragState.x0;
+      if (!dragState.moved && Math.abs(dx) >= 2) {
+        dragState.moved = true;
+        /* 真的開始拖了：十字線與浮層必須收掉。
+           留下來的 pending hover 重繪也要取消，否則它會在下一幀
+           用已經作廢的索引把十字線畫回去。 */
+        state.hoverIndex = null;
+        tip.hidden = true;
+        if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
+      }
       // 換算成根數：往右拖 = 看更早的資料（start 減少）
       var bars = Math.round(dx / g.slot);
       state.view.start = dragState.startBars - bars;
@@ -6794,35 +6889,168 @@
       updateZoomUi();
     }
 
+    /**
+     * mousemove → onDrag 的節流。
+     *
+     * ── 為什麼要 requestAnimationFrame 而不是直接呼叫 ──────
+     * mousemove 在 144Hz 滑鼠下每秒可達 150~200 次，而 drawChart 是
+     * 整張畫布重繪（14 圖層）。直接呼叫會讓每個事件都排一次重繪，
+     * 主執行緒被塞滿之後指標反而跟不上手——拖起來「黏」。
+     * 用 rAF 把同一幀內的多個事件合併成一次：重繪次數上限等於
+     * 螢幕刷新率，且永遠用最新座標（pendingX 每次覆寫）。
+     *
+     * ── 為什麼不能只是「跳過」而是「記下最後座標」 ──────────
+     * 若節流期間丟棄事件，指標停手的那一幀可能收不到最後一次
+     * mousemove，圖會停在差一格的位置。記 pendingX 並在 rAF 裡
+     * 用最後值補畫，才不會有「放手後圖再跳一格」的收尾修正。
+     */
+    function scheduleDrag(clientX) {
+      if (!dragState.active) return;
+      dragState.pendingX = clientX;
+      if (dragState.raf) return;
+      dragState.raf = requestAnimationFrame(function () {
+        dragState.raf = 0;
+        onDrag(dragState.pendingX);
+      });
+    }
+
     function onDragEnd() {
       if (!dragState.active) return;
       dragState.active = false;
+      dragState.moved = false;
       cv.classList.remove('dragging');
+      /* 還有一幀沒跑完：取消它，但先把最後座標補上，
+         否則整套拖曳的位移會少最後一次事件。 */
+      if (dragState.raf) {
+        cancelAnimationFrame(dragState.raf);
+        dragState.raf = 0;
+        onDrag(dragState.pendingX);
+      }
     }
 
     cv.addEventListener('mousedown', function (e) {
       if (e.button !== 0) return;
       /*
-       * 主要手勢讓給「區域選取」。
+       * 手勢分工（WB-20261206-02 · R3-B 改版）。
        *
-       * 舊版：左鍵拖曳 = 平移。
-       * 新版：左鍵拖曳 = 在圖上框選一段（range-analysis.js 處理），
-       *       只有按住 Alt 時才是平移。
+       *   工具關閉 · 無 Shift  → 左鍵拖曳＝平移        ← 預設
+       *   工具關閉 · 有 Shift  → 左鍵拖曳＝框選（讓給 range-analysis）
+       *   工具開啟 · 無 Alt    → 左鍵拖曳＝框選（讓給 range-analysis）
+       *   工具開啟 · 有 Alt    → 左鍵拖曳＝平移
        *
-       * 為什麼是 Alt 而不是 Shift：Alt+拖曳在 GIS 與設計工具裡
-       * 是「平移」的通用習慣，Shift 則多半是「加選」。而且
-       * 「想框一段」的頻率遠高於「想平移」，讓框選拿走主手勢合理。
+       * ── 為什麼預設改成平移 ──────────────────────────────
+       * 看盤時最常做的是「把圖往前後推一點」，框選是要先想好問題的
+       * 低頻動作。舊版把主手勢讓給框選，等於每次平移都要記得按 Alt。
        *
-       * 這裡不呼叫 onDragStart 就代表完全不介入，事件會照常
-       * 流向 range-analysis 的 pointerdown 處理器。
+       * ── 為什麼不按 Shift 就完全不介入 ────────────────────
+       * 這裡若不呼叫 onDragStart，事件會照常流向 range-analysis 的
+       * pointerdown；而 pointerdown **比 mousedown 更早**。所以實際
+       * 決策權在 range-analysis.beginDrag()：它對「工具關閉且無 Shift」
+       * 直接回 false（不安靜跳提示），才會輪到這裡接管平移。
+       * 兩邊的條件必須一致，改一邊就要改另一邊。
        */
-      if (!e.altKey) return;
+      var toolOn = !!(window.SA && SA.rangeAnalysis
+        && typeof SA.rangeAnalysis.isToolOn === 'function'
+        && SA.rangeAnalysis.isToolOn());
+      var wantPan = toolOn ? !!e.altKey : !e.shiftKey;
+      if (!wantPan) return;
       if (onDragStart(e.clientX)) e.preventDefault();
     });
     window.addEventListener('mouseup', onDragEnd);
     window.addEventListener('mousemove', function (e) {
-      if (dragState.active) onDrag(e.clientX);
+      if (dragState.active) scheduleDrag(e.clientX);
     });
+
+    /* ---------------- 全螢幕（容器級，不用 Fullscreen API） ----------------
+     *
+     * ── 為什麼不是 element.requestFullscreen() ────────────────
+     * 1. 各家瀏覽器離開全螢幕的時機不一致（Esc／系統手勢／切換 App），
+     *    而圖表**離開後必須重算 canvas 尺寸**。時機不可靠就會留下一張
+     *    按舊尺寸畫的圖，比不支援全螢幕更糟。
+     * 2. iOS Safari 對非 video 元素支援不完整。
+     * 3. #raPanel（z-index 58）與 #chartTooltip 都必須在全螢幕之上可見；
+     *    用 class 控制堆疊脈絡，比跨 top-layer 可預期。
+     *
+     * 代價：技術上不是「真全螢幕」（還看得到瀏覽器網址列）。對「把圖
+     * 看大、把其他卡片讓開」這個目的夠用，且跨瀏覽器行為一致。
+     */
+    var fsOn = false;
+
+    function fsCard() {
+      return document.querySelector('#panel-tech .chart-card') || document.querySelector('.chart-card');
+    }
+
+    function fsApply(on) {
+      var card = fsCard();
+      if (!card) return;
+      fsOn = !!on;
+      card.classList.toggle('is-fs', fsOn);
+      document.body.classList.toggle('is-chart-fs', fsOn);
+
+      var b = $('chartFsBtn');
+      if (b) {
+        b.setAttribute('aria-pressed', fsOn ? 'true' : 'false');
+        b.title = fsOn ? '退出全螢幕（F 或 Esc）' : '全螢幕（F）';
+      }
+
+      /* 尺寸變了。等一幀讓 layout 落地再重繪：同一個 frame 內讀
+         clientHeight 會拿到切換前的值，畫出來的比例會是錯的。 */
+      requestAnimationFrame(function () {
+        if (state.data) {
+          drawChart();
+          layoutFibLabels();
+        }
+        /* 通知其他監聽 resize 的模組（range-analysis 的選取底色是
+           fixed 定位，不會自己跟著圖走）。用真的 resize 事件而不是
+           各別呼叫它們的私有函式，才不會多一套耦合。 */
+        try { window.dispatchEvent(new Event('resize')); } catch (e) { /* 舊瀏覽器忽略 */ }
+      });
+    }
+
+    function fsToggle() { fsApply(!fsOn); }
+
+    var fsBtn = $('chartFsBtn');
+    if (fsBtn) {
+      fsBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        fsToggle();
+      });
+    }
+
+    /* F 切換全螢幕。與 A／R 同樣的守門：輸入框內、組合鍵一律不攔。 */
+    document.addEventListener('keydown', function (e) {
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== 'f' && e.key !== 'F') return;
+      var cvEl = $('priceChart');
+      if (!cvEl || !cvEl.offsetParent) return;   /* 不在技術分頁就不搶按鍵 */
+      e.preventDefault();
+      fsToggle();
+    });
+
+    /* Esc 分層退出：先關 #raPanel，再退全螢幕。
+     *
+     * ── 為什麼要 capture 階段 ────────────────────────────────
+     * range-analysis.js 也有一個 document 的 Esc 監聽（bubble 階段）
+     * 負責關面板。若兩個都在 bubble 階段，誰先跑取決於註冊順序；
+     * 而「先關面板」的判斷必須在面板還開著的時候做，否則同一按
+     * 就會一次退兩層。
+     *
+     * capture 階段在 document 上一定比 bubble 階段早，所以在這裡
+     * 看到 #raPanel 還開著 → 直接放行，讓 range-analysis 去關它。
+     * 第二次 Esc 時面板已關 → 才輪到退出全螢幕。 */
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !fsOn) return;
+      var p = $('raPanel');
+      /* ⚠ 不能用 offsetParent 判斷可見：#raPanel 是 position:fixed，
+         fixed 元素的 offsetParent 恆為 null —— 用這個條件會把「開著的
+         面板」一律當成關著，於是第一次 Esc 就同時退兩層。改用
+         hidden 屬性 + 實際高度。 */
+      if (p && !p.hidden && p.getBoundingClientRect().height > 0) return;   /* 這一按是給面板的 */
+      e.preventDefault();
+      fsApply(false);
+    }, true);
 
     /* ---------------- 觸控雙指縮放 / 單指平移 ---------------- */
     var touchState = {
