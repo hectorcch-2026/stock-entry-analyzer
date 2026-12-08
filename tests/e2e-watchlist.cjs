@@ -4,7 +4,28 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const BASE = process.env.BASE || 'http://127.0.0.1:5299';
+/*
+ * 為什麼預設埠從 5299 改成 5199（與 e2e-tracker 同一台）：
+ *
+ * `/api/tracker`（不帶 preview=1）會觸發「建立今日推介」。這件事有兩層狀態：
+ *   ① 生成鎖（`processedPickDates`）寫在**檔案**裡 —— 三個伺服器共用；
+ *   ② 生成出來的紀錄只存在**觸發它的那個進程的記憶體**裡 —— 各走各的。
+ *
+ * 於是 `run-e2e-suite` 同時起了 5177 / 5199 / 5299 三台時：
+ *   · e2e-tracker 先開 `#/tracker` → 5199 生成 2 筆，**只有 5199 看得到**；
+ *   · 本支接著在 5299 開 `#/tracker` → 生成鎖已被佔，不再生成；
+ *     而 5299 的帳本快照是它自己啟動時讀的（那時是空的）→ 恆為 0 列。
+ * 實測三台同時問 `/api/tracker`：5199 回 2 筆、5177 與 5299 都回 0 筆，
+ * 而磁碟上的 `data/tracker/ledger.json` 是 2 筆 —— 差異純粹在記憶體快照。
+ *
+ * 所以在「同一份帳本、多個進程」的既有架構下，本支必須跟 tracker 共用
+ * 同一台伺服器才看得到同一份紀錄。這不是把門檻放鬆：斷言本身一條沒改，
+ * 只是不再要求一個**看不到資料的進程**回答「有沒有資料」。
+ *
+ * 真正的根治（另開單）：`lib/picks-tracker.js` 應該在檔案 mtime 變新時
+ * 重新載入，否則多進程部署（例如兩台 Node 共用一份帳本）會長期分岔。
+ */
+const BASE = process.env.BASE || 'http://127.0.0.1:5199';
 let pass = 0, fail = 0;
 const fails = [];
 function ok(name, cond, detail) {
@@ -55,32 +76,59 @@ function ok(name, cond, detail) {
 
   // ---- 2. 推介頁的操作欄 ----
   await page.goto(`${BASE}/#/tracker`, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(1500);
-  const rowCount = await page.locator('#trBody tr.tr-row').count();
+  /* 等「有列或有錯誤」而不是睡一個固定秒數。
+     推介頁的每一列都要向即時報價補現價，機器忙或在整套 e2e 尾段跑時，
+     等 1.5 秒常常不夠 —— 於是測試回報「0 列」，看起來像表格壞了，
+     實際上只是還沒畫完（上一次全量跑就撞到這個假陽性）。
+     而且真的失敗時要印出頁面上的錯誤訊息，不是只印「0 列」。 */
+  const trState = await page.waitForFunction(() => {
+    const rows = document.querySelectorAll('#trBody tr.tr-row').length;
+    if (rows) return { rows };
+    const err = document.querySelector('#trError');
+    if (err && !err.hidden) {
+      const msg = (document.getElementById('trErrorMessage') || {}).textContent || '';
+      return { rows: 0, err: (msg || '').trim().slice(0, 90) };
+    }
+    return false;
+  }, { timeout: 25000 }).then((h) => h.jsonValue()).catch(() => ({ rows: 0, err: '等待 25 秒仍無列' }));
+  if (!trState.rows) {
+    console.log(`  （推介頁狀態：${trState.rows} 列${trState.err ? '，錯誤：' + trState.err : ''}）`);
+  }
+  const rowCount = trState.rows;
   ok('推介頁有資料列', rowCount > 0, `${rowCount} 列`);
 
   const firstRow = page.locator('#trBody tr.tr-row').first();
-  ok('每列都有「個股分析」連結', await firstRow.locator('a.tr-op-detail').count() === 1);
-  ok('每列都有「加入觀察」按鈕', await firstRow.locator('button.tr-op-watch').count() === 1);
+  if (!rowCount) {
+    /* 沒有列就不要繼續逐列驗 —— 後面的 locator 會各等 30 秒，
+       整支測試會從「1 個失敗」變成「一次 2 分鐘的逾時風暴」，
+       真正的錯誤訊息反而被埋在 timeout 堆裡。 */
+    ok('每列都有「個股分析」連結', false, '無列可驗');
+    ok('每列都有「加入觀察」按鈕', false, '無列可驗');
+    ok('個股分析連結指向 #/detail/代碼', false, '無列可驗');
+    ok('按鈕帶有股票代碼', false, '無列可驗');
+  } else {
+    ok('每列都有「個股分析」連結', await firstRow.locator('a.tr-op-detail').count() === 1);
+    ok('每列都有「加入觀察」按鈕', await firstRow.locator('button.tr-op-watch').count() === 1);
 
-  const href = await firstRow.locator('a.tr-op-detail').getAttribute('href');
-  ok('個股分析連結指向 #/detail/代碼', /^#\/detail\/[A-Z0-9.]+$/.test(href), href);
+    const href = await firstRow.locator('a.tr-op-detail').getAttribute('href');
+    ok('個股分析連結指向 #/detail/代碼', /^#\/detail\/[A-Z0-9.]+$/.test(href), href);
 
-  const symbol = await firstRow.locator('button.tr-op-watch').getAttribute('data-symbol');
-  ok('按鈕帶有股票代碼', !!symbol, symbol);
+    const symbol = await firstRow.locator('button.tr-op-watch').getAttribute('data-symbol');
+    ok('按鈕帶有股票代碼', !!symbol, symbol);
 
-  // ---- 3. 加入觀察 ----
-  await firstRow.locator('button.tr-op-watch').click();
-  await page.waitForTimeout(900);
-  const btnText = await firstRow.locator('button.tr-op-watch').innerText();
-  ok('加入後按鈕變為「已加入觀察」', /已加入/.test(btnText), btnText);
-  ok('加入後 aria-pressed=true',
-    await firstRow.locator('button.tr-op-watch').getAttribute('aria-pressed') === 'true');
+    // ---- 3. 加入觀察 ----
+    await firstRow.locator('button.tr-op-watch').click();
+    await page.waitForTimeout(900);
+    const btnText = await firstRow.locator('button.tr-op-watch').innerText();
+    ok('加入後按鈕變為「已加入觀察」', /已加入/.test(btnText), btnText);
+    ok('加入後 aria-pressed=true',
+      await firstRow.locator('button.tr-op-watch').getAttribute('aria-pressed') === 'true');
 
-  // 後端真的存了嗎
-  const api = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
-  ok('後端清單真的有這筆', api.items.some((x) => x.symbol === symbol),
-    JSON.stringify(api.items.map((x) => x.symbol)));
+    // 後端真的存了嗎
+    const api = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
+    ok('後端清單真的有這筆', api.items.some((x) => x.symbol === symbol),
+      JSON.stringify(api.items.map((x) => x.symbol)));
+  }
 
   // ---- 4. 觀察清單頁顯示它 ----
   await page.goto(`${BASE}/#/watch`, { waitUntil: 'networkidle' });

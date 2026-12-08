@@ -84,6 +84,37 @@ function ok(cond, name, detail) {
     return Math.round((new Date(g.last) - new Date(g.first)) / 86400000);
   };
 
+  /**
+   * 等「事實」，不等「時鐘」。
+   *
+   * 這裡原本是幾個固定 `waitForTimeout(600 / 900 / 3500)`。單獨跑時綽綽有餘，
+   * 但它們在**整套 29 支的尾段**會不夠：5y 日線要 1254 根，走的是
+   * 「首選源 → 備援源」的降級鏈，同時還有別的瀏覽器在跑時實測會超過 3.5 秒。
+   * 於是斷言讀到的是 `正在載入 5 年 資料…`，失敗訊息長得像產品壞了，
+   * 其實只是我等得比機器慢。
+   *
+   * 改成輪詢 `__geom`：條件成立就往下走，不成立才在 timeout 後失敗，
+   * 而且會把「最後一次看到的 n / range / status」印出來，讓失敗訊息自己說明
+   * 「是取數沒回來，還是真的畫錯」。
+   *
+   * 注意：**所有門檻一條都沒動**（120 根、>1000 根、5y 標示、跨度天數），
+   * 只是不再用秒數去猜它什麼時候完成。
+   */
+  async function waitFact(fn, label, timeout = 20000) {
+    const t0 = Date.now();
+    let last = await geom();
+    while (Date.now() - t0 < timeout) {
+      if (fn(last)) return last;
+      await page.waitForTimeout(120);
+      last = await geom();
+    }
+    console.log(
+      `  · ${label} 等逾時（${timeout}ms）：n=${last && last.n} `
+      + `range=${last && last.range} tf=${last && last.tf} `
+      + `status="${last && String(last.status).trim().slice(0, 40)}"`);
+    return last;
+  }
+
   try {
     /* ══════════════ A. 按鈕存在且預設日線 ══════════════ */
     console.log('\nA. 週期按鈕');
@@ -129,9 +160,8 @@ function ok(cond, name, detail) {
     console.log('\nB. 切到週線');
 
     await page.click('.tf-btn[data-tf="week"]');
-    await page.waitForTimeout(900);
 
-    const week = await geom();
+    const week = await waitFact((g) => g.tf === 'week' && g.n === 120, '週線 120 根');
     ok(week.tf === 'week', `按鈕狀態為 week（實得 ${week.tf}）`);
     /*
      * 這是本測試的核心斷言：根數必須真的變了。
@@ -154,9 +184,8 @@ function ok(cond, name, detail) {
     console.log('\nC. 切回日線');
 
     await page.click('.tf-btn[data-tf="day"]');
-    await page.waitForTimeout(900);
 
-    const back = await geom();
+    const back = await waitFact((g) => g.tf === 'day' && g.n === 250, '切回日線 250 根');
     ok(back.tf === 'day', '按鈕狀態回到 day');
     ok(back.n === 250, `實際回到 250 根日線（實得 ${back.n}）`);
     ok(back.first === day0.first && back.last === day0.last,
@@ -166,11 +195,14 @@ function ok(cond, name, detail) {
     console.log('\nD. 週線下載長區間的狀態文案');
 
     await page.click('.tf-btn[data-tf="week"]');
-    await page.waitForTimeout(600);
+    await waitFact((g) => g.tf === 'week' && g.n === 120, '週線 120 根（D 前置）');
     await page.click('.range-btn[data-range="5y"]');
-    await page.waitForTimeout(3500);
 
-    const mix = await geom();
+    /* 這個狀態文案是「日線已備妥、但主體仍是週線」的唯一證據；
+       等它出現，而不是等 3.5 秒。 */
+    const mix = await waitFact(
+      (g) => /週線/.test(g.status) && /已備妥/.test(g.status),
+      '5y 週線狀態文案');
     /*
      * 週線優先於 kline（見 drawChart 的序列優先序），所以圖上仍是 120 根週線。
      * 這不是 bug，是設計；但狀態文字必須說清楚，否則使用者會以為在看 1255 根日線。
@@ -183,9 +215,10 @@ function ok(cond, name, detail) {
     console.log('\nE. 切回日線套用 5y');
 
     await page.click('.tf-btn[data-tf="day"]');
-    await page.waitForTimeout(900);
 
-    const day5y = await geom();
+    /* 5y 的日線序列有 1254 根，是這支測試裡最慢的一次取數。
+       等「根數 >1000 且區間 5y」真的成立，再讀幾何。 */
+    const day5y = await waitFact((g) => g.n > 1000 && g.range === '5y', '切回日線的 5y 序列');
     ok(day5y.n > 1000, `切回日線後畫出 5y 的長序列（實得 ${day5y.n} 根）`);
     ok(day5y.range === '5y', `區間按鈕仍標示 5y（實得 ${day5y.range}）`);
     ok(spanDays(day5y) > 1700,
@@ -196,9 +229,8 @@ function ok(cond, name, detail) {
     console.log('\nF. 回到 1y');
 
     await page.click('.range-btn[data-range="1y"]');
-    await page.waitForTimeout(800);
 
-    const y1 = await geom();
+    const y1 = await waitFact((g) => g.n === 250 && g.tf === 'day', '回到 1y 250 根');
     ok(y1.n === 250, `回到 250 根（實得 ${y1.n}）`);
     ok(y1.tf === 'day', '週期仍是日線');
 

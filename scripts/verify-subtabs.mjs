@@ -124,24 +124,52 @@ async function clickTab(name) {
   await page.waitForTimeout(220);
 }
 await clickTab('tech');
-const techVisible = await page.evaluate(() => ({
-  tech: !document.getElementById('panel-tech').hidden,
-  decision: !document.getElementById('panel-decision').hidden,
-  hasChart: !!document.querySelector('#panel-tech .chart-card'),
-}));
+/* ── 圖卡位置為什麼要在兩個容器裡找 ──────────────────────────
+   看盤工作台（`cockpit.js`，≥1181px）依 `WB-20261206-06` §P0-1 把
+   `.chart-card` 以 appendChild **搬進常駐的 `#cockpitChart`**，
+   `#panel-tech` 只留其餘 8 張卡。這是刻意的版面規格：
+   切到決策／財報／新聞頁時圖表仍然在畫面上。
+   所以「技術頁有沒有走勢圖卡」問的其實是**這台裝置上有沒有那張圖**，
+   不是它掛在哪個 DOM 分支 —— 但位置仍要驗，否則搬移失敗（卡被搬到
+   看不見的地方）也會判定通過。兩個都查：
+     · 圖卡存在且可見（任一容器）
+     · 桌機必須在 `#cockpitChart`；手機（≤820px）必須仍在 `#panel-tech` */
+const techVisible = await page.evaluate(() => {
+  const card = document.querySelector('.chart-card');
+  const inPanel = !!document.querySelector('#panel-tech .chart-card');
+  const inCockpit = !!document.querySelector('#cockpitChart .chart-card');
+  const r = card ? card.getBoundingClientRect() : null;
+  return {
+    tech: !document.getElementById('panel-tech').hidden,
+    decision: !document.getElementById('panel-decision').hidden,
+    hasChart: !!card && !!r && r.width > 200,
+    inPanel, inCockpit,
+    cockpit: document.body.classList.contains('is-cockpit'),
+    where: inCockpit ? '#cockpitChart' : (inPanel ? '#panel-tech' : '無容器'),
+  };
+});
 rec('切到技術頁後決策頁隱藏', techVisible.tech && !techVisible.decision);
-rec('技術頁含走勢圖卡', techVisible.hasChart);
+rec('技術頁含走勢圖卡', techVisible.hasChart, techVisible.where);
+rec('桌機圖卡在常駐主圖區（cockpit）',
+  techVisible.cockpit ? techVisible.inCockpit : techVisible.inPanel,
+  `cockpit=${techVisible.cockpit} inCockpit=${techVisible.inCockpit} inPanel=${techVisible.inPanel}`);
 
 // Canvas 必須有實際尺寸，否則等於圖表空白
 const canvasSize = await page.evaluate(() => {
-  const c = document.querySelector('#panel-tech canvas');
+  /* #priceChart 本身就是 <canvas>（app.js drawChart 直接對它 getContext）。
+     用 id 鎖定而不是靠祖先選擇器：圖卡搬過家，祖先會變，id 不會。 */
+  const c = document.getElementById('priceChart') || document.querySelector('.chart-card canvas');
   if (!c) return null;
   const r = c.getBoundingClientRect();
-  return { w: Math.round(r.width), h: Math.round(r.height) };
+  return {
+    w: Math.round(r.width), h: Math.round(r.height),
+    visible: !!c.getClientRects().length,
+    parent: c.closest('.chart-card') ? (c.closest('.chart-card').parentElement.id || 'panel') : null,
+  };
 });
 rec('切到技術頁後 Canvas 有實際尺寸',
   !!canvasSize && canvasSize.w > 200 && canvasSize.h > 100,
-  canvasSize ? `${canvasSize.w}×${canvasSize.h}` : '找不到 canvas');
+  canvasSize ? `${canvasSize.w}×${canvasSize.h}（${canvasSize.parent}）` : '找不到 canvas');
 
 await clickTab('fund');
 const fundVis = await page.evaluate(() => {
@@ -248,6 +276,29 @@ rec('分頁按鈕高度足夠觸控（≥40px）', mobile.btnH >= 40, `${mobile.
 const noHScroll = await mp.evaluate(() =>
   document.documentElement.scrollWidth <= window.innerWidth + 2);
 rec('頁面不出現水平滾動', noHScroll);
+
+/* 手機是 WB-20261206-06 的紅線：≤820px 完全保持現狀。
+   最容易被「桌機搬移 + 卸載」這一組改動弄壞的不是樣式，而是
+   「圖卡沒搬回來」——卸載時少還原一個節點，畫面會空白但 console 全乾淨。
+   注意要先切到技術頁再量：圖卡在 `#panel-tech` 裡，而該面板預設
+   hidden，量到 0×0 是正確結果，不是圖卡不見了。 */
+await mp.click('.sub-tab[data-tab="tech"]');
+await mp.waitForTimeout(500);
+const mobileChart = await mp.evaluate(() => {
+  const card = document.querySelector('.chart-card');
+  const r = card ? card.getBoundingClientRect() : null;
+  return {
+    cockpit: document.body.classList.contains('is-cockpit'),
+    inPanel: !!document.querySelector('#panel-tech .chart-card'),
+    cockpitZone: !!document.getElementById('cockpitChart'),
+    visible: r ? r.width > 100 && r.height > 100 : false,
+  };
+});
+rec('手機不啟用看盤工作台', mobileChart.cockpit === false && mobileChart.cockpitZone === false,
+  `cockpit=${mobileChart.cockpit} zone=${mobileChart.cockpitZone}`);
+rec('手機圖卡仍在技術頁內且可見',
+  mobileChart.inPanel && mobileChart.visible,
+  `inPanel=${mobileChart.inPanel} visible=${mobileChart.visible}`);
 
 /* ============================================================
    結果

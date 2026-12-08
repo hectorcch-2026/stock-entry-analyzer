@@ -2891,6 +2891,13 @@
      順序顛倒會讓左欄第一次渲染時 SA.watchlist 還是 undefined，
      於是常駐清單永遠空白（且不會報錯）。 -->
 <script src="/pulse.js"></script>
+<!-- 圖表優先看盤工作台（WB-20261206-06）。
+     必須排在 app.js（讀 SA.state / SA.redrawChart）、common.js
+     （SA.onRoute / SA.navigate）與 pulse.js（#railWtList 已建好）
+     之後；它只搬既有節點，不建立任何新的圖表或清單渲染邏輯。
+     ⚠ 合併時記得把 /cockpit.js 加進 sw.js 的 SHELL_ASSETS 並升版
+       —— 本單依工單要求不動 sw.js，否則舊快取會缺這一支。 -->
+<script src="/cockpit.js"></script>
 <!-- 主頁（#/home）。必須排在 common.js 之後（用 SA.onRoute 註冊）
      且排在 pulse.js 之後：左欄點擊委派依賴 #railLeft 已存在的結構，
      而 #railLeft 是靜態 HTML、由 pulse.js 負責填內容。 -->

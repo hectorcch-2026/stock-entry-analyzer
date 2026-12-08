@@ -948,8 +948,17 @@
  *   · tests/e2e-zoombar-layout.cjs 增 E 段：把「載入即同步」
  *     與四顆鈕的停用狀態變成契約（共 22 條斷言，全離線）。
  *   · 升版理由同上：app.js 檔名沒變。
+ *
+ * v1.0.75（WB-20261206-06 · 圖表優先看盤工作台）
+ *   · 新增 public/cockpit.js（桌機主圖常駐／分屏／左工具欄／右欄三態）。
+ *   · 為什麼本單要自己升版，而不是照派工單「留待合併統一升版」：
+ *     tests/static-contracts-unit.cjs 有硬契約 —— index.html 每一個
+ *     <script src> 都必須出現在 SHELL_ASSETS 裡，而 cockpit.js 一定
+ *     要進 SHELL_ASSETS（否則離線時整個工作台不存在，線上也會因
+ *     舊 shell 快取而載不到）。既然這一行非改不可，VERSION 就跟著升：
+ *     不改版號＝已安裝的使用者永遠拿到舊 shell＋舊 styles.css。
  * ============================================================ */
-const VERSION = 'v1.0.74';
+const VERSION = 'v1.0.75';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
@@ -1004,6 +1013,9 @@ const SHELL_ASSETS = [
      漏收的後果是離線開任何一頁時上欄與左欄一起消失——
      而它們不是「某一頁的功能」，是介面外框，缺了會讓人以為網站壞了。 */
   '/pulse.js',
+  /* 看盤工作台：搬移主圖與右欄三態。缺它的後果是「離線時整頁退回舊版面」
+     ——不是壞掉，而是回到沒有工作台的樣子，最容易誤判成「快取沒更新」。 */
+  '/cockpit.js',
   /* 主頁（#/home）。
      必須預快取：它是規格 §2 的模組一，也是導覽列的第一項。
      漏收的後果特別糟 —— #viewHome 的**骨架是靜態 HTML**，

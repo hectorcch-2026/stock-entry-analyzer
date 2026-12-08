@@ -74,10 +74,13 @@ function ok(cond, name, detail) {
     if (!b) return null;
     return {
       exists: true,
-      /* v1.0.72 起它從圖層 <details> 搬到 #zoomBar（與縮放鈕同列）。
+      /* v1.0.72 起它從圖層 <details> 搬到 #zoomBar（與縮放鈕同列）；
+         v1.0.75（06 看盤工作台）桌機再搬到左側 #cockpitTools 的「互動」組
+         ——同一顆按鈕、同一個 id、同一個 aria-pressed，只是位置變了。
          驗的是「在哪一個容器」，不是「還在原來那個容器」——
-         位置是這次刻意改的，測試若鎖死舊位置就會擋住正確的改動。 */
+         位置是刻意改的，測試若鎖死舊位置就會擋住正確的改動。 */
       inZoomBar: !!b.closest('#zoomBar'),
+      inCockpitTools: !!b.closest('#cockpitTools'),
       stillInLayers: !!b.closest('#chartLayers'),
       hasDataOverlay: b.hasAttribute('data-overlay'),
       pressed: b.getAttribute('aria-pressed'),
@@ -91,7 +94,9 @@ function ok(cond, name, detail) {
     };
   });
   ok(!!btn && btn.exists, '#raToolBtn 存在');
-  ok(btn && btn.inZoomBar, '按鈕位於 #zoomBar（與縮放／全螢幕鈕同一列）', btn && String(btn.inZoomBar));
+  ok(btn && (btn.inZoomBar || btn.inCockpitTools),
+    '按鈕位於工具列（桌機 cockpit 左欄）或 #zoomBar（其他寬度）',
+    btn && ('zoomBar=' + btn.inZoomBar + ' cockpitTools=' + btn.inCockpitTools));
   ok(btn && btn.stillInLayers === false, '已不在收合的圖層 <details> 內（不必開兩層才搆得到）');
   ok(btn && btn.hasDataOverlay === false, '工具鈕刻意不帶 data-overlay（避免被 app.js 當成圖層 toggle）');
   ok(btn && /AI 分析/.test(btn.text), '按鈕文字為「AI 分析」', btn && btn.text);

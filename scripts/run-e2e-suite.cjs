@@ -135,6 +135,11 @@ const DEFAULT_E2E = [
      下方內容整段下移）。這支自帶 fixtures、完全離線 ——
      版面契約與今天的股價無關，不該因為連不到行情而紅掉。 */
   'tests/e2e-zoombar-layout.cjs',
+  /* v1.0.75（WB-20261206-06）：圖表優先看盤工作台的版面契約 ——
+     主圖常駐（下艙捲到底 top 不動）、分屏 32–78% 與持久化、右欄三態、
+     `[`／`]`／`W` 鍵位、以及手機與平板完全不進入 cockpit。
+     自帶 fixtures，零外網。 */
+  'tests/e2e-cockpit.mjs',
   'scripts/verify-subtabs.mjs',
 ];
 
