@@ -55,32 +55,59 @@ function ok(name, cond, detail) {
 
   // ---- 2. 推介頁的操作欄 ----
   await page.goto(`${BASE}/#/tracker`, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(1500);
-  const rowCount = await page.locator('#trBody tr.tr-row').count();
+  /* 等「有列或有錯誤」而不是睡一個固定秒數。
+     推介頁的每一列都要向即時報價補現價，機器忙或在整套 e2e 尾段跑時，
+     等 1.5 秒常常不夠 —— 於是測試回報「0 列」，看起來像表格壞了，
+     實際上只是還沒畫完（上一次全量跑就撞到這個假陽性）。
+     而且真的失敗時要印出頁面上的錯誤訊息，不是只印「0 列」。 */
+  const trState = await page.waitForFunction(() => {
+    const rows = document.querySelectorAll('#trBody tr.tr-row').length;
+    if (rows) return { rows };
+    const err = document.querySelector('#trError');
+    if (err && !err.hidden) {
+      const msg = (document.getElementById('trErrorMessage') || {}).textContent || '';
+      return { rows: 0, err: (msg || '').trim().slice(0, 90) };
+    }
+    return false;
+  }, { timeout: 25000 }).then((h) => h.jsonValue()).catch(() => ({ rows: 0, err: '等待 25 秒仍無列' }));
+  if (!trState.rows) {
+    console.log(`  （推介頁狀態：${trState.rows} 列${trState.err ? '，錯誤：' + trState.err : ''}）`);
+  }
+  const rowCount = trState.rows;
   ok('推介頁有資料列', rowCount > 0, `${rowCount} 列`);
 
   const firstRow = page.locator('#trBody tr.tr-row').first();
-  ok('每列都有「個股分析」連結', await firstRow.locator('a.tr-op-detail').count() === 1);
-  ok('每列都有「加入觀察」按鈕', await firstRow.locator('button.tr-op-watch').count() === 1);
+  if (!rowCount) {
+    /* 沒有列就不要繼續逐列驗 —— 後面的 locator 會各等 30 秒，
+       整支測試會從「1 個失敗」變成「一次 2 分鐘的逾時風暴」，
+       真正的錯誤訊息反而被埋在 timeout 堆裡。 */
+    ok('每列都有「個股分析」連結', false, '無列可驗');
+    ok('每列都有「加入觀察」按鈕', false, '無列可驗');
+    ok('個股分析連結指向 #/detail/代碼', false, '無列可驗');
+    ok('按鈕帶有股票代碼', false, '無列可驗');
+  } else {
+    ok('每列都有「個股分析」連結', await firstRow.locator('a.tr-op-detail').count() === 1);
+    ok('每列都有「加入觀察」按鈕', await firstRow.locator('button.tr-op-watch').count() === 1);
 
-  const href = await firstRow.locator('a.tr-op-detail').getAttribute('href');
-  ok('個股分析連結指向 #/detail/代碼', /^#\/detail\/[A-Z0-9.]+$/.test(href), href);
+    const href = await firstRow.locator('a.tr-op-detail').getAttribute('href');
+    ok('個股分析連結指向 #/detail/代碼', /^#\/detail\/[A-Z0-9.]+$/.test(href), href);
 
-  const symbol = await firstRow.locator('button.tr-op-watch').getAttribute('data-symbol');
-  ok('按鈕帶有股票代碼', !!symbol, symbol);
+    const symbol = await firstRow.locator('button.tr-op-watch').getAttribute('data-symbol');
+    ok('按鈕帶有股票代碼', !!symbol, symbol);
 
-  // ---- 3. 加入觀察 ----
-  await firstRow.locator('button.tr-op-watch').click();
-  await page.waitForTimeout(900);
-  const btnText = await firstRow.locator('button.tr-op-watch').innerText();
-  ok('加入後按鈕變為「已加入觀察」', /已加入/.test(btnText), btnText);
-  ok('加入後 aria-pressed=true',
-    await firstRow.locator('button.tr-op-watch').getAttribute('aria-pressed') === 'true');
+    // ---- 3. 加入觀察 ----
+    await firstRow.locator('button.tr-op-watch').click();
+    await page.waitForTimeout(900);
+    const btnText = await firstRow.locator('button.tr-op-watch').innerText();
+    ok('加入後按鈕變為「已加入觀察」', /已加入/.test(btnText), btnText);
+    ok('加入後 aria-pressed=true',
+      await firstRow.locator('button.tr-op-watch').getAttribute('aria-pressed') === 'true');
 
-  // 後端真的存了嗎
-  const api = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
-  ok('後端清單真的有這筆', api.items.some((x) => x.symbol === symbol),
-    JSON.stringify(api.items.map((x) => x.symbol)));
+    // 後端真的存了嗎
+    const api = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
+    ok('後端清單真的有這筆', api.items.some((x) => x.symbol === symbol),
+      JSON.stringify(api.items.map((x) => x.symbol)));
+  }
 
   // ---- 4. 觀察清單頁顯示它 ----
   await page.goto(`${BASE}/#/watch`, { waitUntil: 'networkidle' });

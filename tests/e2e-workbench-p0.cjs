@@ -66,6 +66,13 @@ async function measure(browser, width, height) {
   await page.goto(BASE + '/', { waitUntil: 'networkidle', timeout: 60000 });
   // 給 pulse（一次 API 往返）與左欄（讀 SA.watchlist）時間就位
   await page.waitForTimeout(2000);
+  /* 桌機（≥1181px）會進「看盤工作台」：左欄由 300px 觀察清單換成 56px
+     工具欄（`cockpit.js`，WB-20261206-06 §P0-3）。它是在載入後才套版面，
+     和上面的固定等待是賽跑 —— 同一支測試會隨機器快慢量到 300 或 56，
+     變成忽綠忽紅的假陽性。這裡明確等到狀態穩定（或確認不會進）。 */
+  await page.waitForFunction(() => window.innerWidth < 1181
+    || document.body.classList.contains('is-cockpit'), { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(300);
 
   const info = await page.evaluate(() => {
     const de = document.documentElement;
@@ -96,11 +103,14 @@ async function measure(browser, width, height) {
     return {
       overflowX: de.scrollWidth - de.clientWidth,
       wbCols: wb ? getComputedStyle(wb).gridTemplateColumns : '',
+      cockpit: document.body.classList.contains('is-cockpit'),
       pulseHidden: pulse ? pulse.hidden : true,
       pulseItems: document.querySelectorAll('#pulseInner .pulse-item').length,
       pulseFirstSym: (document.querySelector('#pulseInner .pulse-key') || {}).textContent || '',
       railLeft: rect(railLeft),
       railLeftTransform: railLeft ? getComputedStyle(railLeft).transform : '',
+      /* 工作台的左欄是 #cockpitTools（#railLeft 在該版面 display:none） */
+      tools: rect(document.getElementById('cockpitTools')),
       railCenter: rect(document.getElementById('railCenter')),
       railRight: rect(railRight),
       railRightHidden: railRight ? railRight.hidden : true,
@@ -150,10 +160,24 @@ async function measure(browser, width, height) {
     const cols = info.wbCols.split(' ').map((v) => Math.round(parseFloat(v)));
     ok(info.overflowX === 0, '無水平溢出', `overflowX=${info.overflowX}`);
     ok(cols.length === 3, '三欄（grid 三段），實得 ' + cols.length);
-    ok(Math.abs(cols[0] - 300) <= 1, '左欄 300px', `實得 ${cols[0]}`);
+    /* 左欄寬度取決於版面對不對得上規格，而規格本身有兩套：
+       · 一般個股／預測頁（<1181px，或未進工作台）：300px 觀察清單欄
+       · 看盤工作台（≥1181px）：56px 圖示工具欄，觀察清單移到右欄
+         （WB-20261206-06 §P0-3-4「左欄騰出寬度」）
+       兩種都是「左欄就該是這個寬度」，量錯才是 bug。 */
+    const leftWant = info.cockpit ? 56 : 300;
+    ok(Math.abs(cols[0] - leftWant) <= 1,
+      `左欄 ${leftWant}px${info.cockpit ? '（工作台工具欄）' : ''}`,
+      `實得 ${cols[0]}（cockpit=${info.cockpit}）`);
     ok(Math.abs(cols[2] - 300) <= 1, '右欄 300px', `實得 ${cols[2]}`);
     ok(cols[1] > 600, '中欄 > 600px（主舞台不被夾死）', `實得 ${cols[1]}`);
-    ok(info.railLeft && info.railLeft.x < info.railCenter.x, '左欄在中欄左側');
+    /* 「左欄在中欄左側」要量真的在版面上的那個節點：
+       工作台版面下 #railLeft 是 display:none（rect 全 0），
+       拿它來比會變成 0 < x 的假通過。 */
+    const leftNode = info.cockpit ? info.tools : info.railLeft;
+    ok(leftNode && leftNode.w > 0 && info.railCenter && leftNode.x < info.railCenter.x,
+      '左欄在中欄左側',
+      `左欄 x=${leftNode ? leftNode.x : 'n/a'} w=${leftNode ? leftNode.w : 'n/a'}，中欄 x=${info.railCenter ? info.railCenter.x : 'n/a'}`);
     ok(info.railRight && info.railRight.x > info.railCenter.x, '右欄在中欄右側');
     ok(errors.length === 0, '無 JS 錯誤', errors.slice(0, 2).join(' | '));
   }
