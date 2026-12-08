@@ -6992,7 +6992,12 @@
     var fsOn = false;
 
     function fsCard() {
-      return document.querySelector('#panel-tech .chart-card') || document.querySelector('.chart-card');
+      /* 06（看盤工作台）把 .chart-card 搬進 #cockpitChart 之後，
+         `#panel-tech .chart-card` 這一條就查不到了。先看新容器，
+         再退回舊路徑 —— 兩者都指同一張卡，只是位置不同。 */
+      return document.querySelector('#cockpitChart .chart-card')
+        || document.querySelector('#panel-tech .chart-card')
+        || document.querySelector('.chart-card');
     }
 
     function fsApply(on) {

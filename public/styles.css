@@ -12261,3 +12261,329 @@ body.is-chart-fs #chartTooltip { z-index: 20; }
   #zoomBar > .zoom-label { left: 9px; }
   #zoomBar > .zoom-range { left: 56%; max-width: 41%; border-left: 1px solid var(--border); padding-left: 8px; }
 }
+
+/* ================================================================
+   圖表優先看盤工作台（WB-20261206-06 · 車道 C）
+   ================================================================
+
+   ── 為什麼全部包在 min-width:1181px ─────────────────────────
+   手機（≤820px）與平板（821–1180px）維持原狀是硬約束。這裡的每一條
+   規則都會改變主舞台結構，任何一條漏出斷點都會讓小螢幕破版。所以
+   統一掛在桌機斷點內，並由 cockpit.js 只在同一個斷點啟用搬移。
+
+   ── 為什麼靠 body.is-cockpit 而不是換一套 HTML ─────────────
+   要動的是「同一批節點的位置」，不是「另一份 DOM」。用一個 body 類別
+   開關，好處是：關掉就完全回到原樣，中間沒有第三種半套狀態。
+
+   ── 為什麼 #railRight 要用 (1,2,1) 才壓得過路由規則 ─────────
+   `.workbench[data-route="detail"] #railRight{display:none}` 是
+   (1,2,0)。看盤工作台在 detail 路由上**必須**有右欄，所以這條用
+   `body.is-cockpit .workbench #railRight`（1,2,1）並且寫在檔案最後。
+   ================================================================ */
+@media (min-width: 1181px) {
+
+  body.is-cockpit { overflow: hidden; }
+  body.ck-dragging { cursor: row-resize; user-select: none; }
+
+  body.is-cockpit .wrap {
+    max-width: min(96vw, 1840px);
+    padding: 8px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  body.is-cockpit .wrap > .pulse-bar {
+    flex: 0 0 auto;
+    /* ⚠ 必須解除 sticky：
+       `.pulse-bar` 的 `top: var(--header-h,62px)` 是為了「頁面捲動時
+       貼在頂欄下方」而寫的，它假設最近的捲動容器是視窗本身。
+       看盤工作台把 `.wrap` 變成 `overflow:hidden` 的捲動容器，
+       sticky 的 top 於是改成相對 `.wrap` 的頂端（y=62）計算，
+       上欄被推到 y=124，直接蓋住主圖的圖表頭與全螢幕鈕
+       （實測：點 #chartFsBtn 時 #pulseMeta 攔截了點擊）。
+       這一頁不需要 sticky——它根本不捲動。 */
+    position: static;
+    top: auto;
+  }
+
+  body.is-cockpit #railLeft { display: none; }
+
+  body.is-cockpit .workbench {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    align-items: stretch;
+    gap: 0 10px;
+    /* 左 56／中 彈性／右 300 —— 三種右欄狀態各一條，不用 CSS 變數
+       拼軌道數：軌道數一旦靠變數拼，hidden 時會留下 0 寬軌道＋gap，
+       中欄就會莫名其妙少 10px。 */
+    grid-template-columns: 56px minmax(0, 1fr) 300px;
+  }
+  body.is-cockpit .workbench[data-ck-left="expanded"] { grid-template-columns: 168px minmax(0, 1fr) 300px; }
+  body.is-cockpit .workbench[data-ck-right="mini"] { grid-template-columns: 56px minmax(0, 1fr) 96px; }
+  body.is-cockpit .workbench[data-ck-left="expanded"][data-ck-right="mini"] { grid-template-columns: 168px minmax(0, 1fr) 96px; }
+  body.is-cockpit .workbench[data-ck-right="hidden"] { grid-template-columns: 56px minmax(0, 1fr); }
+  body.is-cockpit .workbench[data-ck-left="expanded"][data-ck-right="hidden"] { grid-template-columns: 168px minmax(0, 1fr); }
+
+  body.is-cockpit .rail-center {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  /* ---------- ① 左側工具欄 ---------- */
+  .ck-tools {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 0;
+    padding: 8px 5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    overflow: visible;
+  }
+  .ck-tools-top, .ck-tools-bot { display: flex; flex-direction: column; gap: 4px; }
+  .ck-cap {
+    font-size: 10px; font-weight: 600; color: var(--text-3);
+    text-align: center; letter-spacing: .04em; padding: 2px 0;
+  }
+  .ck-tools.is-expanded .ck-cap { text-align: left; padding-left: 6px; }
+  .ck-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+  .ck-slot { display: flex; flex-direction: column; gap: 2px; }
+  .ck-t-btn {
+    width: 100%; display: flex; align-items: center; justify-content: center;
+    gap: 6px; padding: 6px 4px; border-radius: 8px;
+    border: 1px solid transparent; background: none;
+    font-size: 12px; color: var(--text-2); cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .ck-tools.is-expanded .ck-t-btn { justify-content: flex-start; padding: 6px 9px; }
+  .ck-t-btn:hover { background: var(--surface-2); color: var(--text); }
+  .ck-t-btn.is-on { background: var(--brand-soft); color: var(--brand); border-color: #bfdbfe; font-weight: 600; }
+  .ck-ico { font-size: 14px; line-height: 1; width: 18px; text-align: center; flex: none; }
+  .ck-lbl { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ck-tools.is-expanded .ck-lbl { display: inline; }
+
+  /* 模式預設集：從圖卡標題列搬來，收窄時仍要讀得懂四個字 */
+  .ck-tools .mode-group {
+    display: flex; flex-direction: column; gap: 2px;
+    width: 100%; margin: 0; padding: 0; border: 0; background: none;
+    border-radius: 0;
+  }
+  .ck-tools .mode-btn {
+    width: 100%; margin: 0; padding: 5px 4px;
+    font-size: 11.5px; line-height: 1.2; text-align: center;
+    border-radius: 7px; white-space: nowrap;
+  }
+  .ck-tools.is-expanded .mode-btn { text-align: left; padding-left: 8px; }
+
+  /* 圖層：`<details>` 原地升級成「浮層」——不新增按鈕、不改 JS 綁定 */
+  .ck-tools .chart-layers {
+    margin: 0; padding: 0; border: 0; background: none;
+    position: relative; width: 100%;
+  }
+  .ck-tools .chart-layers-sum {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 6px 4px; border-radius: 8px; font-size: 12px;
+    color: var(--text-2); background: none; border: 1px solid transparent;
+  }
+  .ck-tools .chart-layers-sum:hover { background: var(--surface-2); color: var(--text); }
+  .ck-tools .chart-layers[open] .chart-layers-sum { background: var(--brand-soft); color: var(--brand); border-color: #bfdbfe; }
+  .ck-tools .chart-layers-t, .ck-tools .chart-layers-c { display: none; }
+  .ck-tools .chart-layers-sum::after { content: '圖層'; }
+  .ck-tools.is-expanded .chart-layers-t { display: inline; }
+  .ck-tools.is-expanded .chart-layers-c { display: inline; }
+  .ck-tools.is-expanded .chart-layers-sum { justify-content: flex-start; padding-left: 9px; }
+  .ck-tools.is-expanded .chart-layers-sum::after { content: none; }
+
+  .ck-tools .chart-layers .tab-group {
+    position: absolute; left: calc(100% + 8px); top: 0; z-index: 60;
+    display: none; grid-template-columns: 1fr 1fr; gap: 6px;
+    width: 280px; margin: 0; padding: 10px;
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 10px; box-shadow: 0 14px 34px -8px rgba(16, 24, 40, .22);
+  }
+  .ck-tools .chart-layers[open] .tab-group { display: grid; }
+  .ck-tools .chart-layers .tab {
+    padding: 6px 4px; font-size: 12px; text-align: left;
+    border: 1px solid var(--border); background: var(--surface-2); border-radius: 7px;
+  }
+
+  /* AI 框選鈕：從 #zoomBar 搬進來（id 與 aria-pressed 都不變） */
+  .ck-tools .ck-ra-btn {
+    width: 100%; display: flex; align-items: center; justify-content: center;
+    gap: 5px; padding: 6px 4px; font-size: 11.5px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-2);
+  }
+  .ck-tools .ck-ra-btn .tab-tool-i { font-size: 13px; }
+  .ck-tools.is-expanded .ck-ra-btn { justify-content: flex-start; padding-left: 8px; }
+
+  /* ---------- ② 主圖區 + 拉桿 + 下艙 ---------- */
+  .ck-chart-zone {
+    flex: 0 0 60%;
+    min-height: 230px;
+    display: flex;
+    overflow: hidden;
+  }
+  .ck-chart-zone .chart-card.is-ck-card {
+    display: flex; flex-direction: column;
+    width: 100%; min-height: 0; margin: 0;
+    padding: 8px 12px 6px;
+  }
+  .ck-chart-zone .chart-card.is-ck-card > .card-head { flex: 0 0 auto; }
+  .ck-chart-zone .chart-card.is-ck-card > .chart-wrap { flex: 1 1 auto; min-height: 0; }
+  .ck-chart-zone #priceChart { height: 100%; }
+  .ck-chart-zone .chart-title-row { align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  .ck-quote {
+    display: inline-flex; align-items: baseline; gap: 8px;
+    font-family: var(--mono); font-size: 13px; font-weight: 700;
+  }
+  .ck-quote-sym { color: var(--text-2); font-size: 12px; letter-spacing: .04em; }
+  .ck-quote-px { font-size: 15px; }
+  .ck-quote-chg { font-size: 12px; padding: 1px 6px; border-radius: 5px; }
+  .ck-quote-chg.up { color: var(--up); background: var(--up-soft); }
+  .ck-quote-chg.down { color: var(--down); background: var(--down-soft); }
+
+  .ck-splitter {
+    flex: 0 0 11px;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    cursor: row-resize;
+    font-size: 10.5px; color: var(--text-3);
+    background: var(--surface-2);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .ck-splitter:hover { background: #e8eef7; color: var(--brand); }
+  .ck-grip { width: 34px; height: 3px; border-radius: 99px; background: var(--border-strong); }
+  .ck-splitter-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .ck-dock {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 2px 24px;
+  }
+
+  /* 從圖卡搬下來的註腳（圖例／統計／手勢說明） */
+  .ck-notes {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .ck-notes-hdr {
+    font-size: 11.5px; font-weight: 700; color: var(--text-3);
+    letter-spacing: .04em; margin-bottom: 6px;
+  }
+  .ck-notes .chart-help { margin: 8px 0 0; }
+  .ck-notes .trend-stats { margin-top: 8px; }
+  .ck-notes .chart-legend { margin-top: 4px; }
+
+  /* ---------- ③ 右側：股指 ＋ 觀察清單 ---------- */
+  body.is-cockpit .workbench #railRight {
+    display: flex;
+    position: static;
+    top: auto;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body.is-cockpit .workbench[data-ck-right="hidden"] #railRight { display: none; }
+  body.is-cockpit #railRight > .rail-head,
+  body.is-cockpit #railRight > #railRightBody { display: none; }
+
+  .ck-rail {
+    display: flex; flex-direction: column;
+    width: 100%; min-height: 0; height: 100%;
+  }
+  .ck-rail-head { flex: 0 0 auto; padding: 9px 10px 8px; border-bottom: 1px solid var(--border); }
+  .ck-rail-title-row { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
+  .ck-rail-title { font-size: 12.5px; font-weight: 700; }
+  .ck-rail-hint { font-size: 10.5px; color: var(--text-3); margin-left: auto; white-space: nowrap; }
+  .ck-rail-collapse {
+    padding: 0 7px; height: 20px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface);
+    font-size: 12px; color: var(--text-2); cursor: pointer;
+  }
+  .ck-rail-collapse:hover { background: var(--surface-2); color: var(--brand); }
+  .ck-rail-tabs {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+    padding: 2px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .ck-rail-tab {
+    padding: 4px 0; border-radius: 6px; border: 0; background: none;
+    font-size: 11.5px; color: var(--text-2); cursor: pointer;
+  }
+  .ck-rail-tab.is-active { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+  .ck-rail-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .ck-sec-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 5px 10px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+    font-size: 11px; font-weight: 700; color: var(--text-3);
+  }
+  .ck-sec-note { font-weight: 500; }
+  .ck-rows { display: flex; flex-direction: column; }
+
+  .ck-row {
+    width: 100%; display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px; border: 0; border-bottom: 1px solid var(--border);
+    background: none; text-align: left; cursor: pointer;
+  }
+  .ck-row:hover { background: var(--surface-2); }
+  .ck-row-info { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
+  .ck-row-sym { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ck-row-name { font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ck-row-quote { text-align: right; font-family: var(--mono); flex: none; min-width: 62px; }
+  .ck-row-px { display: block; font-size: 12px; font-weight: 700; }
+  .ck-row-chg { display: block; font-size: 11px; font-weight: 700; }
+  .ck-row-chg.up, .ck-spark.up { color: var(--up); }
+  .ck-row-chg.down, .ck-spark.down { color: var(--down); }
+  .ck-row-chg.flat, .ck-spark.flat { color: var(--text-3); }
+  .ck-spark { flex: none; display: block; overflow: visible; }
+  .ck-spark-empty { flex: none; width: 68px; height: 22px; display: block; }
+
+  #ckWtSlot .rail-list { margin: 0; }
+  #ckWtSlot .rail-empty { padding: 14px 10px; }
+  #ckWtFoot { padding: 8px 6px 2px; }
+  #ckWtFoot .rail-wt-add-form { display: flex; gap: 4px; align-items: center; }
+
+  /* 右欄迷你態：只留「代碼＋漲跌」 */
+  .ck-rail.is-mini .ck-rail-hint,
+  .ck-rail.is-mini .ck-rail-tabs,
+  .ck-rail.is-mini .ck-rail-title,
+  .ck-rail.is-mini .ck-sec-note,
+  .ck-rail.is-mini .ck-row-name,
+  .ck-rail.is-mini .ck-row-px,
+  .ck-rail.is-mini .ck-spark,
+  .ck-rail.is-mini .ck-spark-empty,
+  .ck-rail.is-mini #ckWtFoot { display: none; }
+  .ck-rail.is-mini .ck-rail-head { padding: 7px 4px; }
+  .ck-rail.is-mini .ck-rail-title-row { justify-content: center; margin-bottom: 0; }
+  .ck-rail.is-mini .ck-sec-hdr { justify-content: center; padding: 4px 4px; }
+  .ck-rail.is-mini .ck-row {
+    flex-direction: column; align-items: stretch; gap: 1px; padding: 6px 5px;
+  }
+  .ck-rail.is-mini .ck-row-quote { text-align: left; min-width: 0; }
+  .ck-rail.is-mini #ckWtSlot .rail-item-name,
+  .ck-rail.is-mini #ckWtSlot .rail-spark,
+  .ck-rail.is-mini #ckWtSlot .rail-item-px { display: none; }
+  /* 迷你態的清單列要直排：`.rail-item` 預設是「代碼｜報價」橫排，
+     96px 扣掉內距只剩 86px，橫排會把 AAPL 壓成「AA」——看起來像另一個代碼。 */
+  .ck-rail.is-mini #ckWtSlot .rail-item {
+    flex-direction: column; align-items: flex-start; gap: 0;
+    padding: 5px 4px;
+  }
+  .ck-rail.is-mini #ckWtSlot .rail-item-main { width: 100%; }
+  .ck-rail.is-mini #ckWtSlot .rail-item-sym { font-size: 11.5px; }
+  .ck-rail.is-mini #ckWtSlot .rail-item-quote { text-align: left; font-size: 11px; }
+}
+

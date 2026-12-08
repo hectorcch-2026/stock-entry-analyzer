@@ -90,6 +90,7 @@ function rec(key, val) {
     return {
       exists: !!b,
       inZoomBar: !!b && !!b.closest('#zoomBar'),
+      inCockpitTools: !!b && !!b.closest('#cockpitTools'),
       stillInLayers: !!b && !!b.closest('#chartLayers'),
       hasOverlayAttr: !!b && b.hasAttribute('data-overlay'),
       layersCountText: layers ? layers.textContent.trim() : null,
@@ -98,9 +99,11 @@ function rec(key, val) {
     };
   });
   ev.viewports.desktop = { width: 1440, height: 900 };
-  rec('D2 工具鈕在縮放列（不再混在圖層清單）', {
-    ok: btn.exists && btn.inZoomBar && !btn.stillInLayers,
-    text: `inZoomBar=${btn.inZoomBar} stillInLayers=${btn.stillInLayers}`,
+  rec('D2 工具鈕在工具列（不再混在圖層清單）', {
+    /* v1.0.75（06 看盤工作台）桌機時它搬到左側 #cockpitTools 的「互動」組；
+       其他寬度仍在 #zoomBar。兩者都算「不在圖層清單裡」。 */
+    ok: btn.exists && (btn.inZoomBar || btn.inCockpitTools) && !btn.stillInLayers,
+    text: `inZoomBar=${btn.inZoomBar} inCockpitTools=${btn.inCockpitTools} stillInLayers=${btn.stillInLayers}`,
     note: btn.hasOverlayAttr
       ? '異常：它帶了 data-overlay，會被算進圖層分母'
       : `分母不受污染：#chartLayersCount=「${btn.layersCountText}」，data-overlay 層數=${btn.overlayLayers}`,
@@ -247,7 +250,9 @@ function rec(key, val) {
   await page.keyboard.press('f');
   await page.waitForTimeout(1000);
   const fsIn = await page.evaluate(() => {
-    const card = document.querySelector('#panel-tech .chart-card');
+    /* 06 之後圖卡可能住在 #cockpitChart —— 一律由畫布反查它的圖卡，
+       不假設它還在 #panel-tech 裡。 */
+    const card = document.getElementById('priceChart').closest('.chart-card');
     const cv = document.getElementById('priceChart');
     const r = cv.getBoundingClientRect();
     const cr = card.getBoundingClientRect();
@@ -276,12 +281,12 @@ function rec(key, val) {
   await page.waitForTimeout(500);
   const esc1 = await page.evaluate(() => ({
     panel: !document.getElementById('raPanel').hidden,
-    fs: document.querySelector('#panel-tech .chart-card').classList.contains('is-fs'),
+    fs: document.getElementById('priceChart').closest('.chart-card').classList.contains('is-fs'),
   }));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(800);
   const esc2 = await page.evaluate(() => {
-    const card = document.querySelector('#panel-tech .chart-card');
+    const card = document.getElementById('priceChart').closest('.chart-card');
     const cv = document.getElementById('priceChart');
     return {
       fs: card.classList.contains('is-fs'),

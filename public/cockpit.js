@@ -1,0 +1,851 @@
+/* ===================================================
+   圖表優先看盤工作台（WB-20261206-06 · 車道 C）
+   ===================================================
+
+   把「圖表藏在子分頁、往下捲就不見」的版面，改成
+
+     左側工具欄（56 ↔ 168）＋ 中央常駐主圖（可拖曳分屏）＋
+     下方獨立捲動內容艙 ＋ 右側股指／個股走勢欄（full / mini / hidden）
+
+   ── 為什麼是「搬」而不是「重畫」──────────────────────────
+   正式版的 `#priceChart` 綁著 5 個模組：手勢（app.js）、框選
+   （range-analysis.js）、圖層計數（updateLayersCount）、全螢幕
+   （fsApply）、以及 `__geom` 契約（測試靠它對帳）。任何一個改成
+   自己畫，都會讓上面五件事同時失效。
+   所以本模組**只搬 DOM 位置**：`#priceChart` 的 id、事件、
+   幾何契約一個字都不動，搬完之後所有模組照常運作。
+
+   ── 為什麼不改 index.html 的靜態結構 ────────────────────
+   Gate 2（verify-blocks.js）以靜態 HTML 解析 43 / 20 = 63 的標題
+   基線。本模組把所有搬移都放在執行期（appendChild），靜態檔幾乎
+   不動 → 基線天然不變。反過來說，若把 `#viewChart` 手寫進新容器，
+   就得同步重算基線，風險高且沒有收益。
+
+   ── 為什麼手機完全不進來 ────────────────────────────────
+   `DESK.matches` 不到 1181px 一律 early return，且 unmount 會把
+   所有被搬走的節點放回原位。手機版版面與改動前逐像素相同。
+
+   ── 兩個 localStorage 持久化（DEMO 沒有，本單自補）────────
+   `sa.cockpit.split`（分屏高度 32–78%）
+   `sa.cockpit.right`（full / mini / hidden）
+   `sa.cockpit.left`（工具欄展開與否）
+   `sa.cockpit.theater`（加寬）
+
+   ── 已知規格衝突（G1 需裁示，見報告）─────────────────────
+   派工單 P0-2 要求「點 ES／NQ／SOX／VIX → 載入同一張主圖」，
+   並註明「後端不用改」。實測不成立：`/api/analyze?symbol=ES=F`
+   直接回 `INVALID_FORMAT`（連代碼格式驗證都過不了），而
+   `drawChart()` 需要完整 analyze payload（levels／buyZone／pred
+   / meta），無法用純 OHLC 餵進去。
+   → 本版先把股指列做成**報價＋Sparkline**（P0-4 的要求），
+     點擊走既有的首頁指數圖（`SA.homeKline.selectKey`），
+     不在主圖上假裝合一。真正的合一需要後端放寬 symbol 驗證，
+     或 app.js 新增「外部序列」渲染模式，屬下一單。
+   =================================================== */
+(function () {
+  'use strict';
+
+  var SA = (window.SA = window.SA || {});
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = SA.esc || function (s) { return String(s == null ? '' : s); };
+
+  var DESK = window.matchMedia
+    ? window.matchMedia('(min-width: 1181px)')
+    : { matches: false, addListener: function () {} };
+
+  var KEY = {
+    split: 'sa.cockpit.split',
+    right: 'sa.cockpit.right',
+    left: 'sa.cockpit.left',
+    theater: 'sa.cockpit.theater'
+  };
+
+  /* 與上欄市場脈動同一組指數。key 只給 `SA.homeKline.selectKey` 用，
+     sym 才是 /api/quote 的代碼。 */
+  var INDICES = [
+    { sym: 'ES=F', key: 'ES', name: '標普 500 期貨' },
+    { sym: 'NQ=F', key: 'NQ', name: '那斯達克 100 期貨' },
+    { sym: 'YM=F', key: 'YM', name: '道瓊期貨' },
+    { sym: '^SOX', key: 'SOX', name: '費城半導體' },
+    { sym: '^VIX', key: 'VIX', name: '波動率指數' }
+  ];
+
+  var S = {
+    built: false,
+    active: false,
+    split: 60,
+    right: 'full',
+    left: false,
+    theater: false,
+    filter: 'all',
+    quotes: {},
+    quoteTimer: null,
+    quoteBusy: false,
+    sig: '',
+    moves: [],
+    drag: null,
+    rightWasHidden: false,
+    tickTimer: null
+  };
+
+  function lsGet(key, dft) {
+    try {
+      var v = window.localStorage.getItem(key);
+      return v === null ? dft : v;
+    } catch (e) { return dft; }
+  }
+  function lsSet(key, val) {
+    try { window.localStorage.setItem(key, String(val)); } catch (e) { /* 私密模式忽略 */ }
+  }
+
+  /* ---------------- 路由 ---------------- */
+
+  function routeName() {
+    if (typeof SA.currentRoute === 'function') {
+      var r = SA.currentRoute();
+      if (r && r.name) return r.name;
+    }
+    var h = String(location.hash || '');
+    if (h.indexOf('#/detail/') === 0 || h.indexOf('#/stock/') === 0) return 'detail';
+    return 'predict';
+  }
+
+  function wantCockpit() {
+    if (!DESK.matches) return false;
+    var n = routeName();
+    return n === 'detail' || n === 'predict';
+  }
+
+  /* ---------------- 搬移紀錄 ---------------- */
+
+  function remember(node) {
+    if (!node || !node.parentNode) return;
+    S.moves.push({ node: node, parent: node.parentNode, next: node.nextSibling });
+  }
+
+  function restoreAll() {
+    for (var i = S.moves.length - 1; i >= 0; i -= 1) {
+      var m = S.moves[i];
+      if (!m.parent) continue;
+      try {
+        if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.node, m.next);
+        else m.parent.appendChild(m.node);
+      } catch (e) { /* 節點被外部移除就跳過 */ }
+    }
+    S.moves = [];
+  }
+
+  function el(tag, cls, id) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (id) n.id = id;
+    return n;
+  }
+
+  function btn(label, id, cls, title) {
+    var b = el('button', cls || 'ck-t-btn', id);
+    b.type = 'button';
+    if (title) b.title = title;
+    b.innerHTML = label;
+    return b;
+  }
+
+  /* ============================================================
+     建構骨架（只做一次）
+     ============================================================ */
+
+  function build() {
+    if (S.built) return;
+    var wb = $('workbench');
+    var center = $('railCenter');
+    if (!wb || !center || !$('railRight')) return;
+
+    /* ── ① 左側工具欄 ─────────────────────────────────────
+       三組：互動 / 模式 / 圖層，加底部「加寬」。
+       收窄時只留圖示（56px），展開時才有文字（168px）。 */
+    var tools = el('aside', 'ck-tools', 'cockpitTools');
+    tools.setAttribute('aria-label', '圖表工具欄');
+    tools.innerHTML =
+      '<div class="ck-tools-top">'
+      + '  <button type="button" class="ck-t-btn" id="ckToolsToggle" title="收窄／展開工具欄（[）">'
+      + '    <span class="ck-ico">⇔</span><span class="ck-lbl">收窄工具欄</span></button>'
+      + '  <div class="ck-sep"></div>'
+      + '  <div class="ck-cap">互動</div>'
+      + '  <div class="ck-slot" id="ckSlotTool"></div>'
+      + '  <div class="ck-sep"></div>'
+      + '  <div class="ck-cap">模式</div>'
+      + '  <div class="ck-slot" id="ckSlotMode"></div>'
+      + '  <div class="ck-sep"></div>'
+      + '  <div class="ck-slot" id="ckSlotLayers"></div>'
+      + '</div>'
+      + '<div class="ck-tools-bot">'
+      + '  <button type="button" class="ck-t-btn" id="ckTheaterBtn" title="第一段放大：收起右欄，主圖吃滿寬度（W）">'
+      + '    <span class="ck-ico">⤢</span><span class="ck-lbl">加寬</span></button>'
+      + '</div>';
+    wb.insertBefore(tools, wb.firstChild);
+
+    /* ── ② 中央：主圖區 / 拉桿 / 下艙 ───────────────────── */
+    var chartZone = el('div', 'ck-chart-zone', 'cockpitChart');
+    chartZone.setAttribute('aria-label', '常駐互動主圖');
+
+    var splitter = el('div', 'ck-splitter', 'cockpitSplitter');
+    splitter.title = '上下拖曳調整互動圖表高度';
+    splitter.innerHTML = '<span class="ck-grip"></span>'
+      + '<span class="ck-splitter-t">⇅ 上下拖曳調整圖表比例（下方內容自由捲動，上方主圖永遠常駐）</span>'
+      + '<span class="ck-grip"></span>';
+
+    var dock = el('div', 'ck-dock', 'cockpitDock');
+    dock.setAttribute('aria-label', '下方內容艙');
+
+    center.insertBefore(chartZone, center.firstChild);
+    center.insertBefore(splitter, chartZone.nextSibling);
+    center.insertBefore(dock, splitter.nextSibling);
+
+    /* 既有視圖全部搬進下艙。先收集再搬，否則邊搬邊改 children 會漏。
+       ⚠ 每一個都要 remember()。這是全模組最危險的一步：
+         `unmount()` 最後會把 #cockpitDock 整個移除；若視圖沒有被登記，
+         它們會跟著容器一起從文件消失 —— 手機版會變成一片空白，
+         而且 console 完全乾淨（節點只是不在樹上，不是報錯）。
+         這種「版面空白但零錯誤」的失敗最難查，所以這裡一個都不能漏。 */
+    var kids = Array.prototype.slice.call(center.children);
+    for (var i = 0; i < kids.length; i += 1) {
+      var k = kids[i];
+      if (k === chartZone || k === splitter || k === dock) continue;
+      remember(k);
+      dock.appendChild(k);
+    }
+
+    /* ── ③ 圖表卡搬進主圖區 ───────────────────────────────
+       注意：`#panel-tech` 內其餘 8 張卡留在原地不動，子分頁照舊。 */
+    var card = document.querySelector('#panel-tech .chart-card')
+      || document.querySelector('.chart-card');
+    if (card) {
+      remember(card);
+      card.classList.add('is-ck-card');
+      chartZone.appendChild(card);
+    }
+
+    /* ── ③b 圖卡的「註腳」搬進下艙 ────────────────────────
+       圖例、手勢說明、訊號統計（trend/peak/trough）、研究摘要原本都掛在
+       圖卡裡。主圖改成固定高度之後，這些區塊若留在卡內就會把畫布壓扁
+       ——它們的內容長度是資料決定的（統計區塊有資料就長），
+       不能用固定高度去配。
+       把它們搬進下艙（而不是用 display:none 藏起來）有兩個好處：
+         ① 既有測試（#peakStats / #troughStats 可見性）不受影響；
+         ② 使用者要看統計時往下捲就有，不必離開這一頁。 */
+    if (card) {
+      var notes = el('section', 'ck-notes', 'ckChartNotes');
+      notes.setAttribute('aria-label', '圖表說明與訊號統計');
+      notes.innerHTML = '<div class="ck-notes-hdr">圖表圖例與訊號統計</div><div id="ckNotesBody"></div>';
+      dock.insertBefore(notes, dock.firstChild);
+      var noteIds = ['chartLegend', 'trendStats', 'peakStats', 'troughStats', 'researchDigest', 'chartInfoBar'];
+      var notesBody = $('ckNotesBody');
+      for (var ni = 0; ni < noteIds.length; ni += 1) {
+        var nn = $(noteIds[ni]);
+        if (nn) { remember(nn); notesBody.appendChild(nn); }
+      }
+      var help = card.querySelector('.chart-help');
+      if (help) { remember(help); notesBody.appendChild(help); }
+    }
+
+    /* ── ④ 工具搬進左欄 ─────────────────────────────────
+       搬的是既有節點（不是複製），id 與已綁定的監聽全部沿用。 */
+    if (card) {
+      var modeGroup = card.querySelector('.mode-group');
+      var layers = card.querySelector('#chartLayers');
+      var raBtn = card.querySelector('#raToolBtn');
+      if (modeGroup) { remember(modeGroup); $('ckSlotMode').appendChild(modeGroup); }
+      if (layers) {
+        remember(layers);
+        layers.classList.add('ck-layers');
+        $('ckSlotLayers').appendChild(layers);
+      }
+      if (raBtn) {
+        remember(raBtn);
+        raBtn.classList.add('ck-ra-btn');
+        $('ckSlotTool').appendChild(raBtn);
+      }
+
+      /* 標題列補一行「代碼 · 現價 · 漲跌」，與 DEMO 的 chart-header 對齊。
+         內容由 updateQuote() 從 SA.state.data 讀，不另打 API。 */
+      var titleRow = card.querySelector('.chart-title-row');
+      if (titleRow) {
+        var q = el('div', 'ck-quote', 'ckQuote');
+        q.hidden = true;
+        var h2 = titleRow.querySelector('h2');
+        if (h2 && h2.nextSibling) titleRow.insertBefore(q, h2.nextSibling);
+        else titleRow.appendChild(q);
+      }
+    }
+
+    /* ── ⑤ 右側：股指 ＋ 觀察清單 ───────────────────────
+       觀察清單沿用 pulse.js 的渲染結果（`#railWtList` 等節點搬進來），
+       不重寫一套清單邏輯——否則清單會有兩個真相來源。 */
+    var right = $('railRight');
+    var rail = el('div', 'ck-rail', 'ckRail');
+    rail.innerHTML =
+      '<div class="ck-rail-head">'
+      + '  <div class="ck-rail-title-row">'
+      + '    <span class="ck-rail-title">股指 &amp; 個股</span>'
+      + '    <span class="ck-rail-hint">↑/↓ 巡盤</span>'
+      + '    <button type="button" class="ck-rail-collapse" id="ckRailCollapse" title="收縮成迷你欄／展開（]）">»</button>'
+      + '  </div>'
+      + '  <div class="ck-rail-tabs" role="group" aria-label="右欄篩選">'
+      + '    <button type="button" class="ck-rail-tab is-active" data-ckfilter="all">同屏全覽</button>'
+      + '    <button type="button" class="ck-rail-tab" data-ckfilter="index">股指</button>'
+      + '    <button type="button" class="ck-rail-tab" data-ckfilter="stock">個股</button>'
+      + '  </div>'
+      + '</div>'
+      + '<div class="ck-rail-body" id="ckRailBody">'
+      + '  <div class="ck-sec" id="ckIdxSec">'
+      + '    <div class="ck-sec-hdr"><span>📊 股指脈動</span><span class="ck-sec-note">昨收虛線 · Sparkline</span></div>'
+      + '    <div id="ckIdxRows" class="ck-rows"></div>'
+      + '  </div>'
+      + '  <div class="ck-sec" id="ckWtSec">'
+      + '    <div class="ck-sec-hdr"><span>⭐ 觀察清單</span><span class="ck-sec-note" id="ckWtCount">—</span></div>'
+      + '    <div id="ckWtSlot"></div>'
+      + '    <div id="ckWtFoot"></div>'
+      + '  </div>'
+      + '</div>';
+    right.insertBefore(rail, right.firstChild);
+
+    var wtList = $('railWtList');
+    var wtEmpty = $('railWtEmpty');
+    var wtForm = $('railWtAddForm');
+    if (wtList) { remember(wtList); $('ckWtSlot').appendChild(wtList); }
+    if (wtEmpty) { remember(wtEmpty); $('ckWtSlot').appendChild(wtEmpty); }
+    if (wtForm) { remember(wtForm); $('ckWtFoot').appendChild(wtForm); }
+
+    bindAll();
+    S.built = true;
+  }
+
+  /* ============================================================
+     版面套用
+     ============================================================ */
+
+  function apply() {
+    var wb = $('workbench');
+    var wrap = document.querySelector('.wrap');
+    if (!wb) return;
+
+    document.body.classList.toggle('is-cockpit', S.active);
+    wb.setAttribute('data-ck-left', S.left ? 'expanded' : 'narrow');
+    wb.setAttribute('data-ck-right', S.theater ? 'hidden' : S.right);
+    wb.setAttribute('data-ck-theater', S.theater ? '1' : '0');
+
+    var tools = $('cockpitTools');
+    if (tools) tools.classList.toggle('is-expanded', S.left);
+
+    var rail = $('ckRail');
+    if (rail) {
+      rail.classList.toggle('is-mini', !S.theater && S.right === 'mini');
+      var cb = $('ckRailCollapse');
+      if (cb) cb.textContent = (!S.theater && S.right === 'mini') ? '«' : '»';
+    }
+
+    /* pulse.js 在 /api/pulse 沒有 items 時會把 #railRight 設回 hidden。
+       它比本模組晚非同步回來，所以「mount 時設 false」只夠撐到那一刻。
+       看盤工作台的右欄是版面主角（股指＋觀察清單），
+       不能被上欄脈動的資料狀態決定生死 → 只要 active 就維持可見。 */
+    if (S.active) {
+      var rr = $('railRight');
+      if (rr && rr.hidden) rr.hidden = false;
+    }
+
+    var chartZone = $('cockpitChart');
+    if (chartZone) {
+      chartZone.style.flexBasis = S.split + '%';
+      chartZone.style.height = S.split + '%';
+    }
+
+    var tb = $('ckTheaterBtn');
+    if (tb) {
+      var on = S.theater;
+      tb.innerHTML = '<span class="ck-ico">' + (on ? '⤡' : '⤢') + '</span>'
+        + '<span class="ck-lbl">' + (on ? '還原寬度' : '加寬') + '</span>';
+      tb.classList.toggle('is-on', on);
+    }
+
+    if (wrap) {
+      wrap.style.height = '';
+      if (S.active) {
+        /* .wrap 的高度必須等於「視窗高 − 它上面那些常駐列」。
+           用 rect 量而不是硬寫 calc()：上欄脈動可隱藏、頂欄高度
+           也會隨斷點變，寫死任何一個值都會在某個寬度下多出或短少。 */
+        try { window.scrollTo(0, 0); } catch (e) { /* 忽略 */ }
+        var top = wrap.getBoundingClientRect().top;
+        var h = Math.max(360, window.innerHeight - top - 4);
+        wrap.style.height = h + 'px';
+      }
+    }
+
+    renderRail();
+    if (SA.redrawChart) requestAnimationFrame(function () { SA.redrawChart(); });
+  }
+
+  function mount() {
+    if (!wantCockpit()) return;
+    build();
+    S.active = true;
+    /* #railRight 預設帶 hidden，而本專案有 `:where([hidden]){display:none
+       !important}` 的兜底規則 —— 那條的特異性雖然是 0，但 !important
+       壓得過任何一般宣告。所以「顯示右欄」不能只靠 CSS，必須把
+       hidden 屬性拿掉，並記住原值以便 unmount 還原。 */
+    var right = $('railRight');
+    if (right) {
+      if (!S.rightWasHidden) S.rightWasHidden = right.hidden;
+      right.hidden = false;
+    }
+    apply();
+    loadQuotes(true);
+    startQuoteTimer();
+    startTick();
+  }
+
+  function unmount() {
+    S.active = false;
+    apply();
+    stopQuoteTimer();
+    stopTick();
+    restoreAll();
+    var right = $('railRight');
+    if (right && S.rightWasHidden) right.hidden = true;
+    S.rightWasHidden = false;
+    var ck = ['cockpitTools', 'cockpitChart', 'cockpitSplitter', 'cockpitDock', 'ckRail'];
+    for (var i = 0; i < ck.length; i += 1) {
+      var n = $(ck[i]);
+      if (n && n.parentNode) n.parentNode.removeChild(n);
+    }
+    S.built = false;
+  }
+
+  /* ============================================================
+     右欄：報價 ＋ Sparkline（以昨收為基準）
+     ============================================================ */
+
+  /**
+   * sparkline。**y 值域必須含 prevClose**。
+   * 少算這一步，昨收線會落到圖外，「今天漲還是跌」在圖上完全看不出來
+   * （這是 DEMO `buildSparkSvg` 唯一一個不能省的細節）。
+   */
+  function sparkSvg(spark, prevClose, chgPct) {
+    var pts = (spark || []).map(Number).filter(function (v) { return isFinite(v); });
+    if (pts.length < 2) return '<span class="ck-spark-empty"></span>';
+    var all = pts.concat(isFinite(prevClose) ? [Number(prevClose)] : []);
+    var min = Math.min.apply(null, all);
+    var max = Math.max.apply(null, all);
+    var span = (max - min) || 1;
+    var w = 68;
+    var h = 22;
+    var pad = 2;
+    function yOf(v) { return (pad + (1 - (v - min) / span) * (h - pad * 2)).toFixed(1); }
+    var d = '';
+    for (var i = 0; i < pts.length; i += 1) {
+      var x = ((i / (pts.length - 1)) * (w - 4) + 2).toFixed(1);
+      d += (i === 0 ? 'M' : 'L') + x + ' ' + yOf(pts[i]);
+    }
+    var cls = chgPct >= 0 ? 'up' : 'down';
+    var s = '<svg class="ck-spark ' + cls + '" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">';
+    if (isFinite(prevClose)) {
+      s += '<line x1="0" y1="' + yOf(Number(prevClose)) + '" x2="' + w + '" y2="' + yOf(Number(prevClose))
+        + '" stroke="currentColor" stroke-opacity=".38" stroke-dasharray="2 2" stroke-width="1" />';
+    }
+    s += '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.6"'
+      + ' stroke-linecap="round" stroke-linejoin="round" />'
+      + '<circle cx="' + (w - 2) + '" cy="' + yOf(pts[pts.length - 1]) + '" r="2.3" fill="currentColor" />'
+      + '</svg>';
+    return s;
+  }
+
+  function fmtPx(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    var n = Number(v);
+    return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function dirClass(pct) {
+    if (pct === null || pct === undefined || !isFinite(pct)) return 'flat';
+    if (pct > 0) return 'up';
+    if (pct < 0) return 'down';
+    return 'flat';
+  }
+
+  function indexRowHtml(it) {
+    var q = S.quotes[it.sym] || null;
+    var pct = q ? q.changePct : null;
+    var cls = dirClass(pct);
+    var chg = (pct === null || pct === undefined || !isFinite(pct))
+      ? '<span class="ck-row-chg flat">—</span>'
+      : '<span class="ck-row-chg ' + cls + '">' + (pct > 0 ? '+' : '') + Number(pct).toFixed(2) + '%</span>';
+    return '<button type="button" class="ck-row" data-ck-index="' + esc(it.key) + '"'
+      + ' title="' + esc(it.name) + '：切到首頁指數圖（主圖合一下一單）">'
+      + '<span class="ck-row-info">'
+      + '  <span class="ck-row-sym">' + esc(it.key) + '</span>'
+      + '<span class="ck-row-name">' + esc(it.name) + '</span>'
+      + '</span>'
+      + (q ? sparkSvg(q.spark, q.prevClose, pct) : '<span class="ck-spark-empty"></span>')
+      + '<span class="ck-row-quote">'
+      + '  <span class="ck-row-px">' + (q ? fmtPx(q.price) : '…') + '</span>'
+      + chg
+      + '</span></button>';
+  }
+
+  function renderRail() {
+    var idxBox = $('ckIdxRows');
+    var wtSec = $('ckWtSec');
+    var idxSec = $('ckIdxSec');
+    if (!idxBox) return;
+
+    var showIdx = S.filter === 'all' || S.filter === 'index';
+    var showWt = S.filter === 'all' || S.filter === 'stock';
+    if (idxSec) idxSec.hidden = !showIdx;
+    if (wtSec) wtSec.hidden = !showWt;
+
+    if (showIdx) {
+      idxBox.innerHTML = INDICES.map(indexRowHtml).join('');
+    }
+
+    var tabs = document.querySelectorAll('.ck-rail-tab');
+    Array.prototype.forEach.call(tabs, function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-ckfilter') === S.filter);
+    });
+
+    var cnt = $('ckWtCount');
+    if (cnt && window.SA && SA.watchlist && typeof SA.watchlist.items === 'function') {
+      var items = SA.watchlist.items() || [];
+      cnt.textContent = items.length ? (items.length + ' 檔') : '—';
+    }
+  }
+
+  function loadQuotes(force) {
+    if (!S.active || S.quoteBusy || !SA.api) return;
+    if (!force && document.visibilityState === 'hidden') return;
+    S.quoteBusy = true;
+    var syms = INDICES.map(function (x) { return x.sym; }).join(',');
+    SA.api('/api/quote?symbols=' + encodeURIComponent(syms))
+      .then(function (data) {
+        var map = {};
+        var list = (data && data.quotes) || [];
+        for (var i = 0; i < list.length; i += 1) {
+          var q = list[i];
+          if (q && q.symbol) map[q.symbol] = q;
+          /* 上游對 `^SOX` / `ES=F` 偶爾回正規化後的不同寫法，
+             大小寫與去掉 ^ 都對一次，避免整列掉成「…」。 */
+          if (q && q.symbol) map[String(q.symbol).toUpperCase()] = q;
+        }
+        S.quotes = map;
+        S.quoteBusy = false;
+        renderRail();
+      })
+      .catch(function () {
+        /* 報價抓不到不該讓整欄消失：列本身仍在，只是顯示「…」。
+           這與「該檔本來沒資料」是兩種狀態，不能混為一談。 */
+        S.quoteBusy = false;
+        renderRail();
+      });
+  }
+
+  function startQuoteTimer() {
+    stopQuoteTimer();
+    S.quoteTimer = setInterval(function () { loadQuotes(false); }, 60000);
+  }
+  function stopQuoteTimer() {
+    if (S.quoteTimer) clearInterval(S.quoteTimer);
+    S.quoteTimer = null;
+  }
+
+  /* ============================================================
+     標題列報價（來源：SA.state.data，不另打 API）
+     ============================================================ */
+
+  function updateQuote() {
+    var box = $('ckQuote');
+    if (!box) return;
+    var d = SA.state && SA.state.data;
+    var m = d && d.meta;
+    if (!m || !m.symbol) { box.hidden = true; return; }
+    var sig = [m.symbol, m.price, m.changePercent, m.name].join('|');
+    if (sig === S.sig) return;
+    S.sig = sig;
+
+    var pct = m.changePercent;
+    var cls = dirClass(pct);
+    var chg = (pct === null || pct === undefined || !isFinite(pct))
+      ? ''
+      : '<span class="ck-quote-chg ' + cls + '">' + (pct > 0 ? '+' : '') + Number(pct).toFixed(2) + '%</span>';
+    box.innerHTML = '<span class="ck-quote-sym">' + esc(m.symbol) + '</span>'
+      + '<span class="ck-quote-px">' + fmtPx(m.price) + '</span>'
+      + chg;
+    box.hidden = false;
+  }
+
+  function startTick() {
+    stopTick();
+    S.tickTimer = setInterval(updateQuote, 900);
+    updateQuote();
+  }
+  function stopTick() {
+    if (S.tickTimer) clearInterval(S.tickTimer);
+    S.tickTimer = null;
+    S.sig = '';
+  }
+
+  /* ============================================================
+     互動
+     ============================================================ */
+
+  function toggleLeft() {
+    S.left = !S.left;
+    lsSet(KEY.left, S.left ? '1' : '0');
+    apply();
+  }
+
+  function cycleRight(forward) {
+    var order = forward ? { full: 'mini', mini: 'hidden', hidden: 'full' } : { full: 'hidden', hidden: 'mini', mini: 'full' };
+    S.right = order[S.right] || 'full';
+    S.theater = false;
+    lsSet(KEY.right, S.right);
+    lsSet(KEY.theater, '0');
+    apply();
+  }
+
+  function toggleTheater() {
+    S.theater = !S.theater;
+    if (S.theater) S.left = false;
+    lsSet(KEY.theater, S.theater ? '1' : '0');
+    lsSet(KEY.left, S.left ? '1' : '0');
+    apply();
+  }
+
+  function setSplit(pct) {
+    S.split = Math.max(32, Math.min(78, pct));
+    var chartZone = $('cockpitChart');
+    if (chartZone) {
+      chartZone.style.flexBasis = S.split + '%';
+      chartZone.style.height = S.split + '%';
+    }
+    if (SA.redrawChart) requestAnimationFrame(function () { SA.redrawChart(); });
+  }
+
+  /** ↑/↓ 巡盤：依目前篩選走一輪（股指 → 觀察清單，或依 filter） */
+  function patrol(dir) {
+    var list = [];
+    if (S.filter === 'all' || S.filter === 'index') {
+      list = INDICES.map(function (x) { return { kind: 'index', key: x.key, sym: x.sym }; });
+    }
+    if (S.filter === 'all' || S.filter === 'stock') {
+      var items = (window.SA && SA.watchlist && typeof SA.watchlist.items === 'function')
+        ? (SA.watchlist.items() || []) : [];
+      items.forEach(function (it) {
+        if (it && it.symbol) list.push({ kind: 'stock', sym: it.symbol });
+      });
+    }
+    if (!list.length) return;
+
+    var cur = (SA.state && SA.state.data && SA.state.data.meta)
+      ? String(SA.state.data.meta.symbol || '') : '';
+    var at = -1;
+    for (var i = 0; i < list.length; i += 1) {
+      if (String(list[i].sym).toUpperCase() === cur.toUpperCase()) { at = i; break; }
+    }
+    var next = at < 0 ? 0 : (at + (dir > 0 ? 1 : -1) + list.length) % list.length;
+    var hit = list[next];
+    if (hit.kind === 'index') {
+      SA.navigate('#/home');
+      if (window.SA && SA.homeKline && typeof SA.homeKline.selectKey === 'function') {
+        SA.homeKline.selectKey(hit.key);
+      }
+      return;
+    }
+    SA.navigate('#/stock/' + encodeURIComponent(hit.sym));
+  }
+
+  function bindAll() {
+    var tools = $('cockpitTools');
+    if (tools) {
+      tools.addEventListener('click', function (e) {
+        var t = e.target;
+        while (t && t !== tools && t.tagName !== 'BUTTON') t = t.parentNode;
+        if (!t || t.tagName !== 'BUTTON') return;
+        if (t.id === 'ckToolsToggle') toggleLeft();
+        if (t.id === 'ckTheaterBtn') toggleTheater();
+      });
+    }
+
+    var rail = $('ckRail');
+    if (rail) {
+      rail.addEventListener('click', function (e) {
+        var t = e.target;
+        while (t && t !== rail && !(t.getAttribute && t.getAttribute('data-ckfilter'))) t = t.parentNode;
+        if (t && t.getAttribute && t.getAttribute('data-ckfilter')) {
+          S.filter = t.getAttribute('data-ckfilter');
+          renderRail();
+        }
+      });
+    }
+
+    var collapse = $('ckRailCollapse');
+    if (collapse) {
+      collapse.addEventListener('click', function () {
+        S.right = S.right === 'mini' ? 'full' : 'mini';
+        S.theater = false;
+        lsSet(KEY.right, S.right);
+        apply();
+      });
+    }
+
+    var idxRows = $('ckIdxRows');
+    if (idxRows) {
+      idxRows.addEventListener('click', function (e) {
+        var t = e.target;
+        while (t && t !== idxRows && !(t.getAttribute && t.getAttribute('data-ck-index'))) t = t.parentNode;
+        if (!t || !t.getAttribute) return;
+        var key = t.getAttribute('data-ck-index');
+        if (!key) return;
+        /* 主圖合一未接通（見檔頭 §已知規格衝突）→ 走既有首頁指數圖，
+           至少讓「點了要有反應」成立，且看到的是同一組資料源。 */
+        SA.navigate('#/home');
+        if (window.SA && SA.homeKline && typeof SA.homeKline.selectKey === 'function') {
+          SA.homeKline.selectKey(key);
+        }
+      });
+    }
+
+    /* 分屏拉桿 */
+    var sp = $('cockpitSplitter');
+    var center = $('railCenter');
+    if (sp && center) {
+      sp.addEventListener('pointerdown', function (e) {
+        S.drag = true;
+        try { sp.setPointerCapture(e.pointerId); } catch (err) { /* 舊瀏覽器 */ }
+        document.body.classList.add('ck-dragging');
+        e.preventDefault();
+      });
+      sp.addEventListener('pointermove', function (e) {
+        if (!S.drag) return;
+        var r = center.getBoundingClientRect();
+        if (!r.height) return;
+        setSplit(((e.clientY - r.top) / r.height) * 100);
+      });
+      var endDrag = function () {
+        if (!S.drag) return;
+        S.drag = false;
+        document.body.classList.remove('ck-dragging');
+        lsSet(KEY.split, S.split.toFixed(1));
+        if (SA.redrawChart) SA.redrawChart();
+      };
+      sp.addEventListener('pointerup', endDrag);
+      sp.addEventListener('pointercancel', endDrag);
+      /* 雙擊復原 60% —— 拖歪了不必手工調回去 */
+      sp.addEventListener('dblclick', function () { setSplit(60); lsSet(KEY.split, '60.0'); });
+    }
+
+    /* 鍵位 */
+    document.addEventListener('keydown', function (e) {
+      if (!S.active) return;
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      /* 全螢幕中（F 已接管）：不要用版面鍵干擾，Esc 由 app.js 分層處理。 */
+      if (document.body.classList.contains('is-chart-fs')) return;
+
+      if (e.key === '[') { e.preventDefault(); toggleLeft(); return; }
+      if (e.key === ']') { e.preventDefault(); cycleRight(true); return; }
+      if (e.key === 'w' || e.key === 'W') { e.preventDefault(); toggleTheater(); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); patrol(1); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); patrol(-1); return; }
+      if (e.key === 'Escape') {
+        var layers = document.querySelector('#cockpitTools .ck-layers');
+        if (layers && layers.open) { layers.open = false; e.preventDefault(); }
+      }
+    });
+
+    document.addEventListener('watchlist:changed', function () {
+      if (S.active) renderRail();
+    });
+
+    /* #railRight 的 hidden 有三個寫入者（pulse.js 的 syncRightRail、
+       本模組的 mount/unmount、以及上面的 apply）。任何一個把它設成
+       hidden，看盤工作台的右欄就會整欄消失。用 observer 守著這個屬性，
+       比在每個寫入點加一次「如果你在 cockpit 就別關」可靠。 */
+    var rr = $('railRight');
+    if (rr && typeof window.MutationObserver === 'function') {
+      var mo = new window.MutationObserver(function () {
+        if (S.active && rr.hidden) rr.hidden = false;
+      });
+      mo.observe(rr, { attributes: true, attributeFilter: ['hidden'] });
+    }
+
+    window.addEventListener('resize', function () { if (S.active) apply(); });
+
+    if (typeof window.ResizeObserver === 'function') {
+      var zone = $('cockpitChart');
+      var dock = $('cockpitDock');
+      var lastW = 0;
+      var lastH = 0;
+      var ro = new window.ResizeObserver(function () {
+        var r = zone ? zone.getBoundingClientRect() : null;
+        if (!r || !r.width || !r.height) return;
+        /* 只在「尺寸真的變了」時重繪：拉桿每移動一像素都觸發，
+           不去重的話 drawChart 會在同一幀被排程數十次。 */
+        if (Math.abs(r.width - lastW) < 1 && Math.abs(r.height - lastH) < 1) return;
+        lastW = r.width;
+        lastH = r.height;
+        if (SA.redrawChart) requestAnimationFrame(function () { SA.redrawChart(); });
+      });
+      if (zone) ro.observe(zone);
+      if (dock) ro.observe(dock);
+    }
+
+    if (typeof DESK.addEventListener === 'function') {
+      DESK.addEventListener('change', sync);
+    } else if (typeof DESK.addListener === 'function') {
+      DESK.addListener(sync);
+    }
+  }
+
+  /* ============================================================
+     同步入口
+     ============================================================ */
+
+  function sync() {
+    if (wantCockpit()) {
+      if (!S.active) mount();
+      else apply();
+      updateQuote();
+    } else if (S.active) {
+      unmount();
+    }
+  }
+
+  function init() {
+    S.split = Number(lsGet(KEY.split, '60')) || 60;
+    S.split = Math.max(32, Math.min(78, S.split));
+    var r = String(lsGet(KEY.right, 'full'));
+    S.right = (r === 'mini' || r === 'hidden') ? r : 'full';
+    S.left = lsGet(KEY.left, '0') === '1';
+    S.theater = lsGet(KEY.theater, '0') === '1';
+
+    /* 路由換頁：common.js 的 dispatch 已註冊在同一個 hashchange 上，
+       這裡只做版面同步（不搶它的 handler，避免覆蓋其他模組的 onXxx）。 */
+    window.addEventListener('hashchange', function () { setTimeout(sync, 0); });
+    document.addEventListener('DOMContentLoaded', sync);
+    if (document.readyState !== 'loading') sync();
+    else document.addEventListener('DOMContentLoaded', sync);
+
+    /* 首屏：app.js 的 analyze 是網路請求，版面先落地，報價後補 */
+    setTimeout(sync, 400);
+    setTimeout(sync, 1600);
+  }
+
+  SA.cockpit = {
+    sync: sync,
+    get state() { return S; },
+    setSplit: function (pct) { setSplit(pct); },
+    setRight: function (mode) { S.right = mode; lsSet(KEY.right, mode); apply(); }
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

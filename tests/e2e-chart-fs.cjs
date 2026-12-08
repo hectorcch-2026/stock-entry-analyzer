@@ -133,7 +133,7 @@ async function boot(br, viewport) {
     await p.waitForTimeout(800);
 
     const before = await p.evaluate(() => {
-      const card = document.querySelector('#panel-tech .chart-card');
+      const card = document.querySelector('#priceChart').closest('.chart-card');
       const cv = document.getElementById('priceChart');
       const r = cv.getBoundingClientRect();
       return { fs: card.classList.contains('is-fs'), h: Math.round(r.height), w: Math.round(r.width), hasBtn: !!document.getElementById('chartFsBtn') };
@@ -146,7 +146,7 @@ async function boot(br, viewport) {
     await p.keyboard.press('f');
     await p.waitForTimeout(900);
     const inFs = await p.evaluate(() => {
-      const card = document.querySelector('#panel-tech .chart-card');
+      const card = document.querySelector('#priceChart').closest('.chart-card');
       const cv = document.getElementById('priceChart');
       const r = cv.getBoundingClientRect();
       const cr = card.getBoundingClientRect();
@@ -188,7 +188,7 @@ async function boot(br, viewport) {
     await p.waitForTimeout(500);
     const afterEsc1 = await p.evaluate(() => ({
       panel: !document.getElementById('raPanel').hidden,
-      fs: document.querySelector('#panel-tech .chart-card').classList.contains('is-fs'),
+      fs: document.querySelector('#priceChart').closest('.chart-card').classList.contains('is-fs'),
     }));
     ok(afterEsc1.panel === false, '第一次 Esc 關閉分析面板');
     ok(afterEsc1.fs === true, '第一次 Esc 沒有連帶退出全螢幕（分層正確）');
@@ -197,7 +197,7 @@ async function boot(br, viewport) {
     const zorder = await p.evaluate(() => {
       const panel = document.getElementById('raPanel');
       const cs = getComputedStyle(panel);
-      const card = document.querySelector('#panel-tech .chart-card');
+      const card = document.querySelector('#priceChart').closest('.chart-card');
       return { panelZ: parseInt(cs.zIndex, 10), cardZ: parseInt(getComputedStyle(card).zIndex, 10) };
     });
     ok(zorder.panelZ > zorder.cardZ,
@@ -208,7 +208,7 @@ async function boot(br, viewport) {
     await p.keyboard.press('Escape');
     await p.waitForTimeout(700);
     const afterEsc2 = await p.evaluate(() => {
-      const card = document.querySelector('#panel-tech .chart-card');
+      const card = document.querySelector('#priceChart').closest('.chart-card');
       const cv = document.getElementById('priceChart');
       return {
         fs: card.classList.contains('is-fs'),
@@ -229,11 +229,11 @@ async function boot(br, viewport) {
     /* --- 按鈕點擊也要能進出（鍵盤不是唯一入口） --- */
     await p.click('#chartFsBtn');
     await p.waitForTimeout(600);
-    const byBtn = await p.evaluate(() => document.querySelector('#panel-tech .chart-card').classList.contains('is-fs'));
+    const byBtn = await p.evaluate(() => document.querySelector('#priceChart').closest('.chart-card').classList.contains('is-fs'));
     ok(byBtn === true, '點 #chartFsBtn 也能進入全螢幕');
     await p.click('#chartFsBtn');
     await p.waitForTimeout(600);
-    const byBtn2 = await p.evaluate(() => document.querySelector('#panel-tech .chart-card').classList.contains('is-fs'));
+    const byBtn2 = await p.evaluate(() => document.querySelector('#priceChart').closest('.chart-card').classList.contains('is-fs'));
     ok(byBtn2 === false, '再點一次退出全螢幕');
 
     await ctx.close();
