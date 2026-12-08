@@ -179,6 +179,61 @@
     syncRightRail();
   }
 
+  /* ── 現貨／期指日期口徑（D20261208-01）───────────────────────
+   *
+   * 期指（CME 的 ES/NQ/YM）交易時段比現貨長，盤後仍會產生「隔天」
+   * 那根 K；現貨（VIX/SOX）要等收盤。所以「五檔取最新」的 dataDate
+   * 常常比個股報價卡的現貨日快一天，兩個日期在同一畫面打架。
+   *
+   * 為什麼要在前端也做一次 fallback：
+   *   後端 /api/pulse 的 dataDateSpot 是車道 A 的產物，而前端是車道 C
+   *   的產物，兩端可能分開上線。任何一端先到時，另一端都必須畫得出
+   *   正確日期；最壞情況退回舊文案，但**不能**印出「現貨至 —」。
+   */
+  var FUTURES = ['ES', 'NQ', 'YM'];
+
+  /** '2026-12-07' → '12/7'（不補零，與個股報價卡 #qAsOf 一致） */
+  function mdOf(iso) {
+    var m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    if (!m) return '';
+    return Number(m[1]) + '/' + Number(m[2]);
+  }
+
+  /** 從 items（陣列）取非期指的最新資料日；取不到回 null */
+  function maxNonFuturesDate(items) {
+    var best = null;
+    for (var i = 0; i < (items || []).length; i++) {
+      var it = items[i];
+      if (!it || !it.ok) continue;
+      if (FUTURES.indexOf(String(it.key || '').toUpperCase()) >= 0) continue;
+      var day = it.date || it.lastDate || (it.window && it.window[1]) || null;
+      if (day && (!best || String(day) > String(best))) best = String(day);
+    }
+    return best;
+  }
+
+  /** 組出「行情 · 現貨至 M/D（期指 M/D）」這一段；沒有日期回 null */
+  function pulseDateBit(data, items) {
+    var allIso = (data && data.dataDate) ? String(data.dataDate) : null;
+    var spotIso = (data && data.dataDateSpot) ? String(data.dataDateSpot) : maxNonFuturesDate(items);
+    if (!allIso && !spotIso) return null;
+
+    if (!spotIso) {
+      // 後端與 items 都沒有現貨口徑 → 退回既有文案（不要硬掰）
+      return '行情 · 資料至 ' + mdOf(allIso);
+    }
+
+    var text = '行情 · 現貨至 ' + mdOf(spotIso);
+    var title = '';
+    if (allIso && spotIso && allIso > spotIso) {
+      text += '（期指 ' + mdOf(allIso) + '）';
+      title = '頁首日期取五檔最新；現貨收盤 ' + mdOf(spotIso) + '、期指最新 ' + mdOf(allIso);
+    } else {
+      title = '現貨收盤 ' + mdOf(spotIso) + '（與個股報價卡同一口徑）';
+    }
+    return { html: '<span title="' + esc(title) + '">' + esc(text) + '</span>' };
+  }
+
   function renderPulse(data) {
     var inner = $('pulseInner');
     var bar = $('pulseBar');
@@ -201,13 +256,31 @@
         bits.push('共振 ' + data.avgScore.toFixed(1) + '/10');
       }
       if (data && data.grade) bits.push(data.grade);
-      /* 三種時間語意之一：這裡講的是**行情**的資料日。
-         加「行情 · 」前綴，是為了和首頁的「新聞 · 3 小時前」、
-         「AI · 生成於 08:12」區隔 —— 三者混用時，使用者會把
-         「3 小時前的報導」讀成「3 小時前的報價」。
-         「資料至 M/D」字樣刻意保留（既有測試與使用者習慣都認這個詞）。 */
-      if (data && data.dataDate) bits.push('行情 · 資料至 ' + String(data.dataDate).slice(5).replace('-', '/'));
-      meta.innerHTML = bits.map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('');
+      /*
+       * ── 三種時間語意之一：這裡講的是**行情**的資料日 ─────────
+       *
+       * 「行情 · 」前綴是為了和首頁的「新聞 · 3 小時前」、
+       * 「AI · 生成於 08:12」區隔 —— 三者混用時，使用者會把
+       * 「3 小時前的報導」讀成「3 小時前的報價」。
+       *
+       * ── 為什麼要加「現貨至」（D20261208-01）─────────────────
+       * /api/pulse 的 dataDate 取五檔最新值，而期指（ES/NQ/YM）
+       * 盤後仍在產生「隔天」那根，於是頁首寫「資料至 12/08」、
+       * 同一畫面的個股報價卡寫「資料至 12/7」—— 兩個日期打架，
+       * 使用者會誤以為美股現貨已收盤。
+       *
+       * 現在優先用現貨口徑（dataDateSpot，或自行從 items 排除
+       * 期指取最大值），並在 title 註明期指最新日；期指與現貨同日
+       * 時只寫「現貨至 12/7」，不製造多餘雜訊。
+       * 兩端獨立部署時 dataDateSpot 可能還不存在 → 自動回退成舊的
+       * 「資料至 M/D」，不會出現「現貨至 —」。
+       */
+      var dateBit = pulseDateBit(data, items);
+      if (dateBit) bits.push(dateBit);
+      meta.innerHTML = bits.map(function (b) {
+        if (b && typeof b === 'object' && b.html) return b.html;
+        return '<span>' + esc(b) + '</span>';
+      }).join('');
       meta.hidden = bits.length === 0;
     }
 

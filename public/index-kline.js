@@ -601,6 +601,42 @@
     return Number(m[2]) + '/' + Number(m[3]);
   }
 
+  /* 期指（CME）代碼：它們盤後仍會產生「隔天」那根 K，是頁首日期
+     比其他數字快一天的原因。現貨口徑的計算一律排除這三個。 */
+  var FUTURES = ['ES', 'NQ', 'YM'];
+
+  /**
+   * 從資產表（物件）取「非期指」的最新資料日。
+   *
+   * 為什麼需要後端以外的 fallback：車道 A 的 dataDateSpot 與
+   * 車道 C 的前端是兩張獨立部署的單。任何一端先上線時，另一端
+   * 都必須畫得出正確日期 —— 否則中間那段時間頁首會印出
+   * 「現貨至 —」，比原本的「資料至 12/8」更糟。
+   *
+   * @param {object} d /api/confluence/ohlc 的回應（assets 為物件）
+   * @returns {string|null} YYYY-MM-DD
+   */
+  function maxNonFuturesDate(d) {
+    var assets = (d && d.assets) ? d.assets : null;
+    if (!assets || typeof assets !== 'object') return null;
+    var best = null;
+    for (var k in assets) {
+      if (!Object.prototype.hasOwnProperty.call(assets, k)) continue;
+      if (FUTURES.indexOf(k) >= 0) continue;
+      var a = assets[k];
+      if (!a) continue;
+      var day = null;
+      if (a.window && a.window[1]) day = String(a.window[1]);
+      else if (a.date) day = String(a.date);
+      else if (Array.isArray(a.candles) && a.candles.length) {
+        var last = a.candles[a.candles.length - 1];
+        if (last && last.t) day = new Date(last.t).toISOString().slice(0, 10);
+      }
+      if (day && (!best || day > best)) best = day;
+    }
+    return best;
+  }
+
   /**
    * 「資料新鮮度」那一段。
    *
@@ -640,8 +676,34 @@
        * 與週末（後者是正確且有用的：市場就沒開）。
        */
       var lagging = !!d.dataDay && !!d.dataDate && d.dataDate < d.dataDay;
-      bits += '<span class="hk-fresh' + (lagging ? ' is-lag' : '') + '">'
-        + '資料至 ' + esc(day) + '</span>';
+      /*
+       * ── 現貨／期指範圍詞（D20261208-01）────────────────────────
+       *
+       * dataDate 取五檔最大值，那常常是期指（ES/NQ/YM）盤後的那根，
+       * 於是頁首寫「資料至 12/8」時，個股報價卡同時寫「資料至 12/7」
+       * —— 同一畫面兩個日期，使用者會以為美股現貨已經收盤。
+       *
+       * 這裡不改 dataDate 的語意（那是指數頁避免盤中誤報的基礎），
+       * 只把「範圍」說出來：
+       *   · 期指領先     → 資料至 12/8（含期指）
+       *   · 兩者同日     → 資料至 12/7
+       *   · 只有現貨日   → 資料至 12/7（採用現貨口徑）
+       * 「資料至 M/D」子字串必須保留：tests/e2e-kline-freshness.cjs
+       * 以 /資料至\s*\d{1,2}\/\d{1,2}/ 鎖這行字。
+       */
+      var spotDay = fmtDay(d.dataDateSpot || maxNonFuturesDate(d));
+      var showDay = day;
+      var suffix = '';
+      if (spotDay && d.dataDate && d.dataDate > (d.dataDateSpot || maxNonFuturesDate(d))) {
+        showDay = day;            // 期指更前面 → 顯示整體最新日
+        suffix = '（含期指）';
+      } else if (spotDay) {
+        showDay = spotDay;        // 現貨較新或同日 → 用現貨口徑
+      }
+      bits += '<span class="hk-fresh' + (lagging ? ' is-lag' : '') + '"'
+        + (spotDay && suffix ? ' title="現貨收盤 ' + esc(spotDay) + '，最新一根為期指"'
+          : (spotDay ? ' title="現貨收盤 ' + esc(spotDay) + '"' : '')) + '>'
+        + '資料至 ' + esc(showDay) + esc(suffix) + '</span>';
     }
     if (d.cached) {
       var age = Number(d.cacheAgeMs);
