@@ -134,6 +134,62 @@
   var HIDE_RIGHT_RAIL_ROUTES = { screen: true, tracker: true, rrg: true, home: true, detail: true, macro: true };
   var lastPulseData = null;
 
+  /*
+   * ── 現貨口徑的第二備援（D20261208-01）────────────────────────
+   *
+   * 為什麼需要第二層：`/api/pulse` 的 payload **兩個現貨線索都沒有**。
+   *   1. 沒有 `dataDateSpot`（後端只把 `dataDate` 放進來，見 server.js
+   *      的 `/api/pulse` 分支；`dataDateSpot` 目前只出現在
+   *      `/api/confluence/ohlc`）。
+   *   2. `items` 也只有 price/change，**沒有逐檔日期**，所以
+   *      `maxNonFuturesDate(items)` 一定回 null。
+   * 實測（線上 v1.0.75 與本分支皆同）：`pulse` 的 keys 只有
+   * ok/generatedAt/items/avgScore/scoredCount/grade/dataDate。
+   *
+   * 所以在「後端補欄位」之前，前端退一步去問 `/api/index-confluence`
+   * ——那份 payload 的 `assets[k].asOf` 有逐檔日期（VIX 12/07、
+   * ES/NQ/YM 12/08），排除期指後取最大值就是現貨口徑。
+   *
+   * 成本：一個頁面最多一次。`home.js` / `digest.js` 本來就會抓同一支
+   * （伺服器端命中快取約 16ms），車道 B 的 `SA.api` in-flight 去重
+   * 上線後這兩次會合併成一次；在此之前也只是多一支便宜的快取請求，
+   * 換掉的是「頁首與報價卡日期打架」這個每天都會看到的不一致。
+   */
+  var spotExtraIso = null;
+  var spotExtraTried = false;
+
+  /** 逐檔日期排除期指後取最新日（與 pulseDateBit 同一口徑） */
+  function spotDateFromAssets(assets) {
+    var best = null;
+    for (var k in assets) {
+      if (!Object.prototype.hasOwnProperty.call(assets, k)) continue;
+      if (FUTURES.indexOf(String(k).toUpperCase()) >= 0) continue;
+      var a = assets[k] || {};
+      var day = a.asOf || a.date || null;
+      if (day && (!best || String(day) > String(best))) best = String(day);
+    }
+    return best;
+  }
+
+  /** 只在「兩條路都拿不到現貨日期」時補一次，成功後就地重繪時間語意 */
+  function ensureSpotExtra() {
+    if (spotExtraTried || spotExtraIso) return;
+    if (!window.SA || typeof SA.api !== 'function') return;
+    spotExtraTried = true;
+    SA.api('/api/index-confluence').then(function (body) {
+      var d = (body && body.data) ? body.data : body;
+      var best = spotDateFromAssets((d && d.assets) || {});
+      if (!best) return;
+      spotExtraIso = best;
+      /* renderPulse 是幂等的（重建 items、右欄、meta），直接重跑一次
+         比另外寫一段「只換 meta」的程式碼更不容易走鐘。 */
+      if (lastPulseData) renderPulse(lastPulseData);
+    }).catch(function () {
+      /* 拿不到就維持舊文案「資料至 M/D」——寧可少一個範圍詞，
+         也不要出現「現貨至 —」。 */
+    });
+  }
+
   function getActiveRouteName() {
     var wb = $('workbench');
     if (wb && wb.getAttribute('data-route')) return wb.getAttribute('data-route');
@@ -213,9 +269,11 @@
   }
 
   /** 組出「行情 · 現貨至 M/D（期指 M/D）」這一段；沒有日期回 null */
-  function pulseDateBit(data, items) {
+  function pulseDateBit(data, items, extraSpot) {
     var allIso = (data && data.dataDate) ? String(data.dataDate) : null;
-    var spotIso = (data && data.dataDateSpot) ? String(data.dataDateSpot) : maxNonFuturesDate(items);
+    var spotIso = (data && data.dataDateSpot)
+      ? String(data.dataDateSpot)
+      : (maxNonFuturesDate(items) || extraSpot || null);
     if (!allIso && !spotIso) return null;
 
     if (!spotIso) {
@@ -275,13 +333,16 @@
        * 兩端獨立部署時 dataDateSpot 可能還不存在 → 自動回退成舊的
        * 「資料至 M/D」，不會出現「現貨至 —」。
        */
-      var dateBit = pulseDateBit(data, items);
+      var dateBit = pulseDateBit(data, items, spotExtraIso);
       if (dateBit) bits.push(dateBit);
       meta.innerHTML = bits.map(function (b) {
         if (b && typeof b === 'object' && b.html) return b.html;
         return '<span>' + esc(b) + '</span>';
       }).join('');
       meta.hidden = bits.length === 0;
+      /* dateBit 是物件＝真的拿到現貨口徑；是字串＝走了舊文案。
+         後者才需要去補一次（見 ensureSpotExtra 的說明）。 */
+      if (!dateBit || typeof dateBit !== 'object') ensureSpotExtra();
     }
 
     /* 點膠囊 → 切到 K 線頁（該指數走勢）並選定該標的。

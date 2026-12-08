@@ -61,11 +61,15 @@ const txt = (sel) => `(() => { const e = document.querySelector('${sel}'); retur
   await page.waitForTimeout(10000);
 
   const pulseText = await page.evaluate(txt('#pulseMeta'));
-  const pulseOk = !!pulseText && /行情 · 資料至 \d{1,2}\/\d{1,2}/.test(pulseText);
-  rec('D1 行情 · 資料至 M/D', {
+  /* D20261208-01 之後，這裡的文案多了範圍詞：
+     現貨口徑可用時是「行情 · 現貨至 12/7（期指 12/8）」，
+     兩條備援都拿不到現貨日期時才退回舊的「行情 · 資料至 12/8」。
+     兩種都算通過，但**日期本身必須在**（這條原本就是在防「畫面沒有資料日」）。 */
+  const pulseOk = !!pulseText && /行情 · (現貨至|資料至) \d{1,2}\/\d{1,2}/.test(pulseText);
+  rec('D1 行情 · 現貨至／資料至 M/D', {
     ok: pulseOk,
     text: pulseText,
-    note: pulseOk ? '格式符合' : (pulseText ? '格式不符（可能缺資料日）' : '#pulseMeta 找不到或為空'),
+    note: pulseOk ? '格式符合（含範圍詞）' : (pulseText ? '格式不符（可能缺資料日或範圍詞）' : '#pulseMeta 找不到或為空'),
   });
 
   const story = await page.evaluate(() => {
