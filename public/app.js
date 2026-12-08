@@ -7785,6 +7785,39 @@
      在長頁面上會一直 reflow 量位置。 */
   var anchorObserver = null;
 
+  /**
+   * 找出卡片真正的捲動容器。
+   *
+   * ── 為什麼不能假設是視窗 ──────────────────────────────────
+   * 看盤工作台（`cockpit.js`，≥1181px）把子分頁面板搬進 `#cockpitDock`，
+   * 那是一個**獨立**的 `overflow-y:auto` 容器，而 `.wrap` 是
+   * `overflow:hidden`、文件本身完全不可捲（實測
+   * `documentElement.scrollHeight - clientHeight === 0`）。
+   *
+   * 原本的 observer 用預設 root（視窗）＋ `-110px … -40%` 的 rootMargin。
+   * 在那個版面下，卡片「剛捲到錨點列下緣」時還在視窗 40% 之下，
+   * 交集框永遠是空的 → 高亮永遠是 0 顆。點錨點捲動看起來正常
+   * （`scrollIntoView` 會自己找最近的捲動祖先），只有高亮悄悄死掉，
+   * 這種「功能在、回饋消失」的故障畫面完全不會報錯。
+   *
+   * 所以改成量測：卡片往上找到第一個「垂直方向真的能捲」的祖先，
+   * 它就是 root；上緣內縮量改成「錨點列底緣 − root 頂端」。
+   * 桌面（文件捲動）找不到容器 → root 傳 null → 行為與原本完全相同。
+   */
+  function scrollParent(el) {
+    var n = el ? el.parentNode : null;
+    while (n && n.nodeType === 1 && n !== document.body && n !== document.documentElement) {
+      var cs = window.getComputedStyle(n);
+      var scrollable = /(auto|scroll)/.test(cs.overflowY || '');
+      /* 必須同時確認「真的捲得動」：`overflow-x:auto` 的元素
+         computed overflow-y 也會變成 auto（CSS 規範去耦的副作用），
+         `.sub-tabs` 就是這種情況 —— 只看 computed 值會誤判成捲動容器。 */
+      if (scrollable && n.scrollHeight > n.clientHeight + 1) return n;
+      n = n.parentNode;
+    }
+    return null;
+  }
+
   function syncAnchorActive(tabName) {
     var nav = $('subAnchors');
     if (!nav || nav.hidden) return;
@@ -7801,6 +7834,18 @@
       byId[btns[i].getAttribute(ANCHOR_ATTR)] = btns[i];
     }
 
+    var root = null;
+    var topInset = 110;
+    for (i = 0; i < btns.length; i++) {
+      var probe = $(btns[i].getAttribute(ANCHOR_ATTR));
+      if (!probe) continue;
+      root = scrollParent(probe);
+      if (root) {
+        topInset = Math.max(0, Math.round(nav.getBoundingClientRect().bottom - root.getBoundingClientRect().top)) + 8;
+      }
+      break;
+    }
+
     anchorObserver = new IntersectionObserver(function (entries) {
       var j;
       for (j = 0; j < entries.length; j++) {
@@ -7814,8 +7859,10 @@
       }
     }, {
       /* 頂部 sticky 列吃掉約 110px，底部留 40% 視野：
-         這樣「剛捲到一張卡」就會亮，而不是等我滑到畫面正中央。 */
-      rootMargin: '-110px 0px -40% 0px',
+         這樣「剛捲到一張卡」就會亮，而不是等我滑到畫面正中央。
+         若 root 是內容艙，110px 換成「錨點列在艙內的底緣」。 */
+      root: root,
+      rootMargin: '-' + topInset + 'px 0px -40% 0px',
       threshold: 0,
     });
 
@@ -7842,9 +7889,12 @@
     });
 
     /* 視窗尺寸變動會改變 sticky 列的高度（分頁列在窄螢幕會換行），
-       原本量好的偏移就失效了。重新量一次即可，不必重建錨點。 */
+       原本量好的偏移就失效了。重新量一次即可，不必重建錨點。
+       高亮也要重建：跨越 1181px 時卡片會在 `#panel-tech` 與
+       `#cockpitDock` 之間搬移，捲動容器整個換人做。 */
     window.addEventListener('resize', function () {
       applyAnchorOffset(currentAnchorTab());
+      syncAnchorActive(currentAnchorTab());
     });
   }
 

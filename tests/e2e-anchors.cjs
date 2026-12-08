@@ -75,6 +75,11 @@ function ok(cond, name, detail) {
 
     /* ---- A. 錨點數 = 可見 h2 數 ---- */
     console.log('\nA. 錨點與卡片對齊');
+    /* 保留清單是「這張分頁一共有幾張卡」，與卡片掛在哪裡無關。
+       桌機看盤工作台（cockpit.js，≥1181px）會把走勢圖卡搬到
+       `#cockpitChart`（WB-20261206-06 §P0-1：圖表常駐），
+       所以 tech 的分頁內 h2 會少 1 —— 卡片沒有消失，只是換了容器。
+       兩邊都數，才驗得出來「沒人刪卡」這個原始意圖。 */
     const expect = { decision: 4, tech: 9, fund: 1, news: 2 };
     for (const tab of ['decision', 'tech', 'fund', 'news']) {
       await page.click(`.sub-tab[data-tab="${tab}"]`);
@@ -82,25 +87,39 @@ function ok(cond, name, detail) {
       const r = await page.evaluate((t) => {
         const nav = document.getElementById('subAnchors');
         const panel = document.getElementById('panel-' + t);
+        const zone = document.getElementById('cockpitChart');
         const h2 = [...panel.querySelectorAll('h2')].filter((h) => {
           const s = (h.textContent || '').trim();
           return s && s !== '—' && s !== '-';
         });
+        const zoneH2 = zone
+          ? [...zone.querySelectorAll('h2')].filter((h) => (h.textContent || '').trim()).length
+          : 0;
         const btns = [...nav.querySelectorAll('.sub-anchor')];
         const ids = btns.map((b) => b.getAttribute('data-anchor-for'));
         return {
-          h2: h2.length, btns: btns.length, hidden: nav.hidden,
+          h2: h2.length, zoneH2, btns: btns.length, hidden: nav.hidden,
+          cockpit: document.body.classList.contains('is-cockpit'),
           dangling: ids.filter((id) => !document.getElementById(id)).length,
           dupIds: ids.length - new Set(ids).size,
         };
       }, tab);
 
-      ok(r.h2 === expect[tab], `${tab}：卡片數符合保留清單`, `實得 ${r.h2}，應為 ${expect[tab]}`);
+      /* 搬走的只有「技術」頁那張走勢圖卡，其他分頁的卡片都在原地 */
+      const moved = (r.cockpit && tab === 'tech') ? r.zoneH2 : 0;
+      ok(r.h2 + moved === expect[tab], `${tab}：卡片數符合保留清單`,
+        `面板 ${r.h2} ＋ 主圖區 ${moved}，應為 ${expect[tab]}`);
+      /* 反過來也要驗：主圖區只能有那一張搬走的卡，不能把別的卡也吸進來 */
+      ok(r.zoneH2 === (r.cockpit ? 1 : 0), `${tab}：主圖區只放走勢圖卡`,
+        `zoneH2=${r.zoneH2}, cockpit=${r.cockpit}`);
       if (expect[tab] < 2) {
         ok(r.hidden === true, `${tab}：只有 1 張卡 → 不顯示錨點列`, `hidden=${r.hidden}`);
       } else {
         ok(r.hidden === false, `${tab}：錨點列顯示`, `hidden=${r.hidden}`);
-        ok(r.btns === r.h2, `${tab}：錨點數等於卡片數`, `錨點 ${r.btns} vs 卡片 ${r.h2}`);
+        /* 錨點只索引「會捲動的內容」；被搬去常駐主圖區的卡片永遠在畫面上，
+           給它一顆錨點等於給一顆按了沒反應的按鈕。所以比對對象是面板內 h2。 */
+        ok(r.btns === r.h2, `${tab}：錨點數等於捲動區內的卡片數`,
+          `錨點 ${r.btns} vs 卡片 ${r.h2}`);
         ok(r.dangling === 0, `${tab}：錨點不指向不存在的元素`, `懸空 ${r.dangling}`);
         ok(r.dupIds === 0, `${tab}：錨點 id 不重複`, `重複 ${r.dupIds}`);
       }
@@ -122,9 +141,17 @@ function ok(cond, name, detail) {
     console.log('\nC. 錨點跳轉');
     await page.click('.sub-tab[data-tab="tech"]');
     await page.waitForTimeout(650);
-    await page.evaluate(() => window.scrollTo(0, 0));
+    /* 捲動量要讀「真正的捲動容器」。
+       桌機看盤工作台把面板搬進 `#cockpitDock`（獨立 overflow-y:auto），
+       文件本身不可捲（`window.scrollY` 永遠是 0）——直接量視窗會在
+       功能完全正常的情況下得到「0 → 0」。 */
+    const y0 = await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      const dock = document.getElementById('cockpitDock');
+      if (dock) dock.scrollTop = 0;
+      return dock && dock.scrollHeight > dock.clientHeight + 1 ? dock.scrollTop : window.scrollY;
+    });
     await page.waitForTimeout(250);
-    const y0 = await page.evaluate(() => window.scrollY);
 
     await page.click('#subAnchors .sub-anchor:nth-child(4)');
     await page.waitForTimeout(1500);
@@ -133,14 +160,19 @@ function ok(cond, name, detail) {
       const el = document.getElementById(btn.getAttribute('data-anchor-for'));
       const r = el.getBoundingClientRect();
       const anchors = document.getElementById('subAnchors').getBoundingClientRect();
+      const dock = document.getElementById('cockpitDock');
+      const dockScrolls = !!(dock && dock.scrollHeight > dock.clientHeight + 1);
       return {
-        scrollY: window.scrollY, headTop: Math.round(r.top),
+        scrollY: dockScrolls ? dock.scrollTop : window.scrollY,
+        dockScrolls,
+        headTop: Math.round(r.top),
         anchorBottom: Math.round(anchors.bottom),
         active: document.querySelectorAll('#subAnchors .sub-anchor.is-active').length,
         text: (el.textContent || '').trim().slice(0, 20),
       };
     });
-    ok(jump.scrollY > y0 + 40, '點錨點後頁面確實捲動', `${y0} → ${jump.scrollY}`);
+    ok(jump.scrollY > y0 + 40, '點錨點後內容確實捲動',
+      `${y0} → ${jump.scrollY}（${jump.dockScrolls ? 'dock' : 'window'}）`);
     /* 標題必須落在錨點列下方：scroll-margin-top 有沒有真的生效就看這條。
        headTop 若小於 anchorBottom，標題就躲在 sticky 列後面。 */
     ok(jump.headTop >= jump.anchorBottom - 4, '標題停在 sticky 列之下（沒被遮住）',
@@ -200,18 +232,30 @@ function ok(cond, name, detail) {
           const nav = document.getElementById('subAnchors');
           const btns = nav ? [...nav.querySelectorAll('.sub-anchor')] : [];
           const boxes = btns.map((b) => b.getBoundingClientRect());
+          const card = document.querySelector('.chart-card');
           return {
             overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             navOverflow: nav ? nav.scrollWidth - nav.clientWidth : 0,
             btnH: boxes.length ? Math.round(boxes[0].height) : 0,
             clipped: boxes.filter((b) => b.height < 22).length,
             navHidden: nav ? nav.hidden : null,
+            cockpit: document.body.classList.contains('is-cockpit'),
+            cardIn: card && card.parentElement ? (card.parentElement.id || card.parentElement.className) : null,
           };
         });
         ok(g.overflowX === 0, `${w}px：頁面無水平溢出`, `實得 ${g.overflowX}`);
         ok(g.navHidden === false, `${w}px：錨點列顯示`, `hidden=${g.navHidden}`);
         ok(g.clipped === 0, `${w}px：錨點按鈕未被壓扁`, `壓扁 ${g.clipped}`);
         ok(g.btnH >= 26, `${w}px：錨點按鈕高度足夠`, `${g.btnH}px`);
+        /* 斷點兩側的歸屬要分明：≥1181 圖卡在常駐主圖區，<1181 必須搬回技術頁。
+           這條同時是 cockpit 卸載的守門人 —— 卸載漏還原節點時，
+           畫面會空白而 console 全乾淨，只有這裡抓得到。 */
+        if (w >= 1181) {
+          ok(g.cardIn === 'cockpitChart', `${w}px：圖卡在常駐主圖區`, `${g.cardIn}（cockpit=${g.cockpit}）`);
+        } else {
+          ok(g.cardIn === 'panel-tech' && g.cockpit === false,
+            `${w}px：圖卡搬回技術頁（不啟用工作台）`, `${g.cardIn}（cockpit=${g.cockpit}）`);
+        }
       } finally {
         await ctx.close();
       }

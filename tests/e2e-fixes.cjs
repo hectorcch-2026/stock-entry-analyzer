@@ -197,15 +197,68 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
             cols: cs.gridTemplateColumns.split(' ').length,
             hasCls: w.classList.contains('is-rail-right-on'),
             railHidden: rail ? rail.hidden : null,
+            cockpit: document.body.classList.contains('is-cockpit'),
+            /* 右欄「有沒有內容」的實測依據：股指列（ES/NQ/YM/SOX/VIX）實際渲染了幾列 */
+            idxRows: rail ? rail.querySelectorAll('.ck-row[data-ck-index]').length : 0,
             overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
         });
         const wantCols = mode === 'ok' ? 3 : 2;
-        ok(r.cols === wantCols, `pulse=${mode} → ${wantCols} 欄（右欄${mode === 'ok' ? '有' : '無'}內容）`,
-          `實得 ${r.cols} 欄, hasCls=${r.hasCls}, railHidden=${r.railHidden}`);
+        if (r.cockpit) {
+          /* ── 桌機看盤工作台（WB-20261206-06 §P0-4）─────────────
+             右欄內容被重新定義為「📊 股指脈動 ＋ ⭐ 觀察清單」，
+             資料源是 /api/quote 而非上欄的 /api/pulse。因此
+             「pulse 空／失敗 → 關欄」這條規則在工作台上不再適用：
+             股指列與觀察清單跟脈動無關，關掉只是留一條 300px 空白。
+             三態收縮改由 cockpit 自己管（»／«、`]`、localStorage）。
+
+             但「不強制撐開」的原始意圖必須留著 —— 佔一欄就要真的有內容，
+             所以這裡改驗「欄裡確實有 5 列股指」而不是「欄是開的」。 */
+          ok(r.cols === 3, `pulse=${mode} → 3 欄（工作台右欄不受脈動影響）`,
+            `實得 ${r.cols} 欄, cockpit=true, railHidden=${r.railHidden}`);
+          ok(r.idxRows >= 5, `pulse=${mode} → 右欄真的有股指列（不是空欄）`,
+            `股指列 ${r.idxRows} 列`);
+        } else {
+          ok(r.cols === wantCols, `pulse=${mode} → ${wantCols} 欄（右欄${mode === 'ok' ? '有' : '無'}內容）`,
+            `實得 ${r.cols} 欄, hasCls=${r.hasCls}, railHidden=${r.railHidden}`);
+        }
         ok(r.overflowX === 0, `pulse=${mode} → 無水平溢出`, `實得 ${r.overflowX}`);
       } finally {
         await cp.close();
+      }
+    }
+
+    /* ── 脈動三態的原始契約在「非工作台」寬度下仍須成立 ─────────
+       1180px 剛好差 1px 不觸發 cockpit（門檻 1181），右欄回到
+       pulse.js 的 syncRightRail 管：沒有資料就不佔那一欄。
+       這一條是上面那段改寫的擔保 —— 沒有它，等於把原契約刪掉。 */
+    for (const mode of ['empty', 'fail']) {
+      const np = await browser.newPage({ viewport: { width: 1180, height: 900 } });
+      try {
+        if (mode === 'fail') await np.route('**/api/pulse**', (r) => r.abort());
+        else {
+          await np.route('**/api/pulse**', (r) => r.fulfill({
+            status: 200, contentType: 'application/json', body: JSON.stringify({ items: [] }),
+          }));
+        }
+        await np.goto(BASE + '/#/predict', { waitUntil: 'domcontentloaded' });
+        await np.waitForTimeout(3600);
+        const n = await np.evaluate(() => {
+          const w = document.getElementById('workbench');
+          const rail = document.getElementById('railRight');
+          return {
+            cols: getComputedStyle(w).gridTemplateColumns.split(' ').length,
+            railHidden: rail ? rail.hidden : null,
+            cockpit: document.body.classList.contains('is-cockpit'),
+            overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        });
+        ok(n.cockpit === false, `1180px pulse=${mode} → 不啟用工作台`, `cockpit=${n.cockpit}`);
+        ok(n.cols === 2, `1180px pulse=${mode} → 2 欄（右欄無內容不佔位）`,
+          `實得 ${n.cols} 欄, railHidden=${n.railHidden}`);
+        ok(n.overflowX === 0, `1180px pulse=${mode} → 無水平溢出`, `實得 ${n.overflowX}`);
+      } finally {
+        await np.close();
       }
     }
 
