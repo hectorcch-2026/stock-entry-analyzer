@@ -624,6 +624,11 @@ function httpGetRaw(url, headers = {}, method = 'GET') {
 
       await page.goto(`${BASE}/#/stock/AAPL`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#result:not([hidden])', { timeout: 30000 });
+      /* D20261208-02：新聞改成「點到新聞分頁才載」，所以得先點一次分頁把資料
+         載進來，再切回技術頁。這條要驗的是「面板隱藏時委員會仍吃得到已載入的
+         新聞」，不是「新聞會不會自己載」——後者已由 e2e-news-ai 的 A0 鎖住
+         （未點分頁 0 請求、點了才發）。 */
+      await page.click('#tab-news');
       await page.waitForFunction(() => window.NewsAi && typeof window.NewsAi.lastSides === 'function'
         && window.NewsAi.lastSides() && window.NewsAi.lastSides().symbol === 'AAPL', { timeout: 20000 });
 

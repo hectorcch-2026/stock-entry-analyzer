@@ -347,6 +347,32 @@ async function goNewsTab(pg) {
   await tab.click();
   await pg.waitForTimeout(600);
 }
+/* ── A0（D20261208-02 契約）：沒點「新聞」分頁前不得發 /api/stock-news-ai ──
+   改動前 analyze 一完成就無條件打這支（冷啟 10.5 秒、暖機 1.7 秒），而使用者
+   進個股頁多半停在「決策／技術」，那個請求是替一個看不見的區塊白付成本。
+   這條用「請求計數」鎖住：這種改動畫面完全看不出來（卡片本來就沒打開），
+   只能靠數請求。同時做反向對照——點了分頁就一定要發，否則上面的 0 是
+   「按需載入壞掉」而不是「省下來」。 */
+await check('A0 未點「新聞」分頁時 0 請求、點了才發（按需載入契約）', async () => {
+  const c0 = await browser.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' });
+  const p0 = await c0.newPage();
+  let newsReqs = 0;
+  p0.on('request', (req) => { if (/\/api\/stock-news-ai/.test(req.url())) newsReqs += 1; });
+  await installLocalNewsAiFallback(p0);
+  await p0.goto(BASE + '/#/detail/' + encodeURIComponent(SYMBOL), { waitUntil: 'domcontentloaded', timeout: 90000 });
+  /* 觀察窗與改動前一致：如果這裡放太短，0 可能只是「請求還沒飛出去」 */
+  await p0.waitForTimeout(7000);
+  ok(newsReqs === 0, `預設分頁就發了 ${newsReqs} 次 /api/stock-news-ai（應為 0）`);
+
+  const tab0 = await p0.$('#tab-news');
+  if (!tab0) throw new Error('找不到 #tab-news（子分頁結構可能被改壞）');
+  await tab0.click();
+  const t0 = Date.now();
+  while (Date.now() - t0 < 20000 && newsReqs === 0) await p0.waitForTimeout(200);
+  ok(newsReqs >= 1, '點了「新聞」分頁仍未發出請求（按需載入失效，卡片會一直轉圈）');
+  await c0.close();
+});
+
 await goNewsTab(page);
 
 await check('A1 卡片存在、可見、且沒有卡在載入中', async () => {
@@ -1050,9 +1076,11 @@ await check('H1 個股頁 390px：無溢出、量表與清單可讀', async () =
     const merr = [];
     m.on('pageerror', (e) => merr.push(e.message));
     await m.goto(BASE + '/#/detail/' + encodeURIComponent(SYMBOL), { waitUntil: 'domcontentloaded', timeout: 90000 });
-    await m.waitForTimeout(7000);
+    await m.waitForTimeout(3000);
+    /* 順序必須先切分頁再等（D20261208-02）：新聞卡現在是「點到新聞分頁才載」，
+       先 waitCardSettled 等於在等一個還沒開始的請求，75 秒後必定逾時。 */
+    await goNewsTab(m);
     await waitCardSettled(m, 'newsAi');
-    await goNewsTab(m);   // 同上：不切分頁量到的寬度是 0
 
     const r = await m.evaluate(() => {
       const card = document.getElementById('newsAiCard');
@@ -1136,7 +1164,11 @@ await check('I1 新聞 API 失敗 → 顯示可重試錯誤、不卡轉圈', asy
       body: JSON.stringify({ ok: false, error: { code: 'NEWS_AI_FAILED', message: '上游暫時無法取得新聞' } }),
     }));
   await p2.goto(BASE + '/#/detail/' + encodeURIComponent(SYMBOL), { waitUntil: 'domcontentloaded', timeout: 90000 });
-  await p2.waitForTimeout(7000);
+  await p2.waitForTimeout(1500);
+  /* D20261208-02：新聞改為點開分頁才載。不先切分頁就永遠打不到 API，
+     驗不到 503 的錯誤／重試路徑（會看到「未顯示空狀態」這種假紅燈）。 */
+  await goNewsTab(p2);
+  try { await waitCardSettled(p2, 'newsAi', 30000); } catch { /* 交由下方斷言說明 */ }
 
   const r = await p2.evaluate(() => {
     const vis = (el) => !!el && !el.hidden && getComputedStyle(el).display !== 'none';
@@ -1173,7 +1205,10 @@ await check('I2 新聞 API 回 200 但零則 → 空狀態不得誤用錯誤樣�
       }),
     }));
   await p3.goto(BASE + '/#/detail/' + encodeURIComponent(SYMBOL), { waitUntil: 'domcontentloaded', timeout: 90000 });
-  await p3.waitForTimeout(7000);
+  await p3.waitForTimeout(1500);
+  /* 同 I1：先切到新聞分頁，請求才會發生（D20261208-02）。 */
+  await goNewsTab(p3);
+  try { await waitCardSettled(p3, 'newsAi', 30000); } catch { /* 交由下方斷言說明 */ }
 
   const r = await p3.evaluate(() => {
     const vis = (el) => !!el && !el.hidden && getComputedStyle(el).display !== 'none';
