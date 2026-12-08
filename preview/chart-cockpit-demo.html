@@ -1,0 +1,1722 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>圖表優先看盤工作台 DEMO — 互動圖表 × 股指合一</title>
+<style>
+:root {
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --border: #e3e8ef;
+  --border-strong: #cbd5e1;
+  --text: #101828;
+  --text-2: #475467;
+  --text-3: #64748b;
+  --brand: #1d4ed8;
+  --brand-soft: #eff4ff;
+  --up: #d92b2b;
+  --up-soft: #fdecec;
+  --down: #0f9d58;
+  --down-soft: #e9f8f1;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--text);
+  font-family: var(--sans); font-size: 13px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: none; padding: 0; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* 頂部精簡全站列（解除 1440px 封印，流體全寬） */
+.shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden; }
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-badge {
+  width: 28px; height: 28px; border-radius: 8px;
+  background: linear-gradient(135deg, var(--brand), #4338ca);
+  color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700;
+}
+.brand-title { font-weight: 700; font-size: 14px; white-space: nowrap; }
+.brand-sub { font-size: 11.5px; color: var(--text-3); margin-left: 6px; }
+.nav-pills { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
+.nav-pill {
+  padding: 4px 10px; border-radius: 6px; font-size: 12px; color: var(--text-2);
+  transition: background .15s;
+}
+.nav-pill:hover { background: var(--surface-2); }
+.nav-pill.is-active { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+
+.top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.live-dot {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; padding: 3px 8px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+}
+.live-dot i { width: 7px; height: 7px; border-radius: 50%; background: #10b981; display: inline-block; }
+.search-input {
+  width: 220px; padding: 5px 10px; border-radius: 7px;
+  border: 1px solid var(--border); background: var(--surface-2); font-size: 12px;
+}
+.search-input:focus { outline: none; border-color: var(--brand); background: var(--surface); }
+.ghost-btn {
+  padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--surface); font-size: 12px; font-weight: 500; color: var(--text-2);
+}
+.ghost-btn:hover { background: var(--surface-2); color: var(--text); }
+.primary-btn {
+  padding: 5px 11px; border-radius: 7px; border: 1px solid var(--brand);
+  background: var(--brand); color: #fff; font-size: 12px; font-weight: 600;
+}
+.primary-btn:hover { opacity: 0.92; }
+
+/* 主三欄工作台：左窄工具欄 + 中央置頂主圖與下艙 + 右側股指/自選 Sparkline 欄 */
+.workspace { display: flex; flex: 1; min-height: 0; overflow: hidden; position: relative; }
+
+/* ① 左側專業工具選擇欄 */
+.left-rail {
+  width: 56px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 8px 6px; overflow-y: auto; transition: width .16s ease; z-index: 25;
+}
+.left-rail.is-expanded { width: 168px; }
+.tool-group { display: flex; flex-direction: column; gap: 4px; }
+.tool-sep { height: 1px; background: var(--border); margin: 5px 2px; }
+.tool-cap { font-size: 10.5px; color: var(--text-3); text-align: center; font-weight: 600; }
+.left-rail.is-expanded .tool-cap { text-align: left; padding-left: 6px; }
+.t-btn {
+  width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 7px 6px; border-radius: 8px; font-size: 12px; color: var(--text-2);
+  border: 1px solid transparent; transition: all .12s;
+}
+.left-rail.is-expanded .t-btn { justify-content: flex-start; padding: 7px 9px; }
+.t-btn:hover { background: var(--surface-2); color: var(--text); }
+.t-btn.is-active { background: var(--brand); color: #fff; font-weight: 600; }
+.t-btn.is-preset-on { background: var(--brand-soft); color: var(--brand); border-color: #bfdbfe; font-weight: 600; }
+.t-ico { font-size: 14px; line-height: 1; flex-shrink: 0; width: 18px; text-align: center; }
+.t-lbl { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.left-rail.is-expanded .t-lbl { display: inline; }
+
+/* 圖層開關浮層 */
+.layers-pop {
+  position: absolute; left: 64px; top: 52px; z-index: 45; width: 280px;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: 0 14px 34px -8px rgba(16, 24, 40, .22); padding: 12px;
+}
+.left-rail.is-expanded ~ .layers-pop { left: 176px; }
+.lp-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border);
+  font-weight: 700; font-size: 12.5px;
+}
+.lp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.lp-item {
+  padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border);
+  font-size: 12px; text-align: left; color: var(--text-2); background: var(--surface-2);
+}
+.lp-item.is-on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 600; }
+.lp-item:disabled { opacity: 0.42; cursor: not-allowed; }
+.lp-note { margin: 8px 0 0; font-size: 11px; color: var(--text-3); }
+
+/* ② 中央核心舞台（預設上下分屏；可切為左右並排） */
+.center-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.center-stage.is-side-dock { flex-direction: row; }
+
+.chart-cockpit {
+  height: 60%; min-height: 230px; flex-shrink: 0;
+  display: flex; flex-direction: column; background: var(--surface);
+  border-bottom: 1px solid var(--border); position: relative;
+}
+.center-stage.is-side-dock .chart-cockpit {
+  width: 63%; height: 100% !important; border-bottom: none; border-right: 1px solid var(--border);
+}
+
+.chart-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 7px 12px; border-bottom: 1px solid var(--border);
+}
+.ch-left, .ch-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.kind-tag {
+  padding: 2px 6px; border-radius: 5px; font-size: 11px; font-weight: 700;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+}
+.kind-tag.is-index { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+.sym-code { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+.sym-name { font-size: 12px; color: var(--text-3); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sym-px { font-family: var(--mono); font-size: 17px; font-weight: 800; margin-left: 4px; }
+.sym-chg { font-family: var(--mono); font-size: 12.5px; font-weight: 700; padding: 2px 7px; border-radius: 5px; }
+.sym-chg.up { color: var(--up); background: var(--up-soft); }
+.sym-chg.down { color: var(--down); background: var(--down-soft); }
+.verdict-pill {
+  font-size: 12px; padding: 2px 10px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+}
+
+.seg-group {
+  display: inline-flex; padding: 2px; border-radius: 7px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.seg-btn { padding: 3px 9px; border-radius: 5px; font-size: 12px; color: var(--text-2); }
+.seg-btn.is-active { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+.ohlc-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 4px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  font-family: var(--mono); font-size: 11.5px; color: var(--text-3);
+}
+.ohlc-vals { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pin-status { display: flex; align-items: center; gap: 8px; font-family: var(--sans); }
+.mode-tag { padding: 1px 7px; border-radius: 4px; background: var(--brand-soft); color: var(--brand); font-weight: 600; font-size: 11.5px; }
+
+.canvas-wrap { flex: 1; min-height: 0; position: relative; width: 100%; overflow: hidden; }
+#mainChart { display: block; width: 100%; height: 100%; touch-action: none; }
+
+/* AI 區間框選浮動卡 */
+.ai-panel {
+  position: absolute; right: 74px; top: 10px; z-index: 30; width: 320px; max-width: calc(100% - 24px);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: 0 16px 36px -10px rgba(16, 24, 40, .24); padding: 11px 12px;
+}
+.ai-head { display: flex; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 8px; }
+.ai-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; font-family: var(--mono); }
+.ai-m-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; padding: 5px 7px; }
+.ai-m-k { font-size: 10.5px; color: var(--text-3); font-family: var(--sans); }
+.ai-m-v { font-size: 12.5px; font-weight: 700; }
+.ai-body { font-size: 12px; line-height: 1.55; color: var(--text-2); background: var(--surface-2); padding: 8px; border-radius: 8px; border: 1px solid var(--border); }
+
+/* 可上下拉動的分屏高度調整桿 */
+.splitter {
+  height: 11px; flex-shrink: 0; background: var(--bg); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  cursor: row-resize; color: var(--text-3); font-size: 11px;
+}
+.splitter:hover { background: #e8eef7; color: var(--brand); }
+.splitter-grip { width: 36px; height: 3px; border-radius: 99px; background: var(--border-strong); }
+
+/* 下方獨立捲動內容標籤艙 */
+.bottom-dock { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }
+.subtab-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border);
+  flex-shrink: 0; overflow-x: auto; white-space: nowrap;
+}
+.subtab-list { display: flex; align-items: center; gap: 4px; }
+.subtab {
+  padding: 8px 12px; font-size: 12.5px; color: var(--text-2);
+  border-bottom: 2px solid transparent; font-weight: 500;
+}
+.subtab:hover { color: var(--text); }
+.subtab.is-active { color: var(--brand); border-bottom-color: var(--brand); font-weight: 700; }
+.subtab-scroll { flex: 1; overflow-y: auto; padding: 12px; user-select: text; }
+
+.cards-grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.info-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 11px;
+  padding: 11px 13px;
+}
+.ic-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-3); font-weight: 600; margin-bottom: 5px; }
+.ic-big { font-family: var(--mono); font-size: 17px; font-weight: 800; color: var(--text); margin-bottom: 4px; }
+.ic-sub { font-size: 12px; color: var(--text-2); }
+.chip-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ind-chip {
+  padding: 4px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border);
+  font-family: var(--mono); font-size: 11.5px; color: var(--text-2);
+}
+
+.ev-list { display: flex; flex-direction: column; gap: 8px; }
+.ev-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; cursor: pointer; transition: border-color .14s, box-shadow .14s;
+}
+.ev-item:hover { border-color: var(--brand); box-shadow: 0 4px 14px -6px rgba(29, 78, 216, .25); }
+.ev-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-3); margin-bottom: 4px; }
+.ev-badge { padding: 1px 7px; border-radius: 4px; background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.ev-title { font-weight: 700; font-size: 13px; margin-bottom: 3px; }
+.ev-desc { font-size: 12px; color: var(--text-2); }
+
+/* ③ 右側：股指 + 個股走勢標籤欄（含昨收基準虛線 Sparkline） */
+.right-rail {
+  width: 300px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; overflow: hidden; z-index: 20;
+}
+.rr-head { padding: 9px 11px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.rr-title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+.rr-title { font-weight: 700; font-size: 12.5px; }
+.rr-hint { font-size: 11px; color: var(--text-3); }
+.rr-tabs {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+  padding: 2px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border);
+}
+.rr-tab { padding: 4px 0; border-radius: 6px; font-size: 11.5px; color: var(--text-2); text-align: center; }
+.rr-tab.is-active { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+.rr-body { flex: 1; overflow-y: auto; }
+.rr-sec-hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 5px 11px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  font-size: 11px; font-weight: 700; color: var(--text-3);
+}
+.watch-row {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 11px; border-bottom: 1px solid var(--border); text-align: left;
+  transition: background .12s;
+}
+.watch-row:hover { background: var(--surface-2); }
+.watch-row.is-active { background: var(--brand-soft); border-left: 3px solid var(--brand); padding-left: 8px; }
+.wr-info { min-width: 0; flex: 1; }
+.wr-sym { font-weight: 700; font-size: 12.5px; display: flex; align-items: center; gap: 5px; }
+.wr-name { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wr-quote { text-align: right; font-family: var(--mono); min-width: 68px; flex-shrink: 0; }
+.wr-px { font-size: 12.5px; font-weight: 700; }
+.wr-chg { font-size: 11.5px; font-weight: 700; }
+.wr-chg.up { color: var(--up); }
+.wr-chg.down { color: var(--down); }
+
+.rr-foot {
+  padding: 8px 10px; border-top: 1px solid var(--border); background: var(--surface-2);
+  display: flex; gap: 6px; flex-shrink: 0;
+}
+.rr-input {
+  flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface); font-size: 12px;
+}
+
+/* 右欄三態：full 300px ／ mini 96px（只留代碼＋漲跌）／ hidden */
+.right-rail { transition: width .16s ease; }
+.right-rail.is-mini { width: 96px; }
+.right-rail.is-mini .rr-hint,
+.right-rail.is-mini .rr-tabs,
+.right-rail.is-mini .rr-foot,
+.right-rail.is-mini .rr-title,
+.right-rail.is-mini .rr-sec-hdr span + span,
+.right-rail.is-mini .wr-name,
+.right-rail.is-mini .wr-px,
+.right-rail.is-mini .watch-row svg { display: none; }
+.right-rail.is-mini .rr-head { padding: 7px 6px; }
+.right-rail.is-mini .rr-title-row { justify-content: center; margin-bottom: 0; }
+.right-rail.is-mini .rr-sec-hdr { padding: 4px 6px; justify-content: center; }
+.right-rail.is-mini .watch-row { flex-direction: column; align-items: stretch; gap: 1px; padding: 6px 7px; }
+.right-rail.is-mini .watch-row.is-active { padding-left: 4px; }
+.right-rail.is-mini .wr-quote { text-align: left; min-width: 0; }
+.rr-collapse {
+  padding: 1px 7px; border-radius: 6px; border: 1px solid var(--border);
+  font-size: 12px; color: var(--text-2); background: var(--surface);
+}
+.rr-collapse:hover { background: var(--surface-2); color: var(--brand); }
+
+.toast {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 90;
+  padding: 7px 15px; border-radius: 999px; background: #0f172a; color: #f8fafc;
+  font-size: 12px; font-weight: 500; box-shadow: 0 10px 25px rgba(0,0,0,.22);
+}
+
+@media (max-width: 960px) {
+  .nav-pills, .verdict-pill { display: none; }
+  .right-rail { position: absolute; right: 0; top: 0; bottom: 0; box-shadow: -8px 0 24px rgba(0,0,0,.12); }
+}
+</style>
+</head>
+<body>
+
+<div class="shell" id="appShell">
+  <header class="topbar" id="topNav">
+    <div class="brand-row">
+      <div class="brand-badge">📈</div>
+      <div>
+        <span class="brand-title">圖表優先看盤工作台 DEMO</span>
+        <span class="brand-sub">股指 × 個股合一 · 超寬常駐互動版</span>
+      </div>
+      <nav class="nav-pills" aria-label="模組切換示意">
+        <button type="button" class="nav-pill is-active">主看盤工作台</button>
+        <a href="/" class="nav-pill" style="text-decoration:none">返回現有正式版對照 ↗</a>
+      </nav>
+    </div>
+
+    <div class="top-actions">
+      <span class="live-dot" id="apiStatusBadge"><i></i><span id="apiStatusText">實盤 API 連線就緒</span></span>
+      <input id="quickSearch" class="search-input" type="text" placeholder="搜尋或輸入代碼 Enter (如 NQ, AAPL, 0700.HK)">
+      <button type="button" class="ghost-btn" id="btnDockLayout" title="切換內容標籤位置：置底上下分屏 ↔ 右側並排">⬒ 下側標籤艙</button>
+      <button type="button" class="ghost-btn" id="btnRightRailToggle" title="收合/展開右側標的欄 (快捷鍵 ])">右側標的欄</button>
+    </div>
+  </header>
+
+  <div class="workspace" id="mainWorkspace">
+
+    <!-- ① 左側專業工具選擇欄 -->
+    <aside class="left-rail" id="leftToolRail" aria-label="圖表工具選擇欄">
+      <div class="tool-group">
+        <button type="button" class="t-btn" id="btnExpandLeft" title="展開或收窄工具欄文字 (快捷鍵 [)">
+          <span class="t-ico">⇔</span><span class="t-lbl">收窄工具欄</span>
+        </button>
+        <div class="tool-sep"></div>
+        <div class="tool-cap">互動</div>
+        <button type="button" class="t-btn is-active" data-tool="cross" title="十字線查價 / 拖曳平移">
+          <span class="t-ico">✢</span><span class="t-lbl">十字 / 平移</span>
+        </button>
+        <button type="button" class="t-btn" data-tool="ai" title="AI 區間框選分析（拖曳選取 K 線計算區間統計與圖層解讀，快捷鍵 A）">
+          <span class="t-ico">◎</span><span class="t-lbl">AI 框選分析</span>
+        </button>
+        <button type="button" class="t-btn" data-tool="ruler" title="0 延遲漲跌幅 / 根數測量尺（快捷鍵 M）">
+          <span class="t-ico">📏</span><span class="t-lbl">漲跌測量尺</span>
+        </button>
+        <button type="button" class="t-btn" data-tool="hline" title="點擊圖表新增水平關鍵價位提醒線">
+          <span class="t-ico">─</span><span class="t-lbl">水平價位線</span>
+        </button>
+
+        <div class="tool-sep"></div>
+        <div class="tool-cap">模式</div>
+        <button type="button" class="t-btn is-preset-on" data-preset="structure" title="結構模式：均線 + 買區支撐壓力 + 籌碼分佈 VP + FVG">
+          <span class="t-ico">結</span><span class="t-lbl">結構模式</span>
+        </button>
+        <button type="button" class="t-btn" data-preset="tools4" title="跨市場四工具：均線 + Fib 八階 + 平行通道 + FVG 缺口">
+          <span class="t-ico">四</span><span class="t-lbl">四工具模式</span>
+        </button>
+        <button type="button" class="t-btn" data-preset="signals" title="轉折與進場型態：VCP 突破 + 見頂見底 + 量能">
+          <span class="t-ico">訊</span><span class="t-lbl">型態訊號</span>
+        </button>
+
+        <div class="tool-sep"></div>
+        <button type="button" class="t-btn" id="btnLayersPopover" title="開關全部技術圖層（連點不收合）">
+          <span class="t-ico">⧉</span><span class="t-lbl" id="layersCountLbl">圖層 (6)</span>
+        </button>
+        <button type="button" class="t-btn" id="btnCompareIndex" title="在主圖疊加基準股指相對強弱對比虛線 (RS Overlay)">
+          <span class="t-ico">⇄</span><span class="t-lbl">疊加股指對比</span>
+        </button>
+      </div>
+
+      <div class="tool-group">
+        <div class="tool-sep"></div>
+        <button type="button" class="t-btn" id="btnClearDrawings" title="清除框選與自訂水平價位線">
+          <span class="t-ico">⌫</span><span class="t-lbl">清除標記</span>
+        </button>
+        <button type="button" class="t-btn" id="btnResetZoom" title="重置 X 軸與 Y 軸縮放比例 (快捷鍵 0)">
+          <span class="t-ico">⟲</span><span class="t-lbl">重置縮放</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 圖層浮層 -->
+    <div class="layers-pop" id="layersPopover" hidden>
+      <div class="lp-head">
+        <span>顯示圖層與跨市場工具</span>
+        <button type="button" id="btnCloseLayers" class="ghost-btn" style="padding:1px 6px">✕</button>
+      </div>
+      <div class="lp-grid" id="layersGrid"></div>
+      <p class="lp-note">股指與個股共用同一套圖層；無成交量指數（如 VIX）自動停用量能與籌碼 VP。</p>
+    </div>
+
+    <!-- ② 中央舞台：上方最高優先級常駐互動圖表 + 下方獨立捲動內容標籤艙 -->
+    <main class="center-stage" id="centerStage">
+
+      <section class="chart-cockpit" id="chartCockpit" aria-label="最高優先級常駐互動圖表">
+        <div class="chart-header">
+          <div class="ch-left">
+            <span class="kind-tag is-index" id="symTypeBadge">股指</span>
+            <span class="sym-code tabular" id="symCode">NQ</span>
+            <span class="sym-name" id="symName">那斯達克 100 期貨</span>
+            <span class="sym-px tabular" id="symPrice">21,482.50</span>
+            <span class="sym-chg up tabular" id="symChange">▲ +1.18%</span>
+            <span class="verdict-pill" id="actionPill">🟢 共振 8.2/10 · 多頭排列守穩 EMA21</span>
+          </div>
+
+          <div class="ch-right">
+            <div class="seg-group" role="group" aria-label="K 線週期">
+              <button type="button" class="seg-btn tf-btn" data-tf="1h">1H</button>
+              <button type="button" class="seg-btn tf-btn is-active" data-tf="1d">1D</button>
+              <button type="button" class="seg-btn tf-btn" data-tf="1wk">1W</button>
+            </div>
+            <button type="button" class="ghost-btn" id="btnChartType">K 線</button>
+            <button type="button" class="ghost-btn" id="btnTheater" title="第一段放大：收折側欄極大化畫布寬度 (快捷鍵 W)">⤢ 加寬</button>
+            <button type="button" class="primary-btn" id="btnFullscreen" title="第二段放大：全螢幕專注互動看盤，仍可框選 AI 與調圖層 (快捷鍵 F)">⛶ 全螢幕</button>
+          </div>
+        </div>
+
+        <div class="ohlc-bar">
+          <div class="ohlc-vals" id="ohlcReadout">
+            <span>滑鼠移入查看單根 OHLC · 滾輪縮放 X 軸 · 上下拖曳右側價格軸可縮放 K 線高低振幅</span>
+          </div>
+          <div class="pin-status">
+            <span class="mode-tag" id="activeModeBadge">模式：✢ 十字 / 平移</span>
+            <span>📌 最優先常駐已鎖定</span>
+          </div>
+        </div>
+
+        <div class="canvas-wrap" id="canvasContainer">
+          <canvas id="mainChart"></canvas>
+
+          <div class="ai-panel" id="aiRangePanel" hidden>
+            <div class="ai-head">
+              <div>
+                <div style="font-weight:700;font-size:12.5px">◎ AI 區間框選分析 <span id="aiRangeSym" style="color:var(--brand);font-family:var(--mono)"></span></div>
+                <div id="aiRangeDates" class="tabular" style="font-size:11px;color:var(--text-3)">—</div>
+              </div>
+              <button type="button" id="btnCloseAiPanel" class="ghost-btn" style="padding:1px 6px">✕</button>
+            </div>
+            <div class="ai-metrics" id="aiRangeMetrics"></div>
+            <div class="ai-body" id="aiRangeText"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="splitter" id="paneSplitter" title="上下拖曳調整互動圖表高度">
+        <span class="splitter-grip"></span>
+        <span>⇅ 上下拖曳調整圖表比例（下方標籤自由捲動，上方主圖永遠常駐）</span>
+        <span class="splitter-grip"></span>
+      </div>
+
+      <section class="bottom-dock" id="bottomDock" aria-label="下方分析內容標籤艙">
+        <div class="subtab-bar">
+          <div class="subtab-list" role="tablist">
+            <button type="button" class="subtab is-active" data-tab="decision">🎯 決策與買區 / 共振</button>
+            <button type="button" class="subtab" data-tab="levels">📐 關鍵技術位 & 回測</button>
+            <button type="button" class="subtab" data-tab="events">📰 新聞與事件連動（圖釘同步）</button>
+            <button type="button" class="subtab" data-tab="fund">🏛️ 基本面 / 市場寬度</button>
+          </div>
+          <span style="font-size:11.5px;color:var(--text-3)">往下滾動閱讀時，上方互動圖表 100% 保持可見</span>
+        </div>
+        <div class="subtab-scroll" id="subTabContent"></div>
+      </section>
+
+    </main>
+
+    <!-- ③ 右側：股指 + 股票走勢標籤欄（含昨收虛線 Sparkline） -->
+    <aside class="right-rail" id="rightWatchRail" aria-label="股指與自選今日走勢">
+      <div class="rr-head">
+        <div class="rr-title-row">
+          <span class="rr-title">股指 & 個股今日走勢</span>
+          <span class="rr-hint">↑/↓ 巡盤</span>
+          <button type="button" class="rr-collapse" id="btnRailCollapse" title="收縮成迷你欄／展開（快捷鍵 ]）">»</button>
+        </div>
+        <div class="rr-tabs">
+          <button type="button" class="rr-tab is-active" data-rfilter="all">同屏全覽</button>
+          <button type="button" class="rr-tab" data-rfilter="index">股指 (6)</button>
+          <button type="button" class="rr-tab" data-rfilter="stock">觀察個股</button>
+        </div>
+      </div>
+
+      <div class="rr-body" id="rightListBody"></div>
+
+      <form class="rr-foot" id="addSymbolForm" autocomplete="off">
+        <input id="addSymbolInput" class="rr-input" type="text" placeholder="加入代碼 (如 AMD, 3690.HK)" maxlength="16">
+        <button type="submit" class="ghost-btn" style="font-weight:700">＋ 加入</button>
+      </form>
+    </aside>
+
+  </div>
+</div>
+
+<div class="toast" id="toastMsg" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var COLOR_UP = '#d92b2b';
+  var COLOR_DOWN = '#0f9d58';
+
+  function makeRng(seedStr) {
+    var h = 2166136261 >>> 0;
+    for (var i = 0; i < seedStr.length; i++) {
+      h ^= seedStr.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return function () {
+      h += 0x6D2B79F5;
+      var t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  var ASSETS = [
+    { symbol: 'NQ', yahooSym: 'NQ=F', name: '那斯達克 100 期貨', kind: 'index', base: 21482.5, chgPct: 1.18, hasVol: true, score: 8.2, verdict: '🟢 共振 8.2/10 · 科技領漲站穩 EMA21', bench: 'ES' },
+    { symbol: 'ES', yahooSym: 'ES=F', name: '標普 500 期貨', kind: 'index', base: 6088.25, chgPct: 0.64, hasVol: true, score: 7.8, verdict: '🟢 共振 7.8/10 · 多頭通道中軸之上', bench: 'NQ' },
+    { symbol: 'SOX', yahooSym: '^SOX', name: '費城半導體指數', kind: 'index', base: 5365.4, chgPct: 2.15, hasVol: true, score: 8.6, verdict: '🟢 共振 8.6/10 · VCP 收斂突破帶量', bench: 'NQ' },
+    { symbol: 'YM', yahooSym: 'YM=F', name: '道瓊工業期貨', kind: 'index', base: 44910.0, chgPct: 0.22, hasVol: true, score: 7.1, verdict: '🟢 共振 7.1/10 · 高檔橫盤量縮整理', bench: 'ES' },
+    { symbol: 'VIX', yahooSym: '^VIX', name: 'CBOE 恐慌波動率指數', kind: 'index', base: 14.18, chgPct: -4.85, hasVol: false, score: 8.5, verdict: '🟢 恐慌降溫 (<16) · 有利風險資產進場', bench: 'ES' },
+    { symbol: 'HSI', yahooSym: '^HSI', name: '香港恆生指數', kind: 'index', base: 20145.8, chgPct: -0.42, hasVol: true, score: 5.9, verdict: '🟡 共振 5.9/10 · 回測 MA20 支撐帶', bench: 'ES' },
+    { symbol: 'NVDA', name: 'NVIDIA Corp.', kind: 'stock', base: 146.85, chgPct: 2.94, hasVol: true, score: 84, verdict: '🟢 84分 · 高緊旗形突破，距買區 +0.6 ATR', bench: 'SOX' },
+    { symbol: 'AAPL', name: 'Apple Inc.', kind: 'stock', base: 242.60, chgPct: 0.85, hasVol: true, score: 76, verdict: '🟢 76分 · 回踩買入區間上沿可分批佈局', bench: 'NQ' },
+    { symbol: 'MSFT', name: 'Microsoft Corp.', kind: 'stock', base: 448.10, chgPct: -0.31, hasVol: true, score: 71, verdict: '🟡 71分 · 籌碼 POC 密集區震盪換手', bench: 'NQ' },
+    { symbol: '0700.HK', name: '騰訊控股', kind: 'stock', base: 416.20, chgPct: 1.46, hasVol: true, score: 79, verdict: '🟢 79分 · 威科夫震倉收復 MA20 轉強', bench: 'HSI' },
+    { symbol: 'TSLA', name: 'Tesla, Inc.', kind: 'stock', base: 358.40, chgPct: 3.62, hasVol: true, score: 74, verdict: '🟡 74分 · 短線乖離偏大，宜等回測 FVG', bench: 'NQ' },
+    { symbol: '9988.HK', name: '阿里巴巴-W', kind: 'stock', base: 88.65, chgPct: -0.95, hasVol: true, score: 62, verdict: '⚪ 62分 · 下降通道整理，靜待右側吞沒', bench: 'HSI' }
+  ];
+
+  var seriesCache = {};
+  var liveAnalysisCache = {};
+
+  function decorateBars(bars, asset) {
+    for (var i = 0; i < bars.length; i++) {
+      var s8 = bars.slice(Math.max(0, i - 7), i + 1);
+      var s20 = bars.slice(Math.max(0, i - 19), i + 1);
+      var s50 = bars.slice(Math.max(0, i - 49), i + 1);
+      bars[i].ma8 = s8.reduce(function (a, b) { return a + b.c; }, 0) / s8.length;
+      bars[i].ma20 = s20.reduce(function (a, b) { return a + b.c; }, 0) / s20.length;
+      bars[i].ma50 = s50.reduce(function (a, b) { return a + b.c; }, 0) / s50.length;
+    }
+    var n = bars.length;
+    var events = [
+      {
+        idx: Math.max(0, n - 3),
+        badge: 'Tier 1 焦點新聞',
+        title: asset.kind === 'index'
+          ? asset.symbol + ' 期指量價齊揚突破整理區，權值買盤帶動跨市場共振回升'
+          : asset.name + ' 機構資金流與產業鏈出貨動能轉強，測試上方關鍵頸線',
+        impact: '盤面連動：當根 K 線站穩短均線與籌碼密集峰 POC 之上。'
+      },
+      {
+        idx: Math.max(0, n - 14),
+        badge: '進場型態訊號',
+        title: asset.symbol + ' 完成 VCP 波動收斂 / 威科夫縮量回測買點確認',
+        impact: '歷史回測同結構 20 日勝率 68.4%，盈虧比 2.4 : 1。'
+      },
+      {
+        idx: Math.max(0, n - 29),
+        badge: '跨市場共振事件',
+        title: '美債殖利率與波動率同步回落，多方 FVG 缺口確立有效支撐',
+        impact: '缺口下沿至今未破，構成波段多頭防守基準位。'
+      },
+      {
+        idx: Math.max(0, n - 45),
+        badge: '歷史買區回測',
+        title: '回踩建議買入區間下沿與 Fib 0.618 重合帶獲得強勁承接',
+        impact: '驗證下方藍帶買區具備高勝率安全邊際。'
+      }
+    ];
+    return events;
+  }
+
+  function buildFallbackSeries(asset, tf) {
+    var key = asset.symbol + ':' + tf;
+    if (seriesCache[key]) return seriesCache[key];
+    var rng = makeRng(key);
+    var count = 140;
+    var stepMs = tf === '1h' ? 3600 * 1000 : (tf === '1wk' ? 7 * 86400 * 1000 : 86400 * 1000);
+    var now = Date.now();
+    var volScale = asset.base * (tf === '1h' ? 0.0055 : (tf === '1wk' ? 0.024 : 0.013));
+    var drift = (asset.chgPct >= 0 ? 0.08 : -0.05) * volScale * 0.2;
+
+    var raw = [];
+    var p = asset.base * (asset.chgPct >= 0 ? 0.86 : 1.08);
+    for (var i = 0; i < count; i++) {
+      var wave = Math.sin(i / 9) * volScale * 0.35;
+      var delta = (rng() - 0.485) * volScale * 1.6 + drift + wave * 0.12;
+      var o = p;
+      var c = Math.max(asset.base * 0.4, o + delta);
+      var h = Math.max(o, c) + rng() * volScale * 0.85;
+      var l = Math.min(o, c) - rng() * volScale * 0.85;
+      var v = asset.hasVol ? Math.round((800000 + rng() * 2400000) * (1 + Math.abs(delta) / volScale)) : 0;
+      raw.push({ t: now - (count - 1 - i) * stepMs, o: o, h: h, l: l, c: c, v: v });
+      p = c;
+    }
+    var scale = asset.base / raw[raw.length - 1].c;
+    raw.forEach(function (b) { b.o *= scale; b.h *= scale; b.l *= scale; b.c *= scale; });
+
+    var prevClose = asset.prevClose || (asset.base / (1 + asset.chgPct / 100));
+    var spark = asset.spark && asset.spark.length >= 2 ? asset.spark : (function () {
+      var arr = [];
+      var sp = prevClose * (1 + (rng() - 0.5) * 0.004);
+      for (var j = 0; j < 19; j++) {
+        var target = prevClose + (asset.base - prevClose) * ((j + 1) / 19);
+        sp = sp * 0.45 + target * 0.55 + (rng() - 0.5) * prevClose * 0.0045;
+        arr.push(sp);
+      }
+      arr.push(asset.base);
+      return arr;
+    })();
+
+    var events = decorateBars(raw, asset);
+    seriesCache[key] = { bars: raw, prevClose: prevClose, spark: spark, events: events, isLive: false };
+    return seriesCache[key];
+  }
+
+  // ==================== 實盤後端 API 無縫接入 ====================
+  function hydrateLiveQuotes() {
+    var qSyms = ASSETS.map(function (a) { return a.yahooSym || a.symbol; }).join(',');
+    fetch('/api/quote?symbols=' + encodeURIComponent(qSyms))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !Array.isArray(d.quotes)) return;
+        var hit = 0;
+        d.quotes.forEach(function (q) {
+          if (q.price == null || !isFinite(q.price)) return;
+          var target = ASSETS.find(function (a) {
+            return a.symbol.toUpperCase() === String(q.symbol || '').toUpperCase()
+              || (a.yahooSym && a.yahooSym.toUpperCase() === String(q.symbol || '').toUpperCase());
+          });
+          if (target) {
+            target.base = Number(q.price);
+            if (q.prevClose != null) target.prevClose = Number(q.prevClose);
+            if (q.changePct != null && isFinite(q.changePct)) target.chgPct = Number(q.changePct);
+            if (Array.isArray(q.spark) && q.spark.length >= 2) target.spark = q.spark;
+            hit++;
+          }
+        });
+        if (hit > 0) {
+          $('apiStatusText').textContent = '實盤行情已同步 (' + hit + ' 檔)';
+          renderRightRail();
+          updateHeaderAndTools();
+        }
+      })
+      .catch(function () {
+        $('apiStatusText').textContent = '離線展示數據模式';
+      });
+  }
+
+  function fetchLiveAssetData(asset, tf) {
+    var key = asset.symbol + ':' + tf;
+    if (seriesCache[key] && seriesCache[key].isLive) return;
+
+    if (asset.kind === 'index' && ['ES', 'NQ', 'YM', 'SOX', 'VIX'].indexOf(asset.symbol) >= 0) {
+      var rangeMap = { '1h': '1mo', '1d': '1y', '1wk': '5y' };
+      fetch('/api/confluence/ohlc?interval=' + tf + '&range=' + (rangeMap[tf] || '1y'))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (body) {
+          if (!body || !body.assets) return;
+          Object.keys(body.assets).forEach(function (k) {
+            var item = body.assets[k];
+            var target = ASSETS.find(function (x) { return x.symbol === k; });
+            if (!target || !item || !item.ok || !Array.isArray(item.ohlc) || item.ohlc.length < 15) return;
+            var bars = item.ohlc.map(function (row) {
+              return { t: row[0], o: row[1], h: row[2], l: row[3], c: row[4], v: row[5] || 0 };
+            });
+            if (item.price != null) target.base = Number(item.price);
+            if (item.changePct != null) target.chgPct = Number(item.changePct);
+            var hasVol = bars.slice(-20).some(function (b) { return b.v > 0; });
+            target.hasVol = hasVol;
+            var prev = target.prevClose || (target.base / (1 + target.chgPct / 100));
+            var spark = target.spark && target.spark.length >= 2 ? target.spark : bars.slice(-20).map(function (b) { return b.c; });
+            var evs = decorateBars(bars, target);
+            seriesCache[k + ':' + tf] = { bars: bars, prevClose: prev, spark: spark, events: evs, isLive: true };
+          });
+          if (state.symbol === asset.symbol && state.tf === tf) {
+            var total = curData().bars.length;
+            state.viewCount = Math.min(total, 95);
+            state.viewStart = Math.max(0, total - state.viewCount);
+            updateHeaderAndTools();
+            renderRightRail();
+            renderSubTabs();
+            drawChart();
+          }
+        })
+        .catch(function () {});
+    } else {
+      var symParam = asset.yahooSym || asset.symbol;
+      var rMap = { '1h': '1mo', '1d': '1y', '1wk': '5y' };
+      fetch('/api/kline?symbol=' + encodeURIComponent(symParam) + '&interval=' + tf + '&range=' + (rMap[tf] || '1y'))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (kl) {
+          if (!kl || !Array.isArray(kl.candles) || kl.candles.length < 15) return;
+          var bars = kl.candles.map(function (c) {
+            return { t: typeof c.t === 'number' ? (c.t < 1e12 ? c.t * 1000 : c.t) : new Date(c.t).getTime(), o: c.o, h: c.h, l: c.l, c: c.c, v: c.v || 0 };
+          });
+          asset.base = bars[bars.length - 1].c;
+          var prev = asset.prevClose || bars[bars.length - 2].c;
+          var spark = asset.spark && asset.spark.length >= 2 ? asset.spark : bars.slice(-20).map(function (b) { return b.c; });
+          var evs = decorateBars(bars, asset);
+          seriesCache[key] = { bars: bars, prevClose: prev, spark: spark, events: evs, isLive: true };
+          if (state.symbol === asset.symbol && state.tf === tf) {
+            state.viewCount = Math.min(bars.length, 95);
+            state.viewStart = Math.max(0, bars.length - state.viewCount);
+            updateHeaderAndTools();
+            renderRightRail();
+            renderSubTabs();
+            drawChart();
+          }
+        })
+        .catch(function () {});
+
+      if (asset.kind === 'stock' && !liveAnalysisCache[asset.symbol]) {
+        fetch('/api/analyze?symbol=' + encodeURIComponent(asset.symbol))
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (an) {
+            if (!an || !an.meta) return;
+            liveAnalysisCache[asset.symbol] = an;
+            if (an.meta.name) asset.name = an.meta.name;
+            if (an.score != null) asset.score = an.score;
+            if (an.actionPlan && an.actionPlan.label) {
+              asset.verdict = '🎯 ' + an.score + '分 · ' + an.actionPlan.label + (an.actionPlan.summary ? ' — ' + an.actionPlan.summary.slice(0, 26) : '');
+            }
+            if (state.symbol === asset.symbol) {
+              updateHeaderAndTools();
+              renderSubTabs();
+              drawChart();
+            }
+          })
+          .catch(function () {});
+      }
+    }
+  }
+
+  var LAYER_DEFS = [
+    { key: 'ma', label: '均線組 (8/20/50)' },
+    { key: 'levels', label: '買區 & 支撐壓力' },
+    { key: 'vp', label: '籌碼分佈 (VP)', needVol: true },
+    { key: 'fvg', label: 'FVG 缺口' },
+    { key: 'fib', label: 'Fib 八階回撤' },
+    { key: 'chan', label: '平行通道' },
+    { key: 'signals', label: 'VCP / 頂底標記' },
+    { key: 'events', label: '新聞/回測圖釘' },
+    { key: 'vol', label: '成交量副圖', needVol: true },
+    { key: 'rs', label: '疊加基準股指' }
+  ];
+
+  var state = {
+    symbol: 'NQ',
+    tf: '1d',
+    chartType: 'candle',
+    tool: 'cross',
+    leftExpanded: false,
+    rightMode: 'full',      // full | mini | hidden
+    theater: false,
+    fullscreen: false,
+    sideDock: false,
+    rightFilter: 'all',
+    subTab: 'decision',
+    viewStart: 45,
+    viewCount: 95,
+    yZoom: 1.0,
+    hoverIdx: -1,
+    pinnedEventIdx: -1,
+    selection: null,
+    hlines: [],
+    layers: {
+      ma: true, levels: true, vp: true, fvg: true,
+      fib: false, chan: false, signals: true, events: true, vol: true, rs: false
+    },
+    geom: null
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function curAsset() { return ASSETS.find(function (a) { return a.symbol === state.symbol; }) || ASSETS[0]; }
+  function curData() { return buildFallbackSeries(curAsset(), state.tf); }
+
+  function fmtPx(v, base) {
+    if (v == null || !isFinite(v)) return '—';
+    var d = (base || v) >= 1000 ? 2 : ((base || v) >= 10 ? 2 : 3);
+    return Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+
+  function fmtDate(ms, tf) {
+    var d = new Date(ms);
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    if (tf === '1h') return m + '/' + day + ' ' + String(d.getHours()).padStart(2, '0') + ':00';
+    return d.getFullYear() + '/' + m + '/' + day;
+  }
+
+  var toastTimer = null;
+  function showToast(msg) {
+    var el = $('toastMsg');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 2600);
+  }
+
+  function buildSparkSvg(spark, prevClose, chgPct) {
+    if (!spark || spark.length < 2) return '';
+    var allVals = spark.concat([prevClose]);
+    var min = Math.min.apply(null, allVals);
+    var max = Math.max.apply(null, allVals);
+    var span = (max - min) || 1;
+    var w = 68, h = 22, pad = 2;
+    var yOf = function (v) { return (pad + (1 - (v - min) / span) * (h - pad * 2)).toFixed(1); };
+    var d = '';
+    spark.forEach(function (v, i) {
+      var x = ((i / (spark.length - 1)) * (w - 4) + 2).toFixed(1);
+      d += (i === 0 ? 'M' : 'L') + x + ' ' + yOf(v);
+    });
+    var py = yOf(prevClose);
+    var lastX = (w - 2).toFixed(1);
+    var lastY = yOf(spark[spark.length - 1]);
+    var stroke = chgPct >= 0 ? COLOR_UP : COLOR_DOWN;
+    return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true" style="flex-shrink:0;overflow:visible">'
+      + '<line x1="0" y1="' + py + '" x2="' + w + '" y2="' + py + '" stroke="#94a3b8" stroke-dasharray="2 2" stroke-width="1" />'
+      + '<path d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />'
+      + '<circle cx="' + lastX + '" cy="' + lastY + '" r="2.3" fill="' + stroke + '" /></svg>';
+  }
+
+  function renderRightRail() {
+    var box = $('rightListBody');
+    var indices = ASSETS.filter(function (a) { return a.kind === 'index'; });
+    var stocks = ASSETS.filter(function (a) { return a.kind === 'stock'; });
+    var html = '';
+
+    function groupHtml(title, items) {
+      if (!items.length) return '';
+      var out = '<div class="rr-sec-hdr"><span>' + title + '</span><span>昨收虛線 · 今日 Sparkline</span></div>';
+      items.forEach(function (it) {
+        var s = buildFallbackSeries(it, '1d');
+        var active = it.symbol === state.symbol;
+        var up = it.chgPct >= 0;
+        out += '<button type="button" class="watch-row' + (active ? ' is-active' : '') + '" data-sym="' + it.symbol + '">'
+          + '<div class="wr-info">'
+          + '  <div class="wr-sym tabular">' + it.symbol + (!it.hasVol ? '<span style="font-size:10px;color:var(--text-3);font-weight:400">無量</span>' : '') + '</div>'
+          + '  <div class="wr-name">' + it.name + '</div>'
+          + '</div>'
+          + buildSparkSvg(s.spark, s.prevClose, it.chgPct)
+          + '<div class="wr-quote tabular">'
+          + '  <div class="wr-px">' + fmtPx(it.base, it.base) + '</div>'
+          + '  <div class="wr-chg ' + (up ? 'up' : 'down') + '">' + (up ? '+' : '') + it.chgPct.toFixed(2) + '%</div>'
+          + '</div></button>';
+      });
+      return out;
+    }
+
+    if (state.rightFilter === 'all' || state.rightFilter === 'index') html += groupHtml('📊 股指脈動', indices);
+    if (state.rightFilter === 'all' || state.rightFilter === 'stock') html += groupHtml('⭐ 觀察清單股票', stocks);
+    box.innerHTML = html;
+
+    Array.prototype.forEach.call(box.querySelectorAll('.watch-row'), function (btn) {
+      btn.addEventListener('click', function () { selectSymbol(btn.getAttribute('data-sym')); });
+    });
+  }
+
+  function updateHeaderAndTools() {
+    var a = curAsset();
+    var badge = $('symTypeBadge');
+    badge.textContent = a.kind === 'index' ? '股指' : '個股';
+    badge.classList.toggle('is-index', a.kind === 'index');
+    $('symCode').textContent = a.symbol;
+    $('symName').textContent = a.name;
+    $('symPrice').textContent = fmtPx(a.base, a.base);
+
+    var up = a.chgPct >= 0;
+    var chgEl = $('symChange');
+    chgEl.textContent = (up ? '▲ +' : '▼ ') + a.chgPct.toFixed(2) + '%';
+    chgEl.className = 'sym-chg tabular ' + (up ? 'up' : 'down');
+    $('actionPill').textContent = a.verdict;
+
+    var modeMap = {
+      cross: '✢ 十字 / 平移',
+      ai: '◎ AI 框選區間（請拖曳選取）',
+      ruler: '📏 漲跌測量尺（請拖曳選取）',
+      hline: '─ 水平價位線（請點擊圖表）'
+    };
+    $('activeModeBadge').textContent = '模式：' + modeMap[state.tool];
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tool]'), function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-tool') === state.tool);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.tf-btn'), function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-tf') === state.tf);
+    });
+
+    $('btnChartType').textContent = state.chartType === 'candle' ? 'K 線' : '折線';
+    $('btnCompareIndex').classList.toggle('is-active', !!state.layers.rs);
+
+    var cnt = LAYER_DEFS.filter(function (d) { return state.layers[d.key] && (!d.needVol || a.hasVol); }).length;
+    $('layersCountLbl').textContent = '圖層 (' + cnt + ')';
+    renderLayersPopover();
+  }
+
+  function renderLayersPopover() {
+    var grid = $('layersGrid');
+    var a = curAsset();
+    grid.innerHTML = LAYER_DEFS.map(function (d) {
+      var dis = d.needVol && !a.hasVol;
+      var on = !dis && !!state.layers[d.key];
+      return '<button type="button" class="lp-item' + (on ? ' is-on' : '') + '" data-layer="' + d.key + '"' + (dis ? ' disabled' : '') + '>'
+        + (on ? '✓ ' : '') + d.label + '</button>';
+    }).join('');
+
+    Array.prototype.forEach.call(grid.querySelectorAll('.lp-item'), function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var k = btn.getAttribute('data-layer');
+        state.layers[k] = !state.layers[k];
+        updateHeaderAndTools();
+        drawChart();
+        if (state.selection && state.selection.mode === 'ai') openAiRangePanel();
+      });
+    });
+  }
+
+  function drawChart() {
+    var cv = $('mainChart');
+    var wrap = $('canvasContainer');
+    var rect = wrap.getBoundingClientRect();
+    var W = Math.max(280, Math.floor(rect.width));
+    var H = Math.max(180, Math.floor(rect.height));
+    var dpr = window.devicePixelRatio || 1;
+    if (cv.width !== W * dpr || cv.height !== H * dpr) {
+      cv.width = W * dpr;
+      cv.height = H * dpr;
+    }
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    var a = curAsset();
+    var data = curData();
+    var bars = data.bars;
+    var total = bars.length;
+
+    var count = Math.max(20, Math.min(total, state.viewCount));
+    var start = Math.max(0, Math.min(total - count, state.viewStart));
+    state.viewStart = start;
+    state.viewCount = count;
+    var vis = bars.slice(start, start + count);
+
+    var showVol = state.layers.vol && a.hasVol;
+    var padL = 12, padR = 70, padT = 14, padB = 26;
+    var plotW = Math.max(80, W - padL - padR);
+    var totalPlotH = Math.max(80, H - padT - padB);
+    var volH = showVol ? Math.round(totalPlotH * 0.18) : 0;
+    var priceH = totalPlotH - volH - (showVol ? 8 : 0);
+
+    var hi = -Infinity, lo = Infinity, maxV = 1;
+    vis.forEach(function (b) {
+      if (b.h > hi) hi = b.h;
+      if (b.l < lo) lo = b.l;
+      if (b.v > maxV) maxV = b.v;
+    });
+    var mid = (hi + lo) / 2;
+    var halfSpan = Math.max(mid * 0.004, ((hi - lo) / 2) * 1.12 / state.yZoom);
+    var yMax = mid + halfSpan;
+    var yMin = mid - halfSpan;
+
+    var stepX = plotW / vis.length;
+    var xOf = function (li) { return padL + (li + 0.5) * stepX; };
+    var yOf = function (px) { return padT + (1 - (px - yMin) / (yMax - yMin)) * priceH; };
+    var pxOfY = function (y) { return yMax - ((y - padT) / priceH) * (yMax - yMin); };
+
+    state.geom = { W: W, H: H, padL: padL, padR: padR, padT: padT, padB: padB, plotW: plotW, priceH: priceH, volH: volH, start: start, count: vis.length, stepX: stepX, xOf: xOf, yOf: yOf, pxOfY: pxOfY, vis: vis };
+
+    // 網格與右側價格軸
+    ctx.strokeStyle = '#eef1f6';
+    ctx.lineWidth = 1;
+    ctx.font = '11.5px ui-monospace, Menlo, monospace';
+    ctx.fillStyle = '#64748b';
+    for (var t = 0; t <= 5; t++) {
+      var val = yMin + ((yMax - yMin) * t) / 5;
+      var gy = Math.round(yOf(val)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + plotW, gy); ctx.stroke();
+      ctx.fillText(fmtPx(val, a.base), padL + plotW + 6, gy + 4);
+    }
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.beginPath(); ctx.moveTo(padL + plotW + 0.5, padT); ctx.lineTo(padL + plotW + 0.5, H - padB); ctx.stroke();
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(padL, padT, plotW, totalPlotH); ctx.clip();
+
+    // 買區（若有實盤 analyze.buyZone 優先採用！）
+    var liveAn = liveAnalysisCache[a.symbol];
+    var buyLow = (liveAn && liveAn.buyZone && liveAn.buyZone.lower) ? liveAn.buyZone.lower : (lo + (hi - lo) * 0.24);
+    var buyHigh = (liveAn && liveAn.buyZone && liveAn.buyZone.upper) ? liveAn.buyZone.upper : (lo + (hi - lo) * 0.34);
+    if (state.layers.levels) {
+      var y1 = yOf(buyHigh), y2 = yOf(buyLow);
+      ctx.fillStyle = 'rgba(29, 78, 216, 0.09)';
+      ctx.fillRect(padL, y1, plotW, Math.max(2, y2 - y1));
+      ctx.strokeStyle = 'rgba(29, 78, 216, 0.55)';
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padL, y1); ctx.lineTo(padL + plotW, y1);
+      ctx.moveTo(padL, y2); ctx.lineTo(padL + plotW, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#1d4ed8';
+      ctx.font = '600 11.5px sans-serif';
+      ctx.fillText('建議承接區 ' + fmtPx(buyLow, a.base) + '~' + fmtPx(buyHigh, a.base), padL + 8, y1 - 5);
+    }
+
+    // FVG
+    if (state.layers.fvg && vis.length > 18) {
+      for (var fi = 10; fi < vis.length - 2; fi += 24) {
+        var topP = Math.max(vis[fi].h, vis[fi - 2].h) * 1.0015;
+        var botP = Math.min(vis[fi].h, vis[fi - 2].h) * 0.9965;
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.13)';
+        ctx.fillRect(xOf(fi - 1), yOf(topP), plotW - xOf(fi - 1) + padL, Math.max(4, yOf(botP) - yOf(topP)));
+      }
+    }
+
+    // Fib
+    if (state.layers.fib) {
+      [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].forEach(function (r) {
+        var fp = hi - (hi - lo) * r;
+        var yf = yOf(fp);
+        ctx.strokeStyle = (r === 0.618 || r === 0.5) ? 'rgba(217,119,6,0.65)' : 'rgba(148,163,184,0.4)';
+        ctx.beginPath(); ctx.moveTo(padL, yf); ctx.lineTo(padL + plotW, yf); ctx.stroke();
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.fillText('Fib ' + r, padL + plotW - 60, yf - 3);
+      });
+    }
+
+    // 平行通道
+    if (state.layers.chan && vis.length > 10) {
+      var cs = vis[0].c, ce = vis[vis.length - 1].c, band = (hi - lo) * 0.21;
+      ctx.strokeStyle = 'rgba(79, 70, 229, 0.65)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), yOf(cs + band)); ctx.lineTo(xOf(vis.length - 1), yOf(ce + band));
+      ctx.moveTo(xOf(0), yOf(cs - band)); ctx.lineTo(xOf(vis.length - 1), yOf(ce - band));
+      ctx.stroke();
+    }
+
+    // 籌碼分佈 VP
+    if (state.layers.vp && a.hasVol) {
+      var bins = 18, bucket = new Array(bins).fill(0);
+      vis.forEach(function (b) {
+        var bi = Math.max(0, Math.min(bins - 1, Math.floor(((b.c - lo) / ((hi - lo) || 1)) * bins)));
+        bucket[bi] += b.v;
+      });
+      var maxB = Math.max.apply(null, bucket) || 1, pocIdx = 0;
+      bucket.forEach(function (v, idx) { if (v > bucket[pocIdx]) pocIdx = idx; });
+      for (var bi = 0; bi < bins; bi++) {
+        var pLow = lo + ((hi - lo) * bi) / bins;
+        var pHigh = lo + ((hi - lo) * (bi + 1)) / bins;
+        var bw = (bucket[bi] / maxB) * Math.min(100, plotW * 0.2);
+        ctx.fillStyle = bi === pocIdx ? 'rgba(234, 179, 8, 0.36)' : 'rgba(100, 116, 139, 0.18)';
+        ctx.fillRect(padL + plotW - bw, yOf(pHigh), bw, Math.max(2, yOf(pLow) - yOf(pHigh) - 1));
+      }
+      var yPoc = yOf(lo + ((hi - lo) * (pocIdx + 0.5)) / bins);
+      ctx.strokeStyle = 'rgba(202, 138, 4, 0.85)';
+      ctx.beginPath(); ctx.moveTo(padL, yPoc); ctx.lineTo(padL + plotW, yPoc); ctx.stroke();
+      ctx.fillStyle = '#b45309';
+      ctx.font = '600 11px sans-serif';
+      ctx.fillText('POC 籌碼峰', padL + plotW - 72, yPoc - 4);
+    }
+
+    // K 線 / 折線
+    var bodyW = Math.max(2, Math.min(14, stepX * 0.68));
+    if (state.chartType === 'line') {
+      ctx.strokeStyle = '#1d4ed8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      vis.forEach(function (b, i) {
+        if (i === 0) ctx.moveTo(xOf(i), yOf(b.c)); else ctx.lineTo(xOf(i), yOf(b.c));
+      });
+      ctx.stroke();
+    } else {
+      vis.forEach(function (b, i) {
+        var x = xOf(i), up = b.c >= b.o, col = up ? COLOR_UP : COLOR_DOWN;
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, yOf(b.h)); ctx.lineTo(x, yOf(b.l)); ctx.stroke();
+        var yO = yOf(b.o), yC = yOf(b.c);
+        ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(1.5, Math.abs(yC - yO)));
+      });
+    }
+
+    // 均線
+    if (state.layers.ma) {
+      [['ma8', '#2563eb'], ['ma20', '#f59e0b'], ['ma50', '#8b5cf6']].forEach(function (pair) {
+        ctx.strokeStyle = pair[1]; ctx.lineWidth = 1.4; ctx.beginPath();
+        vis.forEach(function (b, i) {
+          var y = yOf(b[pair[0]]);
+          if (i === 0) ctx.moveTo(xOf(i), y); else ctx.lineTo(xOf(i), y);
+        });
+        ctx.stroke();
+      });
+    }
+
+    // 疊加基準股指對比虛線 (RS Overlay)
+    if (state.layers.rs) {
+      var bench = ASSETS.find(function (x) { return x.symbol === a.bench; }) || ASSETS[0];
+      var bBars = buildFallbackSeries(bench, state.tf).bars;
+      var bVis = bBars.slice(Math.max(0, bBars.length - vis.length));
+      if (bVis.length === vis.length && bVis[0].c > 0) {
+        var ratio = vis[0].c / bVis[0].c;
+        ctx.strokeStyle = '#0891b2'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 3]);
+        ctx.beginPath();
+        bVis.forEach(function (bb, i) {
+          var y = yOf(bb.c * ratio);
+          if (i === 0) ctx.moveTo(xOf(i), y); else ctx.lineTo(xOf(i), y);
+        });
+        ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#0891b2'; ctx.font = '700 12px sans-serif';
+        ctx.fillText('⇄ 對比基準股指 ' + bench.symbol, padL + 8, padT + 15);
+      }
+    }
+
+    // VCP 訊號
+    if (state.layers.signals && vis.length > 20) {
+      var vi = vis.length - 14;
+      ctx.fillStyle = COLOR_UP; ctx.font = '700 11.5px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('▲ VCP突破', xOf(vi), yOf(vis[vi].l) + 15);
+      ctx.textAlign = 'start';
+    }
+
+    // 事件圖釘
+    if (state.layers.events) {
+      data.events.forEach(function (ev) {
+        var li = ev.idx - start;
+        if (li < 0 || li >= vis.length) return;
+        var x = xOf(li), pinned = state.pinnedEventIdx === ev.idx;
+        ctx.fillStyle = pinned ? '#1d4ed8' : '#64748b';
+        ctx.beginPath(); ctx.arc(x, padT + priceH - 10, pinned ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+        if (pinned) {
+          ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + totalPlotH); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      });
+    }
+
+    // 自訂水平價位線
+    state.hlines.forEach(function (hp) {
+      var yh = yOf(hp), diff = ((hp - a.base) / a.base) * 100;
+      ctx.strokeStyle = '#db2777'; ctx.lineWidth = 1.4; ctx.setLineDash([6, 3]);
+      ctx.beginPath(); ctx.moveTo(padL, yh); ctx.lineTo(padL + plotW, yh); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#db2777'; ctx.font = '600 11.5px ui-monospace, monospace';
+      ctx.fillText('提醒價 ' + fmtPx(hp, a.base) + ' (' + (diff >= 0 ? '+' : '') + diff.toFixed(2) + '%)', padL + 10, yh - 4);
+    });
+
+    // 成交量
+    if (showVol) {
+      var vTop = padT + priceH + 8;
+      vis.forEach(function (b, i) {
+        var vh = (b.v / maxV) * volH;
+        ctx.fillStyle = b.c >= b.o ? 'rgba(217,43,43,0.40)' : 'rgba(15,157,88,0.40)';
+        ctx.fillRect(xOf(i) - bodyW / 2, vTop + volH - vh, bodyW, vh);
+      });
+    }
+
+    // AI 框選或測量尺區間
+    if (state.selection) {
+      var loI = Math.min(state.selection.i0, state.selection.i1) - start;
+      var hiI = Math.max(state.selection.i0, state.selection.i1) - start;
+      var x1 = xOf(Math.max(0, loI)) - stepX / 2;
+      var x2 = xOf(Math.min(vis.length - 1, hiI)) + stepX / 2;
+      var isAi = state.selection.mode === 'ai';
+      ctx.fillStyle = isAi ? 'rgba(29,78,216,0.12)' : 'rgba(15,157,88,0.13)';
+      ctx.strokeStyle = isAi ? '#1d4ed8' : '#0f9d58';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(x1, padT, Math.max(4, x2 - x1), priceH);
+      ctx.strokeRect(x1, padT, Math.max(4, x2 - x1), priceH);
+
+      if (!isAi) {
+        var b0 = bars[Math.min(state.selection.i0, state.selection.i1)];
+        var b1 = bars[Math.max(state.selection.i0, state.selection.i1)];
+        if (b0 && b1) {
+          var pct = ((b1.c - b0.c) / b0.c) * 100;
+          var nBars = Math.abs(state.selection.i1 - state.selection.i0) + 1;
+          var lbl = '📏 ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% ｜ ' + nBars + ' 根 K 線 ｜ 價差 ' + fmtPx(b1.c - b0.c, a.base);
+          ctx.font = '700 12px ui-monospace, sans-serif';
+          var tw = ctx.measureText(lbl).width + 16;
+          var bx = Math.min(padL + plotW - tw - 4, Math.max(padL + 4, (x1 + x2) / 2 - tw / 2));
+          ctx.fillStyle = 'rgba(15,23,42,0.9)'; ctx.fillRect(bx, padT + 8, tw, 24);
+          ctx.fillStyle = '#fff'; ctx.fillText(lbl, bx + 8, padT + 24);
+        }
+      }
+    }
+
+    // 十字線
+    var activeIdx = state.hoverIdx >= 0 ? state.hoverIdx : state.pinnedEventIdx;
+    var hLocal = activeIdx - start;
+    if (hLocal >= 0 && hLocal < vis.length) {
+      var hb = vis[hLocal];
+      var hx = Math.round(xOf(hLocal)) + 0.5, hy = Math.round(yOf(hb.c)) + 0.5;
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + totalPlotH);
+      ctx.moveTo(padL, hy); ctx.lineTo(padL + plotW, hy);
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+
+    // X 軸時間標籤
+    ctx.fillStyle = '#64748b'; ctx.font = '11.5px ui-monospace, monospace';
+    var xStep = Math.max(1, Math.floor(vis.length / 7));
+    for (var xi = 0; xi < vis.length; xi += xStep) {
+      ctx.fillText(fmtDate(vis[xi].t, state.tf).slice(5), xOf(xi) - 18, H - 8);
+    }
+  }
+
+  function openAiRangePanel() {
+    var panel = $('aiRangePanel');
+    if (!state.selection) return;
+    var a = curAsset(), bars = curData().bars;
+    var i0 = Math.min(state.selection.i0, state.selection.i1);
+    var i1 = Math.max(state.selection.i0, state.selection.i1);
+    var sub = bars.slice(i0, i1 + 1);
+    if (sub.length < 2) return;
+
+    var retPct = ((sub[sub.length - 1].c - sub[0].c) / sub[0].c) * 100;
+    var peak = -Infinity, maxDd = 0, hi = -Infinity, lo = Infinity;
+    sub.forEach(function (b) {
+      if (b.h > peak) peak = b.h;
+      if (b.h > hi) hi = b.h;
+      if (b.l < lo) lo = b.l;
+      var dd = ((b.l - peak) / peak) * 100;
+      if (dd < maxDd) maxDd = dd;
+    });
+    var ampPct = ((hi - lo) / lo) * 100;
+
+    $('aiRangeSym').textContent = a.symbol + ' (' + sub.length + '根)';
+    $('aiRangeDates').textContent = fmtDate(sub[0].t, state.tf) + ' → ' + fmtDate(sub[sub.length - 1].t, state.tf);
+    $('aiRangeMetrics').innerHTML = ''
+      + '<div class="ai-m-box"><div class="ai-m-k">區間漲跌</div><div class="ai-m-v" style="color:' + (retPct >= 0 ? COLOR_UP : COLOR_DOWN) + '">' + (retPct >= 0 ? '+' : '') + retPct.toFixed(2) + '%</div></div>'
+      + '<div class="ai-m-box"><div class="ai-m-k">最大回撤</div><div class="ai-m-v">' + maxDd.toFixed(2) + '%</div></div>'
+      + '<div class="ai-m-box"><div class="ai-m-k">高低振幅</div><div class="ai-m-v">' + ampPct.toFixed(2) + '%</div></div>';
+
+    var activeNames = LAYER_DEFS.filter(function (d) { return state.layers[d.key] && (!d.needVol || a.hasVol); }).map(function (d) { return d.label.split(' ')[0]; });
+    $('aiRangeText').innerHTML = '<b>結合已啟用圖層（' + (activeNames.join('、') || '基礎 K 線') + '）判讀：</b><br>'
+      + (retPct >= 0
+        ? '選取區間重心穩步墊高，收盤位於 POC 籌碼峰之上且下方 FVG 缺口未遭回補；' + (a.kind === 'index' ? '大盤股指維持多方結構，有利強勢股突破延續。' : '回踩買區上沿具備良好盈虧比。')
+        : '選取區間處於量縮回檔修正，建議觀察下方承接區是否浮現縮量止跌或威科夫震倉訊號。');
+    panel.hidden = false;
+  }
+
+  function renderSubTabs() {
+    var box = $('subTabContent');
+    var a = curAsset(), data = curData(), bars = data.bars;
+    var recent = bars.slice(-90);
+    var hi = Math.max.apply(null, recent.map(function (b) { return b.h; }));
+    var lo = Math.min.apply(null, recent.map(function (b) { return b.l; }));
+    var liveAn = liveAnalysisCache[a.symbol];
+    var buyLow = (liveAn && liveAn.buyZone && liveAn.buyZone.lower) ? liveAn.buyZone.lower : (lo + (hi - lo) * 0.24);
+    var buyHigh = (liveAn && liveAn.buyZone && liveAn.buyZone.upper) ? liveAn.buyZone.upper : (lo + (hi - lo) * 0.34);
+
+    Array.prototype.forEach.call(document.querySelectorAll('.subtab'), function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-tab') === state.subTab);
+    });
+
+    if (state.subTab === 'decision') {
+      box.innerHTML = ''
+        + '<div class="cards-grid-3">'
+        + '  <div class="info-card">'
+        + '    <div class="ic-head"><span>' + (a.kind === 'index' ? '股指關鍵承接帶' : '建議買入區間') + '</span><span>支撐 + Fib 重合</span></div>'
+        + '    <div class="ic-big tabular">' + fmtPx(buyLow, a.base) + ' ~ ' + fmtPx(buyHigh, a.base) + '</div>'
+        + '    <div class="ic-sub">停損參考：' + fmtPx(buyLow * 0.965, a.base) + ' ｜ 目標參考：' + fmtPx(hi * 1.03, a.base) + '</div>'
+        + '  </div>'
+        + '  <div class="info-card">'
+        + '    <div class="ic-head"><span>' + (a.kind === 'index' ? '跨市場共振評分' : '20 日歷史回測勝率') + '</span><span>樣本 n=46</span></div>'
+        + '    <div class="ic-big tabular">' + (a.kind === 'index' ? (a.score + ' / 10 分') : (liveAn && liveAn.probabilities && liveAn.probabilities.probUp20 ? (liveAn.probabilities.probUp20 * 100).toFixed(1) + '%' : '67.8% (+11.4%)')) + '</div>'
+        + '    <div class="ic-sub">80% 預測區間：' + fmtPx(a.base * 0.94, a.base) + ' ~ ' + fmtPx(a.base * 1.08, a.base) + '</div>'
+        + '  </div>'
+        + '  <div class="info-card">'
+        + '    <div class="ic-head"><span>行動統合結論</span><button type="button" id="btnDemoAiBox" class="primary-btn" style="padding:2px 8px;font-size:11.5px">一鍵示範 AI 框選</button></div>'
+        + '    <div class="ic-sub" style="line-height:1.55">' + a.verdict + '。無論將下方區塊往下捲動多深，上方互動圖表永遠釘選在最優先視野。</div>'
+        + '  </div>'
+        + '</div>'
+        + '<div class="info-card">'
+        + '  <div class="ic-head"><span>15 項技術指標即時解讀帶</span><span>與上方互動圖表同步</span></div>'
+        + '  <div class="chip-strip">'
+        + '    <span class="ind-chip">RSI(14): 58.4</span><span class="ind-chip">MACD柱: +1.12</span><span class="ind-chip">ATR%: 1.84%</span>'
+        + '    <span class="ind-chip">均線之上: 4/5</span><span class="ind-chip">RVOL: ' + (a.hasVol ? '1.38x' : '無量') + '</span><span class="ind-chip">Stage 2: 通過</span><span class="ind-chip">VCP收斂: 0.62</span>'
+        + '  </div>'
+        + '</div>';
+      var demoBtn = $('btnDemoAiBox');
+      if (demoBtn) {
+        demoBtn.addEventListener('click', function () {
+          state.tool = 'ai';
+          state.selection = { i0: Math.max(0, bars.length - 25), i1: bars.length - 3, mode: 'ai' };
+          updateHeaderAndTools();
+          drawChart();
+          openAiRangePanel();
+          showToast('已自動示範框選最近 K 線並彈出 AI 區間分析！');
+        });
+      }
+    } else if (state.subTab === 'events') {
+      box.innerHTML = '<p style="margin:0 0 8px;font-size:12px;color:var(--text-3)">💡 <b>圖文雙向連動：</b>滑鼠移過或點擊任一新聞/回測事件卡，上方常駐互動圖表會自動對準該根 K 線！</p>'
+        + '<div class="ev-list">'
+        + data.events.map(function (ev) {
+          var b = bars[ev.idx] || bars[bars.length - 1];
+          return '<div class="ev-item" data-evidx="' + ev.idx + '">'
+            + '<div class="ev-meta"><span class="ev-badge">' + ev.badge + '</span><span class="tabular">' + fmtDate(b.t, state.tf) + ' · 收盤 ' + fmtPx(b.c, a.base) + '</span></div>'
+            + '<div class="ev-title">' + ev.title + '</div>'
+            + '<div class="ev-desc">' + ev.impact + '</div></div>';
+        }).join('') + '</div>';
+
+      Array.prototype.forEach.call(box.querySelectorAll('.ev-item'), function (el) {
+        var idx = Number(el.getAttribute('data-evidx'));
+        el.addEventListener('mouseenter', function () { state.pinnedEventIdx = idx; drawChart(); });
+        el.addEventListener('mouseleave', function () { state.pinnedEventIdx = -1; drawChart(); });
+        el.addEventListener('click', function () {
+          state.pinnedEventIdx = idx;
+          if (idx < state.viewStart || idx >= state.viewStart + state.viewCount) {
+            state.viewStart = Math.max(0, idx - Math.floor(state.viewCount / 2));
+          }
+          drawChart();
+          showToast('上方常駐圖表已對準事件日：' + fmtDate(bars[idx].t, state.tf));
+        });
+      });
+    } else if (state.subTab === 'levels') {
+      box.innerHTML = '<div class="cards-grid-3">'
+        + '<div class="info-card"><div class="ic-head"><span>波段壓力位 R2 / R1</span></div><div class="ic-big tabular">' + fmtPx(hi, a.base) + ' / ' + fmtPx(hi - (hi - lo) * 0.08, a.base) + '</div><div class="ic-sub">前波高點與密集成交上沿</div></div>'
+        + '<div class="info-card"><div class="ic-head"><span>關鍵支撐位 S1 / S2</span></div><div class="ic-big tabular">' + fmtPx(buyHigh, a.base) + ' / ' + fmtPx(buyLow, a.base) + '</div><div class="ic-sub">均線簇與未回補多方缺口上沿</div></div>'
+        + '<div class="info-card"><div class="ic-head"><span>AI 多空委員會共識</span></div><div class="ic-sub">多頭與技術代表偏多（勝率優勢顯著），風控官建議嚴守買區下沿 -3.5% 停損紀律。</div></div>'
+        + '</div>';
+    } else {
+      box.innerHTML = '<div class="cards-grid-3">'
+        + '<div class="info-card"><div class="ic-head"><span>' + (a.kind === 'index' ? '市場寬度 (站上 MA50 比例)' : '最新季度營收年增 (YoY)') + '</span></div><div class="ic-big tabular">' + (a.kind === 'index' ? '64.2% (健康擴張)' : '+18.6%') + '</div><div class="ic-sub">維持擴張象限</div></div>'
+        + '<div class="info-card"><div class="ic-head"><span>' + (a.kind === 'index' ? '市場環境溫度計' : '營業利益率 / ROE') + '</span></div><div class="ic-big tabular">' + (a.kind === 'index' ? '68° 偏暖順風' : '32.4% / 29.1%') + '</div><div class="ic-sub">機構持倉穩定</div></div>'
+        + '<div class="info-card"><div class="ic-head"><span>' + (a.kind === 'index' ? 'RRG 領漲版塊' : '相對大盤 RS 強度') + '</span></div><div class="ic-big tabular">' + (a.kind === 'index' ? '半導體 · 科技 · 通訊' : 'PR 89 強勢領漲') + '</div><div class="ic-sub">可點左側 ⇄ 疊加股指虛線直觀比對</div></div>'
+        + '</div>';
+    }
+  }
+
+  function selectSymbol(sym) {
+    var found = ASSETS.find(function (a) { return a.symbol.toUpperCase() === String(sym || '').toUpperCase(); });
+    if (!found) return;
+    state.symbol = found.symbol;
+    state.selection = null;
+    state.hlines = [];
+    state.pinnedEventIdx = -1;
+    $('aiRangePanel').hidden = true;
+    var bars = curData().bars;
+    state.viewCount = Math.min(bars.length, 95);
+    state.viewStart = Math.max(0, bars.length - state.viewCount);
+    state.yZoom = 1.0;
+    updateHeaderAndTools();
+    renderRightRail();
+    renderSubTabs();
+    drawChart();
+    fetchLiveAssetData(found, state.tf);
+  }
+
+  function applyLayoutModes() {
+    var left = $('leftToolRail');
+    var right = $('rightWatchRail');
+    var bottom = $('bottomDock');
+    var splitter = $('paneSplitter');
+    var cockpit = $('chartCockpit');
+    var center = $('centerStage');
+    var topNav = $('topNav');
+
+    left.classList.toggle('is-expanded', state.leftExpanded);
+
+    if (state.fullscreen) {
+      topNav.hidden = true;
+      right.hidden = true;
+      bottom.hidden = true;
+      splitter.hidden = true;
+      center.classList.remove('is-side-dock');
+      cockpit.style.height = '100%';
+      cockpit.style.width = '100%';
+      $('btnFullscreen').textContent = '✕ 退出全螢幕 (Esc)';
+    } else {
+      topNav.hidden = false;
+      right.hidden = state.theater || state.rightMode === 'hidden';
+      right.classList.toggle('is-mini', state.rightMode === 'mini');
+      $('btnRailCollapse').textContent = state.rightMode === 'mini' ? '«' : '»';
+      $('btnRightRailToggle').textContent = { full: '右側標的欄：完整', mini: '右側標的欄：迷你', hidden: '右側標的欄：隱藏' }[state.rightMode];
+      bottom.hidden = false;
+      $('btnFullscreen').textContent = '⛶ 全螢幕';
+
+      if (state.sideDock && window.innerWidth >= 1100) {
+        center.classList.add('is-side-dock');
+        splitter.hidden = true;
+        $('btnDockLayout').textContent = '⬓ 右側並排艙';
+      } else {
+        center.classList.remove('is-side-dock');
+        cockpit.style.width = '100%';
+        cockpit.style.height = cockpit.dataset.customH || (state.theater ? '68%' : '60%');
+        splitter.hidden = false;
+        $('btnDockLayout').textContent = '⬒ 下側標籤艙';
+      }
+    }
+    $('btnTheater').textContent = state.theater ? '⤡ 還原寬度' : '⤢ 加寬';
+    updateHeaderAndTools();
+    requestAnimationFrame(drawChart);
+  }
+
+  function bindInteractions() {
+    var cv = $('mainChart');
+    var drag = null;
+
+    function idxFromClientX(cx) {
+      var g = state.geom;
+      if (!g) return 0;
+      var r = cv.getBoundingClientRect();
+      var li = Math.max(0, Math.min(g.count - 1, Math.floor((cx - r.left - g.padL) / g.stepX)));
+      return g.start + li;
+    }
+
+    cv.addEventListener('pointerdown', function (e) {
+      var g = state.geom;
+      if (!g) return;
+      var r = cv.getBoundingClientRect();
+      var x = e.clientX - r.left, y = e.clientY - r.top;
+      cv.setPointerCapture(e.pointerId);
+
+      if (x > g.padL + g.plotW) {
+        drag = { kind: 'yaxis', startY: y, startZoom: state.yZoom };
+        return;
+      }
+      if (state.tool === 'hline') {
+        var p = g.pxOfY(y);
+        if (isFinite(p)) {
+          state.hlines.push(p);
+          drawChart();
+          showToast('已新增水平價位提醒線：' + fmtPx(p, curAsset().base));
+        }
+        return;
+      }
+      if ((state.tool === 'ai' || state.tool === 'ruler') && !e.altKey) {
+        var idx = idxFromClientX(e.clientX);
+        state.selection = { i0: idx, i1: idx, mode: state.tool };
+        drag = { kind: 'select' };
+        drawChart();
+        return;
+      }
+      drag = { kind: 'pan', startX: x, origStart: state.viewStart };
+    });
+
+    cv.addEventListener('pointermove', function (e) {
+      var g = state.geom;
+      if (!g) return;
+      var r = cv.getBoundingClientRect();
+      var x = e.clientX - r.left, y = e.clientY - r.top;
+      cv.style.cursor = x > g.padL + g.plotW ? 'ns-resize' : (state.tool === 'cross' ? 'crosshair' : 'col-resize');
+
+      if (drag) {
+        if (drag.kind === 'yaxis') {
+          state.yZoom = Math.max(0.4, Math.min(3.5, drag.startZoom * Math.exp((drag.startY - y) * 0.008)));
+          drawChart();
+          return;
+        }
+        if (drag.kind === 'select' && state.selection) {
+          state.selection.i1 = idxFromClientX(e.clientX);
+          drawChart();
+          return;
+        }
+        if (drag.kind === 'pan') {
+          var dBars = Math.round((drag.startX - x) / g.stepX);
+          var total = curData().bars.length;
+          state.viewStart = Math.max(0, Math.min(total - state.viewCount, drag.origStart + dBars));
+          drawChart();
+          return;
+        }
+      }
+
+      if (x >= g.padL && x <= g.padL + g.plotW) {
+        var idx = idxFromClientX(e.clientX);
+        state.hoverIdx = idx;
+        var b = curData().bars[idx];
+        if (b) {
+          var a = curAsset();
+          $('ohlcReadout').innerHTML = '<b style="color:var(--text)">' + fmtDate(b.t, state.tf) + '</b>'
+            + '<span>開 ' + fmtPx(b.o, a.base) + '</span>'
+            + '<span>高 ' + fmtPx(b.h, a.base) + '</span>'
+            + '<span>低 ' + fmtPx(b.l, a.base) + '</span>'
+            + '<span style="font-weight:700;color:' + (b.c >= b.o ? COLOR_UP : COLOR_DOWN) + '">收 ' + fmtPx(b.c, a.base) + '</span>'
+            + (a.hasVol ? '<span>量 ' + (b.v / 1e6).toFixed(2) + 'M</span>' : '');
+        }
+        drawChart();
+      }
+    });
+
+    cv.addEventListener('pointerup', function () {
+      if (drag && drag.kind === 'select' && state.selection) {
+        if (Math.abs(state.selection.i1 - state.selection.i0) < 1) {
+          state.selection = null;
+          $('aiRangePanel').hidden = true;
+        } else if (state.selection.mode === 'ai') {
+          openAiRangePanel();
+        }
+        drawChart();
+      }
+      drag = null;
+    });
+
+    cv.addEventListener('pointerleave', function () { state.hoverIdx = -1; drawChart(); });
+
+    cv.addEventListener('dblclick', function (e) {
+      var g = state.geom;
+      if (g && e.clientX - cv.getBoundingClientRect().left > g.padL + g.plotW) {
+        state.yZoom = 1.0;
+        drawChart();
+        showToast('已重置 Y 軸價格縮放比例');
+      }
+    });
+
+    cv.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var total = curData().bars.length;
+      var ratio = state.geom ? Math.max(0, Math.min(1, (e.offsetX - state.geom.padL) / state.geom.plotW)) : 0.8;
+      var anchor = state.viewStart + state.viewCount * ratio;
+      var next = Math.max(20, Math.min(total, Math.round(state.viewCount * (e.deltaY > 0 ? 1.12 : 0.88))));
+      state.viewCount = next;
+      state.viewStart = Math.max(0, Math.min(total - next, Math.round(anchor - next * ratio)));
+      drawChart();
+    }, { passive: false });
+
+    // 分屏拉桿
+    var sp = $('paneSplitter'), center = $('centerStage'), cockpit = $('chartCockpit'), spDrag = false;
+    sp.addEventListener('pointerdown', function (e) { spDrag = true; sp.setPointerCapture(e.pointerId); });
+    sp.addEventListener('pointermove', function (e) {
+      if (!spDrag || state.sideDock) return;
+      var r = center.getBoundingClientRect();
+      var pct = Math.max(32, Math.min(78, ((e.clientY - r.top) / r.height) * 100));
+      cockpit.dataset.customH = pct.toFixed(1) + '%';
+      cockpit.style.height = cockpit.dataset.customH;
+      drawChart();
+    });
+    sp.addEventListener('pointerup', function () { spDrag = false; });
+  }
+
+  function init() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tool]'), function (btn) {
+      btn.addEventListener('click', function () {
+        state.tool = btn.getAttribute('data-tool');
+        updateHeaderAndTools();
+        showToast('已切換工具：' + btn.title.split('（')[0]);
+      });
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var p = btn.getAttribute('data-preset');
+        if (p === 'structure') Object.assign(state.layers, { ma: true, levels: true, vp: true, fvg: true, fib: false, chan: false, signals: false });
+        if (p === 'tools4') Object.assign(state.layers, { ma: true, levels: false, vp: false, fvg: true, fib: true, chan: true, signals: false });
+        if (p === 'signals') Object.assign(state.layers, { ma: true, levels: true, vp: false, fvg: false, fib: false, chan: false, signals: true, vol: true });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), function (x) { x.classList.toggle('is-preset-on', x === btn); });
+        updateHeaderAndTools();
+        drawChart();
+      });
+    });
+
+    $('btnExpandLeft').addEventListener('click', function () { state.leftExpanded = !state.leftExpanded; applyLayoutModes(); });
+    $('btnLayersPopover').addEventListener('click', function (e) { e.stopPropagation(); $('layersPopover').hidden = !$('layersPopover').hidden; });
+    $('btnCloseLayers').addEventListener('click', function () { $('layersPopover').hidden = true; });
+    document.addEventListener('click', function (e) {
+      var pop = $('layersPopover');
+      if (!pop.hidden && !pop.contains(e.target) && e.target !== $('btnLayersPopover')) pop.hidden = true;
+    });
+
+    $('btnCompareIndex').addEventListener('click', function () {
+      state.layers.rs = !state.layers.rs;
+      updateHeaderAndTools();
+      drawChart();
+      showToast(state.layers.rs ? '已疊加基準股指 ' + curAsset().bench + ' 對比虛線' : '已關閉股指對比線');
+    });
+
+    $('btnClearDrawings').addEventListener('click', function () {
+      state.selection = null; state.hlines = []; $('aiRangePanel').hidden = true; drawChart();
+    });
+    $('btnResetZoom').addEventListener('click', function () {
+      var total = curData().bars.length;
+      state.viewCount = Math.min(total, 95); state.viewStart = Math.max(0, total - state.viewCount); state.yZoom = 1.0; drawChart();
+    });
+    $('btnCloseAiPanel').addEventListener('click', function () { $('aiRangePanel').hidden = true; });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.tf-btn'), function (btn) {
+      btn.addEventListener('click', function () {
+        state.tf = btn.getAttribute('data-tf');
+        var total = curData().bars.length;
+        state.viewCount = Math.min(total, 95); state.viewStart = Math.max(0, total - state.viewCount);
+        updateHeaderAndTools(); renderSubTabs(); drawChart();
+        fetchLiveAssetData(curAsset(), state.tf);
+      });
+    });
+
+    $('btnChartType').addEventListener('click', function () {
+      state.chartType = state.chartType === 'candle' ? 'line' : 'candle';
+      updateHeaderAndTools(); drawChart();
+    });
+    $('btnTheater').addEventListener('click', function () {
+      state.theater = !state.theater; if (state.theater) state.leftExpanded = false; applyLayoutModes();
+    });
+    $('btnFullscreen').addEventListener('click', function () { state.fullscreen = !state.fullscreen; applyLayoutModes(); });
+    /* 頂部按鈕：完整 → 迷你 → 隱藏 循環；欄內 »/« 只在完整 ↔ 迷你之間切 */
+    $('btnRightRailToggle').addEventListener('click', function () {
+      state.theater = false;
+      state.rightMode = { full: 'mini', mini: 'hidden', hidden: 'full' }[state.rightMode];
+      applyLayoutModes();
+    });
+    $('btnRailCollapse').addEventListener('click', function () {
+      state.rightMode = state.rightMode === 'mini' ? 'full' : 'mini';
+      applyLayoutModes();
+    });
+    $('btnDockLayout').addEventListener('click', function () { state.sideDock = !state.sideDock; applyLayoutModes(); });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.rr-tab'), function (btn) {
+      btn.addEventListener('click', function () {
+        state.rightFilter = btn.getAttribute('data-rfilter');
+        Array.prototype.forEach.call(document.querySelectorAll('.rr-tab'), function (b) { b.classList.toggle('is-active', b === btn); });
+        renderRightRail();
+      });
+    });
+
+    $('addSymbolForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var raw = $('addSymbolInput').value.trim().toUpperCase();
+      if (!raw) return;
+      if (!ASSETS.some(function (x) { return x.symbol.toUpperCase() === raw; })) {
+        ASSETS.push({
+          symbol: raw, name: raw + ' 自選標的', kind: 'stock', base: 120.0, chgPct: 0.85,
+          hasVol: true, score: 75, verdict: '🟢 已加入右側清單，正在同步實盤 K 線與分析…', bench: raw.indexOf('.HK') > 0 ? 'HSI' : 'NQ'
+        });
+      }
+      $('addSymbolInput').value = '';
+      selectSymbol(raw);
+      hydrateLiveQuotes();
+    });
+
+    $('quickSearch').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        var q = e.target.value.trim().toUpperCase();
+        if (!q) return;
+        var hit = ASSETS.find(function (a) { return a.symbol.toUpperCase() === q || a.name.toUpperCase().indexOf(q) >= 0; });
+        if (!hit) {
+          ASSETS.push({
+            symbol: q, name: q + ' 查詢標的', kind: 'stock', base: 100.0, chgPct: 0.5,
+            hasVol: true, score: 72, verdict: '🟢 正在同步實盤分析…', bench: q.indexOf('.HK') > 0 ? 'HSI' : 'NQ'
+          });
+        }
+        e.target.value = '';
+        selectSymbol(hit ? hit.symbol : q);
+      }
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.subtab'), function (btn) {
+      btn.addEventListener('click', function () { state.subTab = btn.getAttribute('data-tab'); renderSubTabs(); });
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'Escape') {
+        if (state.fullscreen) { state.fullscreen = false; applyLayoutModes(); return; }
+        if (!$('aiRangePanel').hidden) { $('aiRangePanel').hidden = true; return; }
+      }
+      if (e.key === 'f' || e.key === 'F') { state.fullscreen = !state.fullscreen; applyLayoutModes(); }
+      if (e.key === 'w' || e.key === 'W') { state.theater = !state.theater; applyLayoutModes(); }
+      if (e.key === 'a' || e.key === 'A') { state.tool = state.tool === 'ai' ? 'cross' : 'ai'; updateHeaderAndTools(); }
+      if (e.key === 'm' || e.key === 'M') { state.tool = state.tool === 'ruler' ? 'cross' : 'ruler'; updateHeaderAndTools(); }
+      if (e.key === '[' ) { state.leftExpanded = !state.leftExpanded; applyLayoutModes(); }
+      if (e.key === ']' ) { state.rightMode = { full: 'mini', mini: 'hidden', hidden: 'full' }[state.rightMode]; applyLayoutModes(); }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        var list = ASSETS.filter(function (a) { return state.rightFilter === 'all' || a.kind === state.rightFilter; });
+        var cur = list.findIndex(function (a) { return a.symbol === state.symbol; });
+        if (cur >= 0 && list.length > 1) {
+          e.preventDefault();
+          var next = e.key === 'ArrowDown' ? (cur + 1) % list.length : (cur - 1 + list.length) % list.length;
+          selectSymbol(list[next].symbol);
+        }
+      }
+    });
+
+    bindInteractions();
+    window.addEventListener('resize', function () { requestAnimationFrame(drawChart); });
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(function () { requestAnimationFrame(drawChart); }).observe($('canvasContainer'));
+    }
+
+    selectSymbol('NQ');
+    hydrateLiveQuotes();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+</body>
+</html>
