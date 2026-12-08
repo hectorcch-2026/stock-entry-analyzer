@@ -273,6 +273,41 @@ const TEXT = {
     await ctx.close();
   }
 
+  /* ═══════════════════════════════════════════════════════════
+     E. 首次載入就要同步縮放列（不能等使用者動一下才對）
+     ═══════════════════════════════════════════════════════════ */
+  console.log('\n[E] 1440 首次載入的縮放列狀態');
+  {
+    const { ctx, p } = await openTech(br, { width: 1440, height: 900 });
+    /* openTech 已經等到 __geom 且有資料，這裡不再額外等待 ——
+     * 要驗的正是「資料到的那一刻 UI 就已經對了」。 */
+    const v = await p.evaluate(() => {
+      const b = (id) => {
+        const el = document.getElementById(id);
+        return el ? { disabled: el.disabled === true } : null;
+      };
+      return {
+        label: document.getElementById('zoomLabel').textContent.trim(),
+        range: document.getElementById('zoomRange').textContent.trim(),
+        zoomIn: b('zoomIn'), zoomOut: b('zoomOut'),
+        panLeft: b('panLeft'), panRight: b('panRight'), reset: b('zoomReset'),
+        count: window.SA.state.view.count,
+      };
+    });
+    /* 載入時是全幅（count=null 代表全部），標籤必須立即反映這件事。
+     * 停在「—」等於告訴使用者「還不知道顯示了幾根」，但圖早就畫完了。 */
+    ok(/^第 1–\d+ 根 · 共 \d+ 根$/.test(v.label), '載入後標籤立即顯示範圍（不是「—」）', v.label);
+    ok(/\d+\/\d+\/\d+ → \d+\/\d+\/\d+/.test(v.range), '載入後日期區間已填入', v.range);
+    /* 全幅狀態下這四顆本來就無事可做，卻長得可以按 ——
+     * 使用者按了沒反應，只會得到「這功能壞了」的結論。 */
+    ok(v.zoomOut && v.zoomOut.disabled === true, '全幅時「－」為停用（按了不會有反應）');
+    ok(v.panLeft && v.panLeft.disabled === true, '全幅時「←」為停用');
+    ok(v.panRight && v.panRight.disabled === true, '全幅時「→」為停用');
+    ok(v.reset && v.reset.disabled === true, '全幅時「重置」為停用');
+    ok(v.zoomIn && v.zoomIn.disabled === false, '「＋」可用（還有縮小空間）');
+    await ctx.close();
+  }
+
   await br.close();
 
   console.log('\n' + '='.repeat(52));
