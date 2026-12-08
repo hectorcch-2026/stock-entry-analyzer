@@ -12212,3 +12212,52 @@ body.is-chart-fs #chartTooltip { z-index: 20; }
   font-variant-numeric: tabular-nums;
 }
 .quote-asof[hidden] { display: none; }
+
+/* ------------------------------------------------------------
+   v1.0.73：縮放列的狀態文字不再讓圖表頭跳高
+   ------------------------------------------------------------
+   症狀（正式站實測 1440×900）：
+     LOAD  圖表頭 96px  →  第一次縮放 198px（+102），
+     下方所有內容連帶下移，文件總高 7080 → 7181。
+   這不是本版才有：v1.0.71 同一手勢是 94 → 149（+55）。
+   本版把 AI 分析鈕與全螢幕鈕搬進 #zoomBar，列寬剛好越過換行
+   門檻，於是 +55 被放大成 +102，而且 .chart-tools 自己先斷成兩列。
+
+   根因：狀態文字（#zoomLabel / #zoomRange）初始是「—」，
+   第一次縮放才填入「第 18–229 根 · 共 250 根」與日期區間。
+   文字一出現， #zoomBar 由 349px 漲到約 600px，
+   .chart-tools（range 157 + 週期 272 + zoom）放不下就換行。
+
+   修法：桌面把這兩段文字固定成「第二行」——用一個零高、
+   flex-basis:100% 的偽元素強制換行。關鍵是**那一行永遠存在**，
+   即使文字還是「—」，所以列高與文字內容完全無關，不會再跳。
+   膠囊形狀同步改成圓角矩形：999px 的膠囊在半徑 31px 時，
+   第二行文字會被端點的圓弧切到。
+
+   ⚠ 只在 ≥821px 生效。手機版（≤820px）維持原樣：那裡的縮放列
+   本來就會隨文字換行，本次不動它。
+   ------------------------------------------------------------ */
+@media (min-width: 821px) {
+  /* 位置：相對定位的容器 + 底部留一條 22px 的橫帶，狀態文字絕對定位在帶上。
+     為什麼非絕對定位不可 —— 試過兩種都會失敗：
+       ① 只加 flex-basis:100% 的偽元素換行：
+          列高固定了，但 #zoomBar 是 shrink-to-fit，Chrome 算多行
+          flex 的內在寬度時仍把兩行「加總」，寬度照樣由 356 漲到 613，
+          .chart-tools 還是斷列（頭高 122 → 223）。
+       ② 再把兩段文字釘成固定寬度：跳動沒了，但容器永遠停在加總寬度
+          （630），圖表頭永久 223px。
+       絕對定位的項目不參與內在尺寸計算，寬高因此與文字內容完全無關。 */
+  #zoomBar { position: relative; padding-bottom: 22px; border-radius: 12px; min-width: 336px; }
+  #zoomBar > .zoom-label,
+  #zoomBar > .zoom-range {
+    position: absolute;
+    bottom: 4px;
+    max-width: 53%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0;
+  }
+  #zoomBar > .zoom-label { left: 9px; }
+  #zoomBar > .zoom-range { left: 56%; max-width: 41%; border-left: 1px solid var(--border); padding-left: 8px; }
+}

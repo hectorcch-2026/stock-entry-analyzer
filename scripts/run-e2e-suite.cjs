@@ -131,6 +131,10 @@ const DEFAULT_E2E = [
      「元素在不在」——全螢幕沒重算 canvas 時畫面「看起來有變大」，
      只有像素高度對得上 CSS 高度才抓得出來。預設打 5177。 */
   'tests/e2e-chart-fs.cjs',
+  /* v1.0.73：桌面縮放列的狀態文字不得讓圖表頭變高（曾 +102px，
+     下方內容整段下移）。這支自帶 fixtures、完全離線 ——
+     版面契約與今天的股價無關，不該因為連不到行情而紅掉。 */
+  'tests/e2e-zoombar-layout.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

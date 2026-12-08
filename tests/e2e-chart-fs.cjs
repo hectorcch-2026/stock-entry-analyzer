@@ -284,6 +284,78 @@ async function boot(br, viewport) {
     await ctx.close();
   }
 
+  /* ═══════════════════════════════════════════════════════════
+     E. 第一次縮放不得讓圖表頭跳高（v1.0.73）
+     ═══════════════════════════════════════════════════════════ */
+  console.log('\n[E] 縮放列的狀態文字不得改變列高');
+  {
+    const { ctx, p } = await boot(br, { width: 1440, height: 900 });
+    await p.goto(BASE + '/#/detail/' + SYMBOL, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await p.waitForSelector('#tab-tech', { timeout: 60000 });
+    await p.click('#tab-tech');
+    await p.waitForFunction(() => {
+      const c = document.getElementById('priceChart');
+      return c && c.__geom && c.__geom.n > 0;
+    }, { timeout: 90000 });
+    await p.waitForTimeout(1200);
+
+    const geom = () => p.evaluate(() => {
+      const h = (sel) => { const el = document.querySelector(sel); return el ? Math.round(el.getBoundingClientRect().height) : 0; };
+      const cv = document.getElementById('priceChart').getBoundingClientRect();
+      const lab = document.getElementById('zoomLabel');
+      return {
+        head: h('.chart-head'), tools: h('.chart-tools'), zoom: h('#zoomBar'),
+        cvTop: Math.round(cv.top), docH: Math.round(document.documentElement.scrollHeight),
+        label: lab ? lab.textContent.trim() : '',
+        radius: getComputedStyle(document.getElementById('zoomBar')).borderRadius,
+      };
+    });
+
+    const before = await geom();
+    await p.evaluate(() => document.getElementById('zoomIn').click());
+    await p.waitForTimeout(700);
+    const after = await geom();
+    await p.evaluate(() => document.getElementById('zoomIn').click());
+    await p.waitForTimeout(700);
+    const after2 = await geom();
+
+    ok(Math.abs(after.head - before.head) <= 2,
+      '第一次縮放後圖表頭高度不變', before.head + ' → ' + after.head);
+    ok(Math.abs(after2.head - before.head) <= 2,
+      '第二次縮放後仍不變', before.head + ' → ' + after2.head);
+    ok(Math.abs(after.cvTop - before.cvTop) <= 2,
+      '圖表本身不下移', before.cvTop + ' → ' + after.cvTop);
+    ok(Math.abs(after.docH - before.docH) <= 4,
+      '頁面總高不變（下方內容不跳）', before.docH + ' → ' + after.docH);
+    /* 反向確認「真的縮放了」—— 否則上面三條在一個壞掉的縮放功能上也會全綠。 */
+    ok(after.label !== before.label && /根/.test(after.label),
+      '狀態文字確實已從「—」填入範圍', JSON.stringify(before.label) + ' → ' + JSON.stringify(after.label));
+    ok(before.radius === '12px',
+      '桌面上縮放列為圓角矩形（雙行不再用膠囊）', before.radius);
+    await ctx.close();
+  }
+
+  /* 手機：本次不動它，確認規則真的沒有外溢到 ≤820px。 */
+  {
+    const { ctx, p } = await boot(br, { width: 390, height: 844 });
+    await p.goto(BASE + '/#/detail/' + SYMBOL, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await p.waitForSelector('#tab-tech', { timeout: 60000 });
+    await p.click('#tab-tech');
+    await p.waitForFunction(() => {
+      const c = document.getElementById('priceChart');
+      return c && c.__geom && c.__geom.n > 0;
+    }, { timeout: 90000 });
+    await p.waitForTimeout(1000);
+    const m = await p.evaluate(() => ({
+      radius: getComputedStyle(document.getElementById('zoomBar')).borderRadius,
+      zw: Math.round(document.getElementById('zoomBar').getBoundingClientRect().width),
+      cw: Math.round(document.getElementById('priceChart').getBoundingClientRect().width),
+    }));
+    ok(m.radius !== '12px', '手機縮放列維持原膠囊樣式', m.radius);
+    ok(m.zw <= m.cw, '手機縮放列不超出圖寬（無橫向溢出）', m.zw + ' / ' + m.cw);
+    await ctx.close();
+  }
+
   await br.close();
 
   console.log('\n結果：' + pass + ' 通過 / ' + fail + ' 失敗');
