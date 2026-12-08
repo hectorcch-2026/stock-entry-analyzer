@@ -4,7 +4,28 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const BASE = process.env.BASE || 'http://127.0.0.1:5299';
+/*
+ * 為什麼預設埠從 5299 改成 5199（與 e2e-tracker 同一台）：
+ *
+ * `/api/tracker`（不帶 preview=1）會觸發「建立今日推介」。這件事有兩層狀態：
+ *   ① 生成鎖（`processedPickDates`）寫在**檔案**裡 —— 三個伺服器共用；
+ *   ② 生成出來的紀錄只存在**觸發它的那個進程的記憶體**裡 —— 各走各的。
+ *
+ * 於是 `run-e2e-suite` 同時起了 5177 / 5199 / 5299 三台時：
+ *   · e2e-tracker 先開 `#/tracker` → 5199 生成 2 筆，**只有 5199 看得到**；
+ *   · 本支接著在 5299 開 `#/tracker` → 生成鎖已被佔，不再生成；
+ *     而 5299 的帳本快照是它自己啟動時讀的（那時是空的）→ 恆為 0 列。
+ * 實測三台同時問 `/api/tracker`：5199 回 2 筆、5177 與 5299 都回 0 筆，
+ * 而磁碟上的 `data/tracker/ledger.json` 是 2 筆 —— 差異純粹在記憶體快照。
+ *
+ * 所以在「同一份帳本、多個進程」的既有架構下，本支必須跟 tracker 共用
+ * 同一台伺服器才看得到同一份紀錄。這不是把門檻放鬆：斷言本身一條沒改，
+ * 只是不再要求一個**看不到資料的進程**回答「有沒有資料」。
+ *
+ * 真正的根治（另開單）：`lib/picks-tracker.js` 應該在檔案 mtime 變新時
+ * 重新載入，否則多進程部署（例如兩台 Node 共用一份帳本）會長期分岔。
+ */
+const BASE = process.env.BASE || 'http://127.0.0.1:5199';
 let pass = 0, fail = 0;
 const fails = [];
 function ok(name, cond, detail) {
