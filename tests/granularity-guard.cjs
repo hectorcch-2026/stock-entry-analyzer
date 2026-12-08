@@ -192,6 +192,64 @@ t('checkGranularity / medianGapMs / INTERVAL_MS 已匯出', () => {
   assert.ok(ds.INTERVAL_MS && ds.INTERVAL_MS['1h'] === H);
 });
 
+/* ── F. 來源排序：暫時降級不得變成永久降級 ─────────────────── */
+console.log('\nF. 來源熔斷恢復（D20261206-05）');
+
+/*
+ * 這一組在防一個「沒有錯誤訊息、但整站功能靜默消失」的故障：
+ *
+ *   Yahoo 被 429 限流 → 冷卻 5 分鐘 → 備援騰訊成功 → lastSource='tencent'
+ *   → 5 分鐘後冷卻解除，Yahoo 明明活了，卻因為「上次成功者優先」
+ *     仍排在騰訊後面 → 全站從此跑在騰訊源上（新聞、復權價全失效），
+ *     直到有人重啟行程。
+ *
+ * 斷言的是排序本身（純函式），不需要真的等 5 分鐘。
+ */
+const T = ds.__test;
+
+t('冷卻期內 Yahoo 讓位，備援排在前面', () => {
+  T.reset();
+  T.penalize('yahoo');
+  T.setLastSource('tencent');
+  const order = T.orderedProviders().map((p) => p.name);
+  assert.strictEqual(order[0], 'tencent', `冷卻期內應由備援領頭，實得 ${order.join(',')}`);
+  assert.strictEqual(order[order.length - 1], 'yahoo', '冷卻者應墊底但不排除');
+});
+
+t('冷卻到期後 Yahoo 回歸第一位（不會被 lastSource 永久霸佔）', () => {
+  T.reset();
+  T.penalize('yahoo');
+  T.setLastSource('tencent');
+  // 模擬冷卻到期：真實情況由 5 分鐘計時器自動清除，這裡直接解除
+  T.clearPenalty('yahoo');
+  assert.strictEqual(T.isPenalized('yahoo'), false);
+  const order = T.orderedProviders().map((p) => p.name);
+  assert.strictEqual(order[0], 'yahoo', `冷卻解除後首選應回歸，實得 ${order.join(',')}`);
+});
+
+t('復權取數（chartWithAdj）優先具復權能力來源：yahoo → eastmoney → tencent', () => {
+  T.reset();
+  T.setLastSource('tencent');   // 上一次成功是騰訊（adj:none）
+  const order = T.orderedProvidersByAdj().map((p) => p.name);
+  assert.deepStrictEqual(order, ['yahoo', 'eastmoney', 'tencent'],
+    `復權優先序錯了：${order.join(',')}`);
+});
+
+t('復權取數時，冷卻中的來源仍墊底（不因復權能力強就排前面白等）', () => {
+  T.reset();
+  T.penalize('yahoo');
+  T.setLastSource('yahoo');
+  const order = T.orderedProvidersByAdj().map((p) => p.name);
+  assert.strictEqual(order[order.length - 1], 'yahoo', `冷卻者應墊底，實得 ${order.join(',')}`);
+  assert.strictEqual(order[0], 'eastmoney', `應由東方財富接手，實得 ${order.join(',')}`);
+});
+
+t('ADJ_RANK 明示騰訊為 0（未復權，只能當最後備援）', () => {
+  assert.strictEqual(T.ADJ_RANK.tencent, 0);
+  assert.ok(T.ADJ_RANK.yahoo > T.ADJ_RANK.eastmoney, 'Yahoo 應高於東方財富');
+  T.reset();
+});
+
 console.log(`\n=== 結果：${pass} 通過，${fail} 失敗 ===\n`);
 if (fail) {
   console.log('失敗項目：');

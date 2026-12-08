@@ -697,6 +697,66 @@ t('readDashboard 缺 datasource 時明確報錯（不可靜默回空）', async 
       `測試資料的 dataDate(${out.dataDate}) 不該晚於 dataDay(${out.dataDay})`);
   });
 
+  /*
+   * ── 9c. 現貨口徑資料日（dataDateSpot）──────────────────────
+   *
+   * 為什麼 dataDate 不能直接改：它是「五檔取最新」，刻意允許期指
+   * 領先一天，讓指數頁在美股盤中不會天天誤報琥珀色落後
+   * （public/index-kline.js:628-643）。但頁首因此印出「資料至 12/08」，
+   * 而同一畫面的個股報價卡印「資料至 12/7」—— 兩個日期打架。
+   *
+   * 解法是「不動原值、另給一個只掃現貨的日期」，所以這裡釘住三件事：
+   *   ① dataDate 仍是五檔最大值（期指可以領先）
+   *   ② dataDateSpot 排除 ES/NQ/YM，只認現貨
+   *   ③ 期指領先一天時 dataDateSpot < dataDate（前端才有東西可標範圍詞）
+   */
+  console.log('\n=== 9c. 現貨／期指口徑（dataDateSpot）===');
+
+  await at('latestDataDate(spotOnly) 排除期指，只取現貨最新一天', async () => {
+    const m = fullMap();
+    const lastTs = (arr, ts) => Object.assign({}, arr[arr.length - 1], { t: ts });
+    // ES / NQ / YM 期指領先一天（106），SOX 現貨 105，VIX 現貨 104
+    const days = { ES: 106, NQ: 106, YM: 106, SOX: 105, VIX: 104 };
+    for (const k of cm.ORDER) {
+      m[k] = m[k].slice();
+      m[k][m[k].length - 1] = lastTs(m[k], Date.UTC(2025, 5, 1) + days[k] * 86400000);
+    }
+    const snap = cm.buildSnapshot(m);
+    const ymd = (d) => new Date(Date.UTC(2025, 5, 1) + d * 86400000).toISOString().slice(0, 10);
+
+    assert.strictEqual(cm.latestDataDate(snap), ymd(106), 'dataDate 仍應取五檔最大值（期指可領先）');
+    assert.strictEqual(cm.latestDataDate(snap, { spotOnly: true }), ymd(105),
+      'spotOnly 應排除 ES/NQ/YM，取現貨 SOX 的 105');
+  });
+
+  await at('ohlcPayload 帶出 dataDateSpot，且期指領先時 spot < dataDate', async () => {
+    const m = fullMap();
+    const lastTs = (arr, ts) => Object.assign({}, arr[arr.length - 1], { t: ts });
+    const days = { ES: 106, NQ: 106, YM: 106, SOX: 105, VIX: 104 };
+    for (const k of cm.ORDER) {
+      m[k] = m[k].slice();
+      m[k][m[k].length - 1] = lastTs(m[k], Date.UTC(2025, 5, 1) + days[k] * 86400000);
+    }
+    const out = cm.ohlcPayload(cm.buildSnapshot(m));
+    assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(out.dataDateSpot || ''),
+      `dataDateSpot 應為 YYYY-MM-DD，實得 ${out.dataDateSpot}`);
+    assert.ok(out.dataDateSpot < out.dataDate,
+      `期指領先時 dataDateSpot(${out.dataDateSpot}) 應早於 dataDate(${out.dataDate})`);
+  });
+
+  await at('現貨全缺 bar 時 dataDateSpot 回 null（不得拿期指日期冒充現貨）', async () => {
+    const m = fullMap();
+    for (const k of ['VIX', 'SOX']) {
+      m[k] = [];
+    }
+    const snap = cm.buildSnapshot(m);
+    assert.strictEqual(cm.latestDataDate(snap, { spotOnly: true }), null,
+      '現貨全缺時應回 null，讓前端降級回 dataDate');
+    // 整體 dataDate 仍取得到（期指還有資料）
+    assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(cm.latestDataDate(snap) || ''),
+      'dataDate 不因現貨缺失而變 null');
+  });
+
   cm.clearCache();
 
   console.log(`\n=== 結果：${pass} 通過 / ${fail} 失敗 ===`);

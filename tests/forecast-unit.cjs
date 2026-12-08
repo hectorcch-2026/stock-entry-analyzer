@@ -304,6 +304,83 @@ t('F3 序列過短 → 回測回 insufficient 而非拋錯', () => {
   assert.strictEqual(bt.status, 'insufficient');
 });
 
+/* ============ G. 取數視窗梯度降級 ============ */
+console.log('\n[G] 10y 失敗時按 5y → 2y 降級，並標註實際視窗');
+
+/**
+ * 假 datasource：依 range 決定回應（模擬「10y 被上游抽風打死」）。
+ * @param {Object} plan  { '10y': 'throw' | 'none' | number, '5y': ..., '2y': ... }
+ *   'throw' = 拋出（限流 / 互動逾時）
+ *   'none'  = 回一份 adj:'none'（不復權來源）
+ *   數字     = 回該根數的已復權序列
+ */
+function rangeDS(plan) {
+  const calls = [];
+  return {
+    calls,
+    async chartWithAdj(symbol, range) {
+      calls.push(range);
+      const spec = plan[range];
+      if (spec === 'throw') {
+        const e = new Error(`simulated 429 for ${range}`);
+        e.status = 429;
+        throw e;
+      }
+      const n = spec === 'none' ? 600 : (typeof spec === 'number' ? spec : 0);
+      const raw = makeCandles(n, { seed: 999, vol: 0.018 });
+      if (spec === 'none') {
+        return { candles: raw, adjClose: null, adj: 'none', source: 'tencent', bars: n };
+      }
+      return { candles: raw, adjClose: raw.map((b) => b.c), adj: null, source: 'yahoo', bars: n };
+    },
+  };
+}
+
+t('G1 10y 拋錯 → 自動降級 5y，回 ok 且 lookbackRange=5y', () => {
+  const ds3 = rangeDS({ '10y': 'throw', '5y': 1200, '2y': 520 });
+  return forecast.buildPrediction(ds3, 'TEST', { withBacktest: false }).then((p) => {
+    assert.strictEqual(p.status, 'ok', `應成功，實得 ${p.status}:${p.reason || ''}`);
+    assert.strictEqual(p.lookbackRange, '5y', `應標註實際視窗 5y，實得 ${p.lookbackRange}`);
+    assert.deepStrictEqual(ds3.calls, ['10y', '5y'], '取到 5y 後不該再打 2y');
+  });
+});
+
+t('G2 10y/5y 皆失敗 → 降級 2y 仍可推估（520 根 ≥ 250）', () => {
+  const ds3 = rangeDS({ '10y': 'throw', '5y': 'throw', '2y': 520 });
+  return forecast.buildPrediction(ds3, 'TEST', { withBacktest: false }).then((p) => {
+    assert.strictEqual(p.status, 'ok');
+    assert.strictEqual(p.lookbackRange, '2y');
+    assert.deepStrictEqual(ds3.calls, ['10y', '5y', '2y']);
+  });
+});
+
+t('G3 唯一可用來源是未復權（adj:none）→ 穩定回 adj_unavailable，不輸出區間', () => {
+  const ds3 = rangeDS({ '10y': 'none', '5y': 'none', '2y': 'none' });
+  return forecast.buildPrediction(ds3, 'TEST', {}).then((p) => {
+    assert.strictEqual(p.status, 'adj_unavailable');
+    assert.deepStrictEqual(p.horizons, {}, '未復權不得輸出任何區間');
+    assert.strictEqual(p.lookbackRange, '10y', '應標註第一次嘗試的視窗');
+  });
+});
+
+t('G4 復權可用但樣本不足 → insufficient，不再往更短視窗白打請求', () => {
+  const ds3 = rangeDS({ '10y': 200, '5y': 200, '2y': 200 });
+  return forecast.buildPrediction(ds3, 'TEST', {}).then((p) => {
+    assert.strictEqual(p.status, 'insufficient');
+    assert.strictEqual(p.available, 200);
+    assert.deepStrictEqual(ds3.calls, ['10y'], '更短的視窗只會更少根，不該再試');
+  });
+});
+
+t('G5 三個視窗全失敗 → unavailable，attempts 留下三個視窗的紀錄', () => {
+  const ds3 = rangeDS({ '10y': 'throw', '5y': 'throw', '2y': 'throw' });
+  return forecast.buildPrediction(ds3, 'TEST', {}).then((p) => {
+    assert.strictEqual(p.status, 'unavailable');
+    assert.strictEqual(p.attempts.length, 3, '三個視窗都該留下紀錄');
+    assert.ok(/429/.test(p.reason), `reason 應帶上游錯誤，實得 ${p.reason}`);
+  });
+});
+
 console.log(`\n========== 結果：${pass} 通過 / ${fail} 失敗 ==========`);
 if (fail) {
   console.log('\n失敗明細：');
