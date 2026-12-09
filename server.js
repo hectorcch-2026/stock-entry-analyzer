@@ -391,12 +391,44 @@ function normalizeSymbol(raw) {
   if (/^\d{1,5}$/.test(s)) {
     return { ok: true, value: padHK(s) + '.HK', isName: false, market: 'HK' };
   }
+
+  /*
+   * ── 指數代碼：前綴 ^（D20261209 放寬）────────────────────
+   * Yahoo 的指數慣例是 ^ 前綴：^VIX（恐慌指數）、^GSPC（標普 500）、
+   * ^IXIC（納斯達克）、^DJI（道瓊）、^SOX（費半）。
+   *
+   * 舊版這裡沒有這條，^ 不在任何字符集裡，於是上面三個正則全部落空，
+   * 直接回 INVALID_FORMAT —— 首頁四大股指的「點進去看圖」因此無路可走。
+   *
+   * ⚠ 還有一個更危險的副作用：使用者若拿掉 ^ 直接輸入 VIX，
+   *   它會命中下面的美股規則，然後在 resolveSymbol 裡被 yahoo.search
+   *   模糊匹配到 **UVXY**（ProShares 2 倍做多 VIX 期貨 ETF）。
+   *   那是槓桿 ETF，波動衰減與 VIX 完全不同 —— 使用者以為在看恐慌指數，
+   *   實際看的是一隻會慢慢歸零的槓桿產品。擋掉模糊匹配不可能（那會
+   *   破壞「打錯字也能找到」的正常功能），所以正解是讓 ^VIX 這條
+   *   正確路徑能走通，並在下面對「裸 VIX 被匹配到槓桿 ETF」加以提示。
+   *
+   * 為何 ^ 一定要在第一個字元：
+   *   ^ 在 Yahoo 是「指數」的標記，MIDDLE 位置沒有語意，放寬成
+   *   /^[A-Z.^-]{1,10}$/ 會讓 "A^B" 這種明顯的垃圾輸入通過，
+   *   然後在上游繞一圈才失敗，錯誤訊息還會變成「查無代碼」而非
+   *   「格式無法辨識」—— 對使用者更難懂。
+   */
+  if (/^\^[A-Z0-9]{1,8}$/.test(s)) {
+    return { ok: true, value: s, isName: false, market: 'US' };
+  }
+
   if (/^[A-Z0-9]{1,6}(\.[A-Z]{1,3})?$/.test(s)) {
     return { ok: true, value: s, isName: false, market: 'US' };
   }
   if (/^[A-Z.\-]{1,10}$/.test(s)) return { ok: true, value: s, isName: false, market: 'US' };
 
-  return { ok: false, code: 'INVALID_FORMAT', message: `「${raw}」格式無法辨識`, hint: '美股請輸入如 AAPL，港股請輸入如 0700 或 0700.HK' };
+  return {
+    ok: false,
+    code: 'INVALID_FORMAT',
+    message: `「${raw}」格式無法辨識`,
+    hint: '美股請輸入如 AAPL，港股請輸入如 0700 或 0700.HK，指數請輸入如 ^VIX、^GSPC',
+  };
 }
 
 /**
@@ -489,6 +521,34 @@ async function resolveSymbol(input) {
       const exact = list.find((x) => x.symbol.toUpperCase() === norm.value.toUpperCase());
       if (exact) return { symbol: exact.symbol, assumed: null };
       if (list.length) {
+        /*
+         * ── 「裸指數名」被模糊匹配到槓桿 ETF 的陷阱（D20261209）──
+         * 實測：輸入 VIX（沒有 ^）→ yahoo.search 回傳的第一筆是
+         * UVXY（ProShares 2 倍做多 VIX 期貨 ETF），於是被當成「VIX」
+         * 分析。UVXY 是每日重設的槓桿產品，長期必然衰減，與 ^VIX
+         * 現貨指數的走勢、波動、意義完全不同。
+         *
+         * 這種錯最危險的地方是它**不報錯**：使用者看到一張有價格、
+         * 有指標的圖，完全不知道自己在看的不是恐慌指數。
+         *
+         * 處理方式：偵測「輸入是知名指數裸名 但 匹配結果是 ETF」，
+         * 直接改指到正確的 ^ 代碼。不改的話就是默默給錯答案。
+         *
+         * 為什麼用白名單而不是「凡 ETF 就改」：
+         *   使用者真的可能想查 UVXY／VXX 這些 ETF（它們是合法標的）。
+         *   只有在「輸入的是指數名」時才視為筆誤 —— VIX／GSPC／IXIC
+         *   這些字串本身不是任何 ETF 的代碼，不存在撞名的正當理由。
+         */
+        const IDX_ALIAS = { VIX: '^VIX', GSPC: '^GSPC', IXIC: '^IXIC', DJI: '^DJI', SOX: '^SOX', NDX: '^NDX', RUT: '^RUT' };
+        const wantIdx = IDX_ALIAS[norm.value.toUpperCase()];
+        if (wantIdx && /ETF|FUND|TRUST/i.test(String(list[0].name || '') + ' ' + String(list[0].type || ''))) {
+          return {
+            symbol: wantIdx,
+            assumed: null,
+            fuzzy: true,
+            fuzzyMatchNote: `「${norm.value}」是${list[0].name || 'ETF'}（槓桿／衍生產品），與指數本身不同。已改為顯示指數 ${wantIdx}；若你要的是那檔 ETF，請直接輸入其代碼。`,
+          };
+        }
         return { symbol: list[0].symbol, assumed: null, fuzzy: true, candidates: list.slice(0, 5) };
       }
     } catch { /* 落至下方統一錯誤 */ }
@@ -1863,7 +1923,17 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (resolved.assumed) data.assumedMarket = resolved.assumed;
-      if (resolved.fuzzy) data.fuzzyMatchNote = '未找到完全相符的標的，已顯示最相近的結果，請確認是否正確。';
+      /*
+       * fuzzy 提示：resolveSymbol 若已經給了更精確的說明（例如「VIX 是
+       * 槓桿 ETF，已改指到 ^VIX」），就用它的，不要被這句通用文案覆蓋。
+       * 通用文案在「打錯字、系統猜了一個」的情境下是對的；但在
+       * 「輸入是 ETF 名、實際給了指數」的情境下，它會把最重要的一句
+       * 話（你看的不是你以為的東西）蓋掉。
+       */
+      if (resolved.fuzzy) {
+        data.fuzzyMatchNote = resolved.fuzzyMatchNote
+          || '未找到完全相符的標的，已顯示最相近的結果，請確認是否正確。';
+      }
       if (resolved.candidates) data.candidates = resolved.candidates;
 
       /*

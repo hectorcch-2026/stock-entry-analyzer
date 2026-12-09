@@ -245,18 +245,26 @@
   </aside>
 
   <!-- ============ 今日擇要 ============
-      放在主視圖之上、導覽之下。
+      ⚠ 這個 section 的**位置由 CSS/DOM 決定在 #panel-home-news 內**，
+      實際標記見下方「檢視〇：主頁」區塊。此處只留說明，不重複佔位。
 
-       為什麼在這個位置：
-         它回答的是「今天該不該看、該看哪幾檔」，這件事在使用者
-         決定要切到哪一頁之前就該知道。放進選股頁裡面的話，
-         只逛 K 線預測的人就看不到大盤燈號了。
+      ── 為什麼從「主視圖之上」搬到「新聞分頁內」（D20261209）────
+      回饋原話：「股指共振和今日擇要放在一起有甚麼意思嗎？不是應該
+      先跟我匯報一下新聞嗎？」
 
-       為什麼用 <section> 包起來而不是無標籤的 div：
-         它是獨立可摘取的一段內容（aria-label 讓螢幕閱讀器能跳過
-         或直接定位）。內容由 digest.js 產生，這裡只留空殼——
-         空殼的 hidden 由該模組控制，避免「資料還沒到就先閃一個空框」。 -->
-  <section id="daily-digest" class="daily-digest" aria-label="今日擇要" hidden></section>
+      原設計把共振五格放在最上面（y=146，佔 353px），新聞被推到
+      y=687——第一屏幾乎全是「大盤幾分之幾」，而使用者最想先知道的
+      「今天發生什麼事」要滑下去才看得到。順序錯了，內容沒錯。
+
+      搬進新聞分頁內還附帶一個好處：CHART 態（點左欄任一列看 K 線）
+      會把 #homeNews 整塊 hidden，擇要跟著一起收，不會殘留在圖下方
+      多佔 353px。原本放在分頁外時，這個問題得靠 digest.js 額外判斷。
+
+      ── 契約未動 ────────────────────────────────────────────
+      .cf-wrap 仍必須是 #daily-digest 的 firstElementChild ——
+      那條契約講的是「這個 section 內部的結構」，與它在頁面的哪個
+      位置無關。搬移整塊不會碰到它（e2e-daily-digest.cjs:282、
+      funnel-p2-nav-unit.cjs:161 皆不受影響）。 -->
 
   <!-- ============ 檢視〇：主頁（#/home）============
        規格 §3。三個標籤：新聞（預設）／市場／觀察清單。
@@ -357,10 +365,40 @@
              例如取不到 tier1 來源時要多一行 caveat。寫死會讓
              「有資料」與「沒資料」共用同一份空殼，使用者分不出差別。 -->
       <div class="tab-panel" id="panel-home-news" role="tabpanel" aria-labelledby="tab-home-news">
+
+        <!-- ── 今日新聞（今日主要事件）──────────────────────────
+             刻意排在「今日擇要」**之前** —— 這是回饋 #4 的核心：
+             使用者要的是「先跟我匯報一下新聞」，而不是先看到
+             「四大股指共振 6.3/11」這種二階推導。
+             一句話結論有價值，但它是新聞的**註解**，不是新聞的替代品。 -->
         <div id="homeNewsBody" class="home-news-body">
           <p class="re-body">正在載入今日新聞…</p>
         </div>
       </div>
+
+      <!-- ── 今日擇要（D20261209 從主視圖之上搬進來）────────────
+           為什麼搬：原位置在 #viewHome **之前**（實測 y=146、高 353px），
+           把新聞推到 y=687 —— 第一屏幾乎只剩「四大股指共振 6.3/11」，
+           而使用者最想先知道的「今天發生什麼事」要滑下去才看得到。
+           順序錯了，內容沒錯。
+
+           為什麼落在這裡（#homeNews 內、panel-home-news 之後）：
+             · 放進 panel-home-news **內且置於新聞前** → 又變成「先共振
+               後新聞」，等於沒改。這是回饋 #4 明確反對的。
+             · 放進 #viewHome 但 #homeNews 之外 → CHART 態（點左欄任一
+               列看 K 線）時 #homeNews 整塊 hidden，擇要不會跟著收，
+               會殘留在圖下方多佔 353px。
+             · 現在的位置：#homeNews 的子節點、排在所有 panel 之後。
+                 - 新聞分頁：內容 → 擇要，符合「先講新聞」（回饋 #4）
+                 - 市場分頁：擇要 → 市場內容，共振正好接在指數資訊之上
+                 - 觀察清單分頁：擇要 → 清單，同理
+                 - CHART 態：#homeNews 設 hidden，擇要跟著一起收 ✓
+
+           ⚠ .cf-wrap 仍必須是 #daily-digest 的 firstElementChild
+             （e2e-daily-digest.cjs:282、funnel-p2-nav-unit.cjs:161）。
+             那是這個 section **內部**的結構契約，與頁面位置無關，
+             整塊搬移不會碰到它。 -->
+      <section id="daily-digest" class="daily-digest" aria-label="今日擇要" hidden></section>
 
       <!-- ── 標籤二：市場 ───────────────────────────────────── -->
       <div class="tab-panel" id="panel-home-market" role="tabpanel" aria-labelledby="tab-home-market" hidden>

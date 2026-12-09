@@ -1240,7 +1240,32 @@
  *   使用者永遠拿不到「會自動接管」的那一份 app.js —— 修法被自己
  *   要修的快取擋住，這種情況只能靠升版破局。
  * ============================================================ */
-const VERSION = 'v1.0.82';
+/* ──────────────────────────────────────────────────────────────
+ * v1.0.83（D20261209 · 回饋 #4 首頁順序 ＋ #3 指數代碼）
+ *
+ * ① #daily-digest 從「主視圖之上」搬進 #homeNews 內、所有 panel 之後。
+ *    原本在 #viewHome 之前（y=146），把新聞推到 y=687 —— 第一屏幾乎
+ *    只剩「四大股指共振」，而使用者最想先知道的「今天發生什麼事」
+ *    要滑下去才看得到。搬完：新聞 y=386 → 擇要 y=1337。
+ *    CHART 態（點左欄看 K 線）會把 #homeNews 整塊 hidden，擇要跟著收，
+ *    不會殘留在圖下方多佔 353px。
+ *
+ * ② /api/analyze 放寬 symbol 校驗，接受 ^ 前綴的指數代碼。
+ *    舊版 normalizeSymbol 的字符集都不含 ^，^VIX／^GSPC／^IXIC 全被判
+ *    INVALID_FORMAT，首頁四大股指「點進去看圖」因此無路可走。
+ *    前端 app.js 的 validateInput 也同步放寬（IDX_RE）—— 只改後端的話
+ *    使用者打完 ^VIX 就被前端判紅，連送出都按不下去。
+ *
+ *    附帶修一個更危險的陷阱：裸輸入 VIX（無 ^）會被 yahoo.search 模糊
+ *    匹配到 UVXY（ProShares 2 倍做多 VIX 期貨 ETF），那是每日重設的
+ *    槓桿產品、長期必然衰減，與 ^VIX 現貨指數完全不同。因為它不報錯，
+ *    使用者看到一張有價格有指標的圖，不會知道自己看錯了東西。
+ *    現在加了 IDX_ALIAS 白名單：輸入是知名指數裸名 且 匹配結果是 ETF
+ *    時，改指到正確的 ^ 代碼，並在 fuzzyMatchNote 說明清楚。
+ *
+ * ⚠ 必須升版：app.js 與 index.html 都在 SHELL_ASSETS。
+ * ============================================================ */
+const VERSION = 'v1.0.83';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

@@ -642,6 +642,16 @@
    * applyAnalyzeData 用的 meta.symbol 對得上，否則「0700」與
    * 「0700.HK」會被當成兩檔，同一檔股票查兩次帳本。
    */
+  /*
+   * 指數代碼（D20261209）。Yahoo 慣例為 ^ 前綴：^VIX / ^GSPC / ^IXIC。
+   *
+   * 為什麼前後端都要放寬：這裡的校驗是**送出前**的即時提示，後端的
+   * normalizeSymbol 是真正的守門人。只放寬後端的話，使用者在輸入框
+   * 打完 ^VIX 就被前端判紅、連送出都按不下去 —— 後端修好了也看不到。
+   * 兩邊的白名單必須同步，否則會出現「前端說可以、後端說不行」的
+   * 反向不一致，比兩邊都擋更難懂。
+   */
+  var IDX_RE = /^\^[A-Za-z0-9]{1,8}$/;
   function validateInput(raw) {
     var v = (raw || '').trim();
     if (!v) return { valid: false, level: 'empty', message: '', symbol: null };
@@ -672,8 +682,9 @@
       padded = padded.length <= 4 ? padded.padStart(4, '0') : padded;
       return { valid: true, level: 'ok', message: '識別為港股，完整代碼 ' + padded + '.HK', symbol: null };
     }
+    if (IDX_RE.test(v)) return { valid: true, level: 'ok', message: '識別為指數代碼（' + v.toUpperCase() + '）', symbol: null };
     if (US_RE.test(v)) return { valid: true, level: 'ok', message: '識別為美股代碼', symbol: v.toUpperCase() };
-    return { valid: false, level: 'error', message: '格式無法辨識，請輸入代碼（AAPL / 0700）或名稱', symbol: null };
+    return { valid: false, level: 'error', message: '格式無法辨識，請輸入代碼（AAPL / 0700 / ^VIX）或名稱', symbol: null };
   }
 
   /* ==================== 自動完成 ==================== */
