@@ -6351,6 +6351,196 @@ div.fomc-next {
 .wt-link { text-decoration: none; }
 .wt-link:hover { text-decoration: underline; color: var(--brand); }
 
+/* ---------- 觀察清單 · 組別（v2） ---------- */
+.wt-groups {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.wt-groups-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 10px;
+}
+.wt-groups-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.wt-groups-hint {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.wt-group-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.wt-group-form .wt-add-input { flex: 1 1 220px; }
+.wt-group-form .wt-add-msg { flex-basis: 100%; }
+
+.wt-group-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wt-group-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.wt-group-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wt-group-n {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+/* 行內改名：輸入框與按鈕同高，避免編輯時整列跳動 */
+.wt-group-edit {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1.5px solid var(--brand);
+  border-radius: var(--radius-sm);
+}
+.wt-group-ops { display: flex; flex: 0 0 auto; gap: 6px; }
+.wt-group-ops .tr-op { height: 30px; padding: 0 9px; font-size: 12.5px; }
+
+.wt-group-empty {
+  margin: 0;
+  padding: 6px 2px 2px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+.wt-group-empty strong { color: var(--text-2); }
+
+/* 表格裡的組別欄：用 select 就地改，改完立刻生效 */
+.wt-table thead th.tr-group { text-align: left; }
+.tr-group { min-width: 130px; }
+.wt-group-select {
+  max-width: 150px;
+  height: 30px;
+  padding: 0 6px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.wt-group-select:disabled { opacity: .6; cursor: default; }
+/* 未分組的選項用虛線框暗示「這不是一個真組別」 */
+.wt-group-select.is-ungrouped { border-style: dashed; color: var(--text-3); }
+
+/* 依組別分段顯示時的分隔標題 */
+.wt-sec-row td {
+  padding: 10px 10px 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+}
+.wt-sec-row:first-child td { border-top: none; }
+.wt-sec-n {
+  margin-left: 6px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+/* ---------- 刪除確認對話框 ---------- */
+.wt-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, .45);
+}
+.wt-confirm-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 18px 18px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 10px);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, .22);
+}
+.wt-confirm-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.wt-confirm-body {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.wt-confirm-body strong { color: var(--text); }
+.wt-confirm-extra {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-left: 3px solid var(--brand);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.wt-confirm-ops {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.wt-confirm-danger {
+  color: #fff;
+  background: #d92b2b;
+  border-color: #d92b2b;
+}
+.wt-confirm-danger:hover { background: #b31b1b; border-color: #b31b1b; color: #fff; }
+
 .wt-loading {
   display: flex;
   align-items: center;

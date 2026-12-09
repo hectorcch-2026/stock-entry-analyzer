@@ -1038,8 +1038,84 @@
  *       fill/click 的目標（#fMarket / #fMinScore / #fMaxDistAtr / #fLimit /
  *       #screenBtn）全部留在抽屜外，所以那六支測試一行都不必改。
  *       理由見 tests/quick-bar-unit.cjs 的 A5 段說明。
+ *
+ * v1.0.82（WB-20261209-S03 · 看盤工作台模組整合修正）
+ *   · app.js（loadRecBasis）：改成只問自己那一檔。
+ *     原本 `?preview=1&limit=200` 抓整本帳本再在前端線性掃一筆，
+ *     而這個函式一次開頁會被呼叫 2～4 次（analyze 送出前先查一次，
+ *     applyAnalyzeData 又被快取命中與網路成功各呼叫一次），
+ *     實測同一檔一次進站就打了 4 次、每次 200 筆。
+ *     改用後端既有的 `?symbol=…&limit=1`（server.js 的 listOpts 與
+ *     picks-tracker 的 list 都是精確比對後才裁 limit），
+ *     並補上「這檔查過了」(recBasisCache) 與「這檔正在查」
+ *     (recBasisInflight) 兩層狀態，實測降為 1 次。
+ *   · app.js（analyze）：補上請求序號 analyzeSeq。
+ *     原本沒有任何守衛，遲到的回應會無條件覆蓋新資料。實測連續切
+ *     5 檔（MSFT→NVDA→TSLA→META→AAPL）後 state.data.meta.symbol
+ *     停在 META，而網址已是 #/detail/AAPL——標題、K 線、買入區間
+ *     全部是中途那一檔的，且沒有任何錯誤訊息。
+ *   · app.js（onDetail）：重複查詢的判斷來源從 state.data 改成
+ *     activeSymbol。這是上一個症狀真正的根因：state.data 要請求回來
+ *     才更新，快速切換時它一直是初始那一檔，於是「已經在看 AAPL 了」
+ *     被誤判成立，最後一檔的請求根本沒發出去。原本以為是競態，
+ *     但它其實是「請求沒發生」——比競態更難查，因為沒有任何痕跡。
+ *   · app.js（validateInput）：多回一個 symbol 欄位（已正規化的代碼）。
+ *     loadRecBasis 的快取鍵必須與 applyAnalyzeData 用的 meta.symbol
+ *     一致，否則「0700」與「0700.HK」會被當成兩檔各查一次。
+ *   · 必須升版：app.js 改了，而它是預快取資產。若不升版，既有使用者
+ *     會繼續跑舊的 app.js（連 4 次帳本請求與 META 殘留都還在），
+ *     但伺服器已經是新版——這種「前端舊、後端新」的錯配最難回報，
+ *     因為使用者看到的症狀與我們修的東西完全對不上。
+ *
+ *     ⚠ 這一版**沒有**改任何 API 形狀：只把既有參數用得更精確
+ *       （limit=200 → symbol=…&limit=1）。後端 /api/tracker 一直都
+ *       支援 symbol 參數，不需要同步部署。
+ *
+ * v1.0.83（WB-20261209-S03 · 觀察名單：分組 ＋ 刪除確認）
+ *   · 新增「組別」：items[].groupId ＋ 獨立的 groups[]。
+ *   · 新增刪除確認對話框（.wt-confirm，role="dialog"）。
+ *   · index.html / styles.css / watchlist.js 三者都改了 → 必須升版。
+ *
+ *   ── 為什麼要動資料格式，以及為什麼不能只改版本號 ──────────────
+ *   觀察清單原本是扁平的 { items: [...] }（schemaVersion 1），而
+ *   load() 在版本不符時是**拋錯**——那是對的（硬讀會寫壞資料），
+ *   但升級不能走那條路：data/watchlist.json 裡是使用者的**真實清單**，
+ *   直接拋錯等於整個觀察清單頁開不起來，而使用者只會看到
+ *   「載入失敗」，資料其實一筆都沒壞。
+ *   所以 v2 加了 MIGRATABLE_FROM = [1]：v1 → v2 自動遷移
+ *   （items 原樣保留、每筆補 groupId: null、groups 補空陣列），
+ *   而「比程式新的版本」（降版部署）仍然拋錯。
+ *   **舊→新可升級、新→舊拒絕執行**，這兩個方向不能一起放寬：
+ *   用舊程式寫回新格式，會把使用者的分組結構整批洗掉。
+ *
+ *   ── 這一版修掉的一個真實缺陷（值得記下來） ────────────────
+ *   組別 id 原本是「名字剝掉非英數字 ＋ 毫秒後綴」。但組別名稱幾乎
+ *   都是中文：「AI 晶片」與「AI 代工」剝完**都剩 `AI`**，同一毫秒
+ *   建立就拿到同一個 id。症狀有兩層，都不報錯：
+ *     ① 寫檔後重載，sanitizeGroups 依 id 去重 → 第二個組別直接消失；
+ *     ② 在消失之前，grouped() 用 id 過濾，同一檔會同時出現在兩組裡。
+ *   兩者正好命中「歸屬關係需正確儲存並正確顯示」這條驗收條件。
+ *   現在改成「遞增序號（唯一性主要來源）＋ 名字雜湊（可追溯性）＋
+ *   isTaken 檢查（防手改檔案）」三層，並用變異測試釘住：
+ *   把實作退回樸素版本，單元測試的 L4/L5/L24 三項立刻變紅。
+ *
+ *   ── 兩條不可退讓的資料完整性規則（寫在程式裡也寫在測試裡） ──
+ *   ① **刪除組別不可以刪掉裡面的股票**。使用者按的是「刪除組別」，
+ *      不是「刪除裡面 20 檔」。removeGroup 把 groupId 降級為 null 並
+ *      回傳 movedToUngrouped，介面才能明確說「N 檔已移至未分組」——
+ *      沒有這句話，使用者永遠不敢整理自己的清單。
+ *   ② **懸空的 groupId 要降級，不能留著**。指向不存在的組別時，
+ *      該檔在每個組別裡都對不到 → 從畫面上消失，但檔案裡還在。
+ *      那比刪掉更難查。sanitizeItems 一律把它降為 null（未分組）。
+ *
+ *   ⚠ 四模組契約不變：SA.watchlist.items() 的形狀**只增不改**。
+ *     pulse.js（左欄常駐）、cockpit.js（工作台卡片）、home.js（首頁
+ *     清單）、tracker.js（加入狀態）都直接讀 items[].symbol / name /
+ *     fromPick / addedAt。分組只是多一個 groupId 欄位，不重塑 items。
+ *     若為了分組去改 items 的形狀，四個模組會同時壞掉，而且症狀各異
+ *     ——左欄空白、首頁清單消失、推介頁按鈕狀態錯亂。
  * ============================================================ */
-const VERSION = 'v1.0.81';
+const VERSION = 'v1.0.83';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

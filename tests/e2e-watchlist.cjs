@@ -41,27 +41,41 @@ function ok(name, cond, detail) {
   page.on('pageerror', (e) => consoleErrs.push('pageerror: ' + e.message));
 
   /*
-   * 先把觀察清單清空。
+   * 先把觀察清單**和組別**清空。
    *
    * 為什麼一定要做：這支測試的第一段就斷言「空清單時顯示空狀態」，
    * 而觀察清單是**持久化檔案**（data/watchlist.json），不會隨進程結束重置。
    * 上一輪測試留下的項目（例如上一個案例加的 2015.HK）會讓這一輪從一開始
    * 就不是空清單，於是「空狀態」「有 1 列」「移出後回到空狀態」全數失敗。
    *
-   * 症狀很容易誤判成「功能壞了」：錯誤訊息是「觀察清單有 1 列  2 列」，
-   * 看起來像多渲染了一列，實際上只是資料沒清。
+   * 組別同理，而且更容易漏：本支自己會建「AI 晶片」「AI 代工」，
+   * 若不清掉，第二次執行時就會變成 4 個組別，
+   * 斷言「建立兩個組別後列表有 2 列」必然失敗 —— 那是測試不可重複，
+   * 不是功能壞了。這種「第一次綠、第二次紅」的測試比沒有測試更糟。
    *
-   * 用 DELETE /api/watchlist?symbol= 逐筆清（就是使用者按「移出觀察」打的
-   * 同一個端點），而不是直接刪檔 —— 這樣才會連伺服器記憶體裡的狀態一起清掉。
+   * 用 DELETE /api/watchlist/groups?id= 逐個清（就是使用者按「刪除組別」
+   * 打的同一個端點），而不是直接刪檔 —— 這樣才會連伺服器記憶體裡的狀態
+   * 一起清掉。
    */
   try {
     const cur = await (await fetch(`${BASE}/api/watchlist`)).json();
     const items = Array.isArray(cur.items) ? cur.items : [];
+    const groups = Array.isArray(cur.groups) ? cur.groups : [];
     for (const it of items) {
       await fetch(`${BASE}/api/watchlist?symbol=${encodeURIComponent(it.symbol)}`,
         { method: 'DELETE' });
     }
-    if (items.length) console.log(`  （前置清理：移除 ${items.length} 筆殘留）`);
+    for (const g of groups) {
+      await fetch(`${BASE}/api/watchlist/groups?id=${encodeURIComponent(g.id)}`,
+        { method: 'DELETE' });
+    }
+    if (items.length || groups.length) {
+      console.log(`  （前置清理：移除 ${items.length} 筆殘留、${groups.length} 個組別）`);
+    }
+    const check = await (await fetch(`${BASE}/api/watchlist`)).json();
+    if ((check.items || []).length || (check.groups || []).length) {
+      console.log(`  （清理後仍有殘留：${(check.items || []).length} 筆 / ${(check.groups || []).length} 組）`);
+    }
   } catch (e) {
     console.log(`  （前置清理失敗，將以現況續跑：${e.message}）`);
   }
@@ -160,10 +174,147 @@ function ok(name, cond, detail) {
   ok('點「個股分析」後路由變為 detail', /#\/detail\//.test(page.url()), page.url());
   ok('個股詳情頁可見', await page.locator('#viewChart').isVisible());
 
-  // ---- 6. 移出觀察 ----
+  // ---- 5.5 組別：建立／重複改名／分組歸屬（介面層） ----
+  /* 「組別名稱可重複編輯」與「項目分組後在介面中正確顯示」只能在
+     真瀏覽器裡驗 —— 後端 grouped() 正確、前端畫錯，一樣是壞的。
+     這一節刻意先建兩個**中文名前綴相同**的組別：'AI 晶片' 與 'AI 代工'
+     剝掉非英數後都剩 'AI'，正是 id 撞號會出事的形狀。 */
+  await page.goto(`${BASE}/#/watch`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+
+  ok('有組別區塊', await page.locator('#wtGroupsBox').isVisible());
+  ok('沒有組別時顯示提示', await page.locator('#wtGroupEmpty').isVisible());
+
+  async function addGroup(name) {
+    await page.locator('#wtGroupInput').fill(name);
+    await page.locator('#wtGroupBtn').click();
+    await page.waitForTimeout(500);
+  }
+  await addGroup('AI 晶片');
+  await addGroup('AI 代工');
+
+  const groupRows = await page.locator('#wtGroupList li.wt-group-row').count();
+  ok('建立兩個組別後列表有 2 列', groupRows === 2, `${groupRows} 列`);
+
+  const gids = await page.$$eval('#wtGroupList li.wt-group-row',
+    (els) => els.map((e) => e.getAttribute('data-gid')));
+  ok('兩個組別的 id 不相同（中文名撞號回歸）',
+    gids.length === 2 && gids[0] !== gids[1], JSON.stringify(gids));
+
+  // 組別下拉要出現在每一列
+  ok('每列都有組別下拉', await page.locator('#wtBody select.wt-group-select').count() === 1);
+
+  // 重複改名：改三次都要生效
+  const firstGid = gids[0];
+  for (const nm of ['AI 晶片（觀察）', 'AI 晶片（核心）', 'AI 晶片（核心持股）']) {
+    await page.locator(`#wtGroupList li[data-gid="${firstGid}"] button[data-act="group-rename"]`).click();
+    await page.waitForTimeout(200);
+    const inp = page.locator(`#wtGroupList li[data-gid="${firstGid}"] input[data-act="group-edit-input"]`);
+    await inp.fill(nm);
+    await inp.press('Enter');
+    await page.waitForTimeout(500);
+    const shown = await page.locator(`#wtGroupList li[data-gid="${firstGid}"] .wt-group-name`).innerText();
+    ok(`組別改名為「${nm}」`, shown.trim() === nm, shown.trim());
+  }
+  ok('改名三次後仍只有 2 個組別（改名不是新增）',
+    await page.locator('#wtGroupList li.wt-group-row').count() === 2);
+
+  // 改名後重整，名字要還在（持久化）
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(700);
+  const afterReload = await page.locator(`#wtGroupList li[data-gid="${firstGid}"] .wt-group-name`).innerText();
+  ok('重整後組別名稱仍是改後的值', afterReload.trim() === 'AI 晶片（核心持股）', afterReload.trim());
+
+  // 把那一檔股票分到第一組，重整後歸屬要正確顯示
+  const gidA = firstGid;
+  await page.selectOption(`#wtBody select.wt-group-select[data-symbol]`, gidA);
+  await page.waitForTimeout(600);
+  const apiGrp = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
+  const groupedItem = apiGrp.items.find((x) => x.groupId);
+  ok('後端真的記下了 groupId', !!groupedItem && groupedItem.groupId === gidA,
+    JSON.stringify(groupedItem && groupedItem.groupId));
+  ok('後端 grouped() 把該檔放進第一組',
+    apiGrp.grouped.groups[0].items.length === 1, JSON.stringify(apiGrp.grouped.groups.map((g) => g.items.length)));
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(700);
+  ok('重整後有分組區塊標題', await page.locator('#wtBody tr.wt-sec-row').count() >= 1);
+  /* 分段標題是 <tr class="wt-sec-row"><td>組名<span class="wt-sec-n">N 檔</span></td></tr>。
+     td 的 textContent 會把組名與「N 檔」黏在一起，所以取 td 的第一個
+     text node（或直接比對整串是否**以組名開頭**），不要比對 .wt-sec-n
+     —— 那個 span 只有「N 檔」。 */
+  const secTexts = await page.$$eval('#wtBody tr.wt-sec-row td',
+    (els) => els.map((e) => e.textContent.trim()));
+  ok('分組區塊含改名後的組名',
+    secTexts.some((t) => t.indexOf('AI 晶片（核心持股）') === 0), JSON.stringify(secTexts));
+  /* 未分組區塊只在「真的有未分組股票」時才畫（見 render() 的註解：
+     空的未分組橫列只是佔位、沒有資訊）。此時那一檔已被分組，
+     所以正確行為是**沒有**未分組標題。這裡驗的是這條規則本身。 */
+  ok('唯一一檔已分組時不畫空的「未分組」橫列',
+    !secTexts.some((t) => t.indexOf('未分組') === 0), JSON.stringify(secTexts));
+  const selVal = await page.locator('#wtBody select.wt-group-select').first().inputValue();
+  ok('該列的下拉顯示目前所屬組別', selVal === gidA, `${selVal} vs ${gidA}`);
+
+  // ---- 5.6 刪除組別：要確認，且股票不能被刪 ----
+  const beforeDelItems = (await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()))).items.length;
+  await page.locator(`#wtGroupList li[data-gid="${gidA}"] button[data-act="group-del"]`).click();
+  await page.waitForTimeout(400);
+  ok('刪除組別前出現確認框', await page.locator('#wtConfirm').isVisible());
+  /* 「股票不會被刪」這句話在 #wtConfirmExtra（次要說明區），
+     不在 #wtConfirmBody。body 只有一句「組別本身會被刪除」。
+     兩處都要驗：body 說明後果，extra 提供安心的數字。 */
+  const delBody = await page.locator('#wtConfirmBody').innerText().catch(() => '');
+  const delExtra = await page.locator('#wtConfirmExtra').innerText().catch(() => '');
+  ok('確認框主文說明組別會被刪', delBody.trim().length > 0, delBody.trim().slice(0, 40));
+  /* 這一句不是文案潔癖：沒有它，使用者不敢整理自己的清單。 */
+  ok('確認框副文說明股票不會被刪、會移到未分組',
+    /不會被刪除/.test(delExtra) && /未分組/.test(delExtra), delExtra.trim().slice(0, 80));
+
+  await page.locator('#wtConfirmCancel').click();
+  await page.waitForTimeout(400);
+  ok('取消刪組別後組別還在',
+    await page.locator(`#wtGroupList li[data-gid="${gidA}"]`).count() === 1);
+
+  await page.locator(`#wtGroupList li[data-gid="${gidA}"] button[data-act="group-del"]`).click();
+  await page.waitForTimeout(400);
+  await page.locator('#wtConfirmOk').click();
+  await page.waitForTimeout(700);
+  ok('確定後組別被移除', await page.locator(`#wtGroupList li[data-gid="${gidA}"]`).count() === 0);
+  const afterDel = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
+  ok('刪組別後股票沒有被刪', afterDel.items.length === beforeDelItems,
+    `刪前 ${beforeDelItems}，刪後 ${afterDel.items.length}`);
+  ok('刪組別後該檔回到未分組',
+    afterDel.items.every((x) => !x.groupId || x.groupId !== gidA),
+    JSON.stringify(afterDel.items.map((x) => x.groupId)));
+
+  // ---- 6. 移出觀察（要先過確認） ----
   await page.goto(`${BASE}/#/watch`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(700);
   await page.locator('#wtBody button.tr-op-remove').first().click();
+  await page.waitForTimeout(400);
+
+  /* 「刪除前需有確認機制」是這一版明確的驗收條件，所以這裡必須驗
+     兩件事，而不是只把確認框按掉：
+       ① 確認框真的出現，而且**在按確定之前資料不動**；
+       ② 按取消不會刪、按確定才刪。
+     只驗 ② 的話，一個「確認框閃一下就自動確認」的實作也會通過。 */
+  ok('按「移出觀察」後出現確認框', await page.locator('#wtConfirm').isVisible());
+  const confirmBody = await page.locator('#wtConfirmBody').innerText().catch(() => '');
+  ok('確認框有說明文字（不是空殼）', confirmBody.trim().length > 0, confirmBody.slice(0, 40));
+
+  // ① 先按取消：資料必須原封不動
+  await page.locator('#wtConfirmCancel').click();
+  await page.waitForTimeout(400);
+  ok('按取消後確認框關閉', !(await page.locator('#wtConfirm').isVisible()));
+  const apiKeep = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
+  ok('按取消不會刪除', apiKeep.items.length === 1, `${apiKeep.items.length} 筆`);
+  ok('按取消後那一列還在', await page.locator('#wtBody tr.tr-row').count() === 1);
+
+  // ② 再來一次，這次按確定
+  await page.locator('#wtBody button.tr-op-remove').first().click();
+  await page.waitForTimeout(400);
+  ok('再次點擊仍出現確認框', await page.locator('#wtConfirm').isVisible());
+  await page.locator('#wtConfirmOk').click();
   await page.waitForTimeout(900);
   ok('移出後回到空狀態', await page.locator('#wtEmpty').isVisible());
   const api2 = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));

@@ -24,6 +24,8 @@
  *   H. 參數名打錯必須拋錯（防止覆蓋正式資料）
  *   I. fromPick 來源欄位
  *   J. symbolSet（給伺服器標註 watched）
+ *   K. v1 → v2 遷移（使用者的既有清單不可掉任何一筆）
+ *   L. 組別：建立／改名／刪除／分組歸屬／不存在的 groupId 降級
  *
  * 用法：node tests/watchlist-unit.cjs
  */
@@ -34,7 +36,7 @@ const os = require('os');
 const path = require('path');
 
 const watchlist = require('../lib/watchlist');
-const { create, normSymbol, isValidSymbol, SCHEMA_VERSION } = watchlist;
+const { create, normSymbol, isValidSymbol, SCHEMA_VERSION, migrate } = watchlist;
 
 let pass = 0;
 let fail = 0;
@@ -558,6 +560,503 @@ t('J3 移除後 symbolSet 不再包含它', () => {
   s.add({ symbol: 'A' });
   s.remove('A');
   assert.strictEqual(s.symbolSet().has('A'), false);
+});
+
+/* ===============================================================
+   K. v1 → v2 遷移
+   ===============================================================
+
+   為什麼這一節比組別功能本身還重要：
+   使用者的 data/watchlist.json 是**真實清單**（schemaVersion 1）。
+   舊程式的 load() 在版本不符時是 throw —— 也就是說，若只把
+   SCHEMA_VERSION 改成 2 而沒有遷移，所有人一開頁就是
+   「觀察清單載入失敗」，而且他們的資料完全沒壞，只是讀不進來。
+   這種「升級把功能鎖死」的缺陷，只有真的拿 v1 檔案跑才驗得到。 */
+
+console.log('\nK. v1 → v2 遷移');
+
+/** 造一個長得像真實使用者檔案的 v1 內容 */
+const V1_REAL = {
+  schemaVersion: 1,
+  createdAt: '2026-12-05T23:15:09.035Z',
+  updatedAt: '2026-12-09T05:31:44.387Z',
+  items: [
+    {
+      symbol: '2015.HK', name: 'Li Auto Inc.', market: 'HK', currency: 'HKD',
+      addedAt: '2026-11-26T02:10:00.000Z', fromPick: '2015.HK@2026-11-26', note: null,
+    },
+    {
+      symbol: 'BEKE', name: 'KE Holdings Inc.', market: 'US', currency: 'USD',
+      addedAt: '2026-11-26T02:11:00.000Z', fromPick: 'BEKE@2026-11-26', note: null,
+    },
+  ],
+};
+
+t('K1 v1 檔案讀得進來（不再拋錯）', () => {
+  const { file, cleanup } = tmpFile('mig-v1');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(V1_REAL), 'utf8');
+    const s = create({ filePath: file });
+    const r = s.load();
+    assert.strictEqual(r.loaded, true, 'v1 應該被遷移而不是拋錯');
+    assert.strictEqual(r.migratedFrom, 1);
+    assert.strictEqual(r.count, 2);
+  } finally { cleanup(); }
+});
+
+t('K2 遷移後一筆都不少，且既有欄位原封不動', () => {
+  const { file, cleanup } = tmpFile('mig-keep');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(V1_REAL), 'utf8');
+    const s = create({ filePath: file });
+    s.load();
+    const a = s.find('2015.HK');
+    assert.ok(a, '2015.HK 不見了');
+    assert.strictEqual(a.name, 'Li Auto Inc.');
+    assert.strictEqual(a.market, 'HK');
+    assert.strictEqual(a.currency, 'HKD');
+    assert.strictEqual(a.addedAt, '2026-11-26T02:10:00.000Z');
+    /* fromPick 是最容易被遷移洗掉的欄位——它不在「必要欄位」清單裡，
+       但它是「這檔是從哪筆推介加進來的」的唯一線索。 */
+    assert.strictEqual(a.fromPick, '2015.HK@2026-11-26');
+  } finally { cleanup(); }
+});
+
+t('K3 遷移後每筆都有 groupId，且為 null（= 未分組）', () => {
+  const { file, cleanup } = tmpFile('mig-gid');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(V1_REAL), 'utf8');
+    const s = create({ filePath: file });
+    s.load();
+    s.list().forEach((it) => {
+      assert.ok(Object.prototype.hasOwnProperty.call(it, 'groupId'),
+        `${it.symbol} 缺少 groupId 欄位（前端讀 it.groupId 會拿到 undefined 而不是 null）`);
+      assert.strictEqual(it.groupId, null);
+    });
+    assert.strictEqual(s.groups().length, 0, 'v1 沒有組別，遷移後必須是 0 組');
+  } finally { cleanup(); }
+});
+
+t('K4 遷移結果存檔後就是 v2，第二次載入不再遷移', () => {
+  const { file, cleanup } = tmpFile('mig-save');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(V1_REAL), 'utf8');
+    const a = create({ filePath: file });
+    a.load();
+    a.save();
+    const onDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.strictEqual(onDisk.schemaVersion, SCHEMA_VERSION, '存檔後必須是當前版本');
+    assert.ok(Array.isArray(onDisk.groups), '必須寫出 groups 欄位');
+    assert.strictEqual(onDisk.items.length, 2);
+
+    const b = create({ filePath: file });
+    const r2 = b.load();
+    assert.strictEqual(r2.loaded, true);
+    assert.strictEqual(r2.migratedFrom, undefined, '第二次載入不該再遷移');
+    assert.strictEqual(b.stats().migratedFrom, null);
+  } finally { cleanup(); }
+});
+
+t('K5 遷移會保留 createdAt（使用者的清單歷史不能被重設成今天）', () => {
+  const { file, cleanup } = tmpFile('mig-created');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(V1_REAL), 'utf8');
+    const s = create({ filePath: file });
+    s.load();
+    assert.strictEqual(s.stats().createdAt, V1_REAL.createdAt);
+    assert.strictEqual(s.stats().updatedAt, V1_REAL.updatedAt);
+  } finally { cleanup(); }
+});
+
+t('K6 migrate() 是純函式，不改傳入的物件', () => {
+  const input = JSON.parse(JSON.stringify(V1_REAL));
+  const snapshot = JSON.stringify(input);
+  migrate(input);
+  assert.strictEqual(JSON.stringify(input), snapshot, 'migrate 不可以改到呼叫端的資料');
+});
+
+t('K7 比程式新的版本仍要拋錯（舊→新可升級，新→舊不可硬讀）', () => {
+  const { file, cleanup } = tmpFile('mig-future');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 3, items: [] }), 'utf8');
+    const s = create({ filePath: file });
+    assert.throws(() => s.load(), /版本/, '未來版本必須拋錯，不能猜測相容');
+  } finally { cleanup(); }
+});
+
+t('K8 遷移時 items 裡多出來的未知欄位不會讓載入失敗', () => {
+  const { file, cleanup } = tmpFile('mig-extra');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({
+      schemaVersion: 1,
+      items: [{ symbol: 'BEKE', name: 'KE', somethingNew: { a: 1 } }],
+    }), 'utf8');
+    const s = create({ filePath: file });
+    const r = s.load();
+    assert.strictEqual(r.loaded, true);
+    assert.strictEqual(s.list().length, 1);
+  } finally { cleanup(); }
+});
+
+/* ===============================================================
+   L. 組別
+   ===============================================================
+
+   驗收條件（使用者原話）：
+     · 組別名稱可重複編輯
+     · 項目分組後其歸屬關係需正確儲存並在介面中正確顯示
+   介面那一半在 e2e 驗；這裡驗「儲存」與「歸屬」的正確性。 */
+
+console.log('\nL. 組別');
+
+t('L1 建立組別回 created:true 並帶 id / name / sortOrder', () => {
+  const s = mem();
+  const r = s.createGroup('AI 算力');
+  assert.strictEqual(r.created, true);
+  assert.ok(r.group.id, '必須有 id');
+  assert.strictEqual(r.group.name, 'AI 算力');
+  assert.strictEqual(r.group.sortOrder, 0);
+  assert.strictEqual(s.groups().length, 1);
+});
+
+t('L2 空白名稱要拒絕，不是建出一個點不出名字的組', () => {
+  const s = mem();
+  ['', '   ', null, undefined].forEach((v) => {
+    const r = s.createGroup(v);
+    assert.strictEqual(r.created, false, `${JSON.stringify(v)} 不該建立成功`);
+    assert.ok(/空白/.test(r.reason), r.reason);
+  });
+  assert.strictEqual(s.groups().length, 0);
+});
+
+t('L3 名稱過長截斷到 40 字', () => {
+  const s = mem();
+  const r = s.createGroup('名'.repeat(120));
+  assert.strictEqual(r.group.name.length, 40);
+});
+
+t('L4 允許同名組別（身分是 id，不是名字）', () => {
+  const s = mem();
+  const a = s.createGroup('觀察中');
+  const b = s.createGroup('觀察中');
+  assert.strictEqual(a.created, true);
+  assert.strictEqual(b.created, true);
+  assert.notStrictEqual(a.group.id, b.group.id, '同名不等於同一個組別');
+  assert.strictEqual(s.groups().length, 2);
+});
+
+t('L5 中文名稱的 id 不會撞（真實缺陷回歸）', () => {
+  /* 原本的 id 產生器把非英數字元剝掉，「AI 晶片」與「AI 代工」
+     都剩「AI」，同毫秒建立就拿到同一個 id。症狀是重載後少一組、
+     或同一檔股票同時出現在兩組裡。 */
+  const s = mem();
+  const names = ['AI 晶片', 'AI 代工', 'AI 伺服器', '技術面', '基本面', '消息面'];
+  const ids = names.map((n) => s.createGroup(n).group.id);
+  assert.strictEqual(new Set(ids).size, ids.length,
+    `id 撞了：${JSON.stringify(ids)}`);
+  assert.strictEqual(s.groups().length, names.length);
+});
+
+t('L6 連續建立多個組別，id 全部唯一', () => {
+  const s = mem();
+  const ids = [];
+  for (let i = 0; i < 30; i += 1) ids.push(s.createGroup(`組${i}`).group.id);
+  assert.strictEqual(new Set(ids).size, 30);
+});
+
+t('L7 組別數量上限 50，超過要拒絕並說明', () => {
+  const s = mem();
+  for (let i = 0; i < 50; i += 1) s.createGroup(`G${i}`);
+  const r = s.createGroup('第 51 個');
+  assert.strictEqual(r.created, false);
+  assert.ok(/上限/.test(r.reason), r.reason);
+  assert.strictEqual(s.groups().length, 50);
+});
+
+t('L8 改名成功，且回傳改名前的名字', () => {
+  const s = mem();
+  const g = s.createGroup('舊名').group;
+  const r = s.renameGroup(g.id, '新名');
+  assert.strictEqual(r.renamed, true);
+  assert.strictEqual(r.before, '舊名');
+  assert.strictEqual(s.findGroup(g.id).name, '新名');
+});
+
+t('L9 組別名稱可重複編輯（連續改三次都生效）', () => {
+  const s = mem();
+  const g = s.createGroup('第一次').group;
+  ['第二次', '第三次', '第四次'].forEach((nm) => {
+    const r = s.renameGroup(g.id, nm);
+    assert.strictEqual(r.renamed, true, `改成 ${nm} 失敗：${r.reason}`);
+  });
+  assert.strictEqual(s.findGroup(g.id).name, '第四次');
+  assert.strictEqual(s.groups().length, 1, '改名不可以變成新增一組');
+});
+
+t('L10 改成同名回 unchanged，不算失敗也不算改動', () => {
+  const s = mem();
+  const g = s.createGroup('同名').group;
+  const r = s.renameGroup(g.id, '同名');
+  assert.strictEqual(r.renamed, false);
+  assert.strictEqual(r.unchanged, true);
+});
+
+t('L11 改名成空白要拒絕，且原名字不變', () => {
+  const s = mem();
+  const g = s.createGroup('有效的名字').group;
+  const r = s.renameGroup(g.id, '   ');
+  assert.strictEqual(r.renamed, false);
+  assert.ok(/空白/.test(r.reason), r.reason);
+  assert.strictEqual(s.findGroup(g.id).name, '有效的名字', '失敗的改名不可破壞原名');
+});
+
+t('L12 改不存在的組別回 renamed:false + 原因', () => {
+  const s = mem();
+  const r = s.renameGroup('gNOPE', '新名');
+  assert.strictEqual(r.renamed, false);
+  assert.ok(/找不到/.test(r.reason), r.reason);
+});
+
+t('L13 moveToGroup 後 item.groupId 正確更新，並回傳 from', () => {
+  const s = mem();
+  const g = s.createGroup('A 組').group;
+  s.add({ symbol: 'NVDA' });
+  const r = s.moveToGroup('NVDA', g.id);
+  assert.strictEqual(r.moved, true);
+  assert.strictEqual(r.from, null, '原本是未分組');
+  assert.strictEqual(s.find('NVDA').groupId, g.id);
+});
+
+t('L14 移到不存在的組別要拒絕，且不改變原歸屬', () => {
+  const s = mem();
+  const g = s.createGroup('A 組').group;
+  s.add({ symbol: 'NVDA' }, { groupId: g.id });
+  const r = s.moveToGroup('NVDA', 'gGHOST');
+  assert.strictEqual(r.moved, false);
+  assert.ok(/找不到/.test(r.reason), r.reason);
+  assert.strictEqual(s.find('NVDA').groupId, g.id, '失敗的移動不可破壞原歸屬');
+});
+
+t('L15 移到不存在的股票要拒絕', () => {
+  const s = mem();
+  const g = s.createGroup('A 組').group;
+  const r = s.moveToGroup('AAPL', g.id);
+  assert.strictEqual(r.moved, false);
+  assert.ok(/不在觀察清單/.test(r.reason), r.reason);
+});
+
+t('L16 groupId = null 表示移回未分組', () => {
+  const s = mem();
+  const g = s.createGroup('A 組').group;
+  s.add({ symbol: 'NVDA' }, { groupId: g.id });
+  const r = s.moveToGroup('NVDA', null);
+  assert.strictEqual(r.moved, true);
+  assert.strictEqual(r.from, g.id);
+  assert.strictEqual(s.find('NVDA').groupId, null);
+});
+
+t('L17 已在該組別回 unchanged，不算失敗', () => {
+  const s = mem();
+  const g = s.createGroup('A 組').group;
+  s.add({ symbol: 'NVDA' }, { groupId: g.id });
+  const r = s.moveToGroup('NVDA', g.id);
+  assert.strictEqual(r.moved, false);
+  assert.strictEqual(r.unchanged, true);
+});
+
+t('L18 add() 指定不存在的 groupId 時降級為 null（不可讓項目消失）', () => {
+  const s = mem();
+  const r = s.add({ symbol: 'NVDA' }, { groupId: 'gGHOST' });
+  assert.strictEqual(r.added, true, '加入本身必須成功');
+  assert.strictEqual(r.item.groupId, null, '無效的組別降級為未分組');
+});
+
+t('L19 grouped() 分組正確，未分組者在 ungrouped', () => {
+  const s = mem();
+  const a = s.createGroup('A').group;
+  const b = s.createGroup('B').group;
+  s.add({ symbol: 'AAA' }, { groupId: a.id });
+  s.add({ symbol: 'BBB' }, { groupId: b.id });
+  s.add({ symbol: 'CCC' });
+  const gd = s.grouped();
+  assert.strictEqual(gd.groups.length, 2);
+  assert.deepStrictEqual(gd.groups[0].items.map((x) => x.symbol), ['AAA']);
+  assert.deepStrictEqual(gd.groups[1].items.map((x) => x.symbol), ['BBB']);
+  assert.deepStrictEqual(gd.ungrouped.map((x) => x.symbol), ['CCC']);
+});
+
+t('L20 grouped() 保留空組別（介面要畫出「拖到這裡」的落點）', () => {
+  const s = mem();
+  s.createGroup('空的');
+  s.add({ symbol: 'AAA' });
+  const gd = s.grouped();
+  assert.strictEqual(gd.groups.length, 1);
+  assert.deepStrictEqual(gd.groups[0].items, []);
+  assert.deepStrictEqual(gd.ungrouped.map((x) => x.symbol), ['AAA']);
+});
+
+t('L21 刪除組別時裡面的股票必須留著，並移到未分組', () => {
+  /* 這是整個功能最危險的一步。使用者按的是「刪除組別」，
+     不是「刪除裡面那 20 檔」。若實作寫成 splice items，
+     使用者會在毫無警告的情況下失去 20 檔股票。 */
+  const s = mem();
+  const g = s.createGroup('要刪的組').group;
+  s.add({ symbol: 'NVDA' }, { groupId: g.id });
+  s.add({ symbol: 'TSM' }, { groupId: g.id });
+  s.add({ symbol: 'MSFT' });
+  const before = s.list().length;
+  const r = s.removeGroup(g.id);
+  assert.strictEqual(r.removed, true);
+  assert.strictEqual(r.movedToUngrouped, 2, '必須回報有幾檔被移到未分組');
+  assert.strictEqual(s.list().length, before, `股票數量不可變（刪前 ${before}，刪後 ${s.list().length}）`);
+  assert.strictEqual(s.find('NVDA').groupId, null);
+  assert.strictEqual(s.find('TSM').groupId, null);
+  assert.strictEqual(s.groups().length, 0);
+});
+
+t('L22 刪除組別後 sortOrder 重排成連續整數', () => {
+  const s = mem();
+  const a = s.createGroup('A').group;
+  s.createGroup('B');
+  s.createGroup('C');
+  s.removeGroup(a.id);
+  const gs = s.groups();
+  assert.deepStrictEqual(gs.map((g) => g.sortOrder), [0, 1]);
+  assert.deepStrictEqual(gs.map((g) => g.name), ['B', 'C']);
+});
+
+t('L23 刪不存在的組別回 removed:false，不可拋錯', () => {
+  const s = mem();
+  const r = s.removeGroup('gNOPE');
+  assert.strictEqual(r.removed, false);
+  assert.strictEqual(r.movedToUngrouped, 0);
+  assert.ok(/找不到/.test(r.reason), r.reason);
+});
+
+t('L24 分組關係存檔後讀得回來（這是「正確儲存」的定義）', () => {
+  const { file, cleanup } = tmpFile('grp-persist');
+  try {
+    const a = create({ filePath: file });
+    const g1 = a.createGroup('AI 晶片').group;
+    const g2 = a.createGroup('AI 代工').group;
+    a.add({ symbol: 'NVDA' }, { groupId: g1.id });
+    a.add({ symbol: 'TSM' }, { groupId: g2.id });
+    a.add({ symbol: 'MSFT' });
+    a.save();
+
+    const b = create({ filePath: file });
+    const r = b.load();
+    assert.strictEqual(r.loaded, true);
+    assert.strictEqual(b.groups().length, 2, '兩個組別都要在（中文名 id 撞了就會少一個）');
+    assert.deepStrictEqual(
+      b.groups().map((g) => g.name).sort(), ['AI 代工', 'AI 晶片']);
+    assert.strictEqual(b.find('NVDA').groupId, g1.id);
+    assert.strictEqual(b.find('TSM').groupId, g2.id);
+    assert.strictEqual(b.find('MSFT').groupId, null);
+
+    const gd = b.grouped();
+    const byName = {};
+    gd.groups.forEach((g) => { byName[g.name] = g.items.map((x) => x.symbol); });
+    assert.deepStrictEqual(byName['AI 晶片'], ['NVDA']);
+    assert.deepStrictEqual(byName['AI 代工'], ['TSM']);
+    assert.deepStrictEqual(gd.ungrouped.map((x) => x.symbol), ['MSFT']);
+  } finally { cleanup(); }
+});
+
+t('L25 改名後存檔讀回是新名字（重複編輯也要能持久化）', () => {
+  const { file, cleanup } = tmpFile('grp-rename');
+  try {
+    const a = create({ filePath: file });
+    const g = a.createGroup('暫定').group;
+    a.renameGroup(g.id, '定案');
+    a.renameGroup(g.id, '再改一次');
+    a.save();
+    const b = create({ filePath: file });
+    b.load();
+    assert.strictEqual(b.groups().length, 1);
+    assert.strictEqual(b.groups()[0].name, '再改一次');
+    assert.strictEqual(b.groups()[0].id, g.id, '改名不可改變 id');
+  } finally { cleanup(); }
+});
+
+t('L26 讀檔時 groupId 指向不存在的組別要降級為 null（項目不可消失）', () => {
+  /* 手改檔案、或組別被刪掉但檔案沒更新，都會留下懸空指標。
+     留著的話，該項目在每個組別裡都對不到 → 從畫面上消失，
+     但檔案裡還在。那比刪掉更難查。 */
+  const { file, cleanup } = tmpFile('grp-dangling');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      groups: [{ id: 'gOK', name: '有效組', sortOrder: 0 }],
+      items: [
+        { symbol: 'NVDA', groupId: 'gOK' },
+        { symbol: 'ORPHAN', groupId: 'gGONE' },
+      ],
+    }), 'utf8');
+    const s = create({ filePath: file });
+    const r = s.load();
+    assert.strictEqual(r.count, 2, '兩筆都要讀進來，不可因為組別無效就丟掉');
+    assert.strictEqual(s.find('ORPHAN').groupId, null);
+    assert.strictEqual(s.find('NVDA').groupId, 'gOK');
+    const gd = s.grouped();
+    assert.deepStrictEqual(gd.ungrouped.map((x) => x.symbol), ['ORPHAN']);
+  } finally { cleanup(); }
+});
+
+t('L27 讀檔時壞掉的組別被過濾（沒 id / 沒名字 / id 重複）', () => {
+  const { file, cleanup } = tmpFile('grp-bad');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      groups: [
+        { id: 'gA', name: '好的', sortOrder: 0 },
+        { id: '', name: '沒有 id', sortOrder: 1 },
+        { id: 'gB', name: '   ', sortOrder: 2 },
+        { id: 'gA', name: 'id 重複', sortOrder: 3 },
+        null,
+        { name: '完全沒有 id' },
+      ],
+      items: [],
+    }), 'utf8');
+    const s = create({ filePath: file });
+    s.load();
+    assert.strictEqual(s.groups().length, 1, `只該留下 1 組，實際 ${s.groups().length}`);
+    assert.strictEqual(s.groups()[0].name, '好的');
+  } finally { cleanup(); }
+});
+
+t('L28 groups() 回傳副本，改它不會污染內部狀態', () => {
+  const s = mem();
+  s.createGroup('原名');
+  const gs = s.groups();
+  gs[0].name = '被外部改掉';
+  gs.push({ id: 'x', name: '注入' });
+  assert.strictEqual(s.groups().length, 1);
+  assert.strictEqual(s.groups()[0].name, '原名');
+});
+
+t('L29 stats() 揭露組別數量', () => {
+  const s = mem();
+  s.createGroup('A');
+  s.createGroup('B');
+  assert.strictEqual(s.stats().groups, 2);
+});
+
+t('L30 沒有組別時 grouped() 仍回合法的空結構（前端不會炸）', () => {
+  const s = mem();
+  s.add({ symbol: 'AAA' });
+  const gd = s.grouped();
+  assert.deepStrictEqual(gd.groups, []);
+  assert.deepStrictEqual(gd.ungrouped.map((x) => x.symbol), ['AAA']);
 });
 
 /* ===============================================================

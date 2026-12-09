@@ -203,6 +203,128 @@ ok('基準：原始程式測試全綠', baseline.code === 0,
   if (r) ok('10 symbolSet 永遠空 → 測試該變紅', r.code !== 0, r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗 symbolSet');
 }
 
+/* ---- 11. 組別 id 會撞（中文名剝光非英數後同一個 ms） ----
+   這是實際發生過的缺陷，不是假設：'AI 晶片' 與 'AI 代工'
+   都剩 'AI'，同毫秒建立即同 id。後果是重載少一組、
+   或同一檔同時出現在兩組。
+
+   ⚠ 變異點要挑對。這支函式有**三層冗餘**保證唯一：遞增序號、
+     isTaken 檢查、以及 200 次都撞之後的 Math.random 保底。
+     只拆掉其中一層，其餘兩層照樣接住 → 測試仍全綠，但那是
+     「假變異」（拆掉的不是唯一性來源），不是測試沒用。
+     試過三種單點拆法全都存活，正好證明冗餘是真的。
+     所以這裡直接換成**歷史上的樸素版本**（單靠名字＋毫秒），
+     那才是真正會撞號、也真正發生過的那個實作。 */
+{
+  const r = mutate('組別 id 退回樸素實作',
+    '  for (let i = 0; i < 200; i += 1) {\n    groupSeq += 1;\n    const cand = `g${base}${groupSeq.toString(36)}${Date.now().toString(36).slice(-3)}`;\n    if (!taken(cand)) return cand;\n  }\n  // 理論上到不了這裡；真到了也不能回一個可能重複的 id\n  return `g${base}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;',
+    '  void taken;\n  return `g${base}${Date.now().toString(36).slice(-3)}`;');
+  if (r) ok('11 退回樸素 id 產生器 → 中文名撞號，測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗 id 唯一性');
+}
+
+/* ---- 12. 刪除組別時把股票一起刪掉 ----
+   使用者按的是「刪除組別」，不是「刪除裡面 20 檔」。
+   這是整個功能最危險的一步，必須有斷言釘住。 */
+{
+  const r = mutate('刪組別連股票一起刪',
+    '      if (it.groupId === g.id) { it.groupId = null; affected += 1; }',
+    '      if (it.groupId === g.id) { affected += 1; }');
+  if (r) {
+    /* 把「降級為 null」改成「不動 groupId」：項目會變成懸空指標，
+       股票還在但從所有組別區塊消失。L21 驗數量不變，
+       L26 驗懸空指標要降級 —— 兩者之一必須抓到。 */
+    ok('12a 刪組別不解除歸屬 → 測試該變紅', r.code !== 0,
+      r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗刪組語意');
+  }
+}
+
+/* ---- 13. 刪除組別時把股票一起刪掉 ----
+   使用者按的是「刪除組別」，不是「刪除裡面 20 檔」。
+   這是整個功能最危險的一步，必須有斷言釘住。
+
+   ⚠ 變異點必須在「清 groupId 的迴圈」**之前**：若插在 filter groups
+     那一行（迴圈之後），此時 items 的 groupId 已全部被設成 null，
+     `filter(x => x.groupId !== g.id)` 過濾不到任何東西 —— 那是 no-op，
+     不是「刪掉股票」。先前寫在那裡得到「仍全綠」，是被假變異誤導。
+     真正會弄丟資料的寫法是把降級迴圈換成刪除。 */
+{
+  const r = mutate('刪組別時把股票一起刪掉',
+    '    for (const it of state.items) {\n      if (it.groupId === g.id) { it.groupId = null; affected += 1; }\n    }',
+    '    for (const it of state.items) {\n      if (it.groupId === g.id) { affected += 1; }\n    }\n    const doomed = state.items.filter((x) => x.groupId === g.id).map((x) => x.symbol);\n    state.items = state.items.filter((x) => x.groupId !== g.id);\n    void doomed;');
+  if (r) ok('13 刪組別時把 items 一起刪掉 → 測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗股票必須存活');
+}
+
+/* ---- 14. 讀檔時懸空 groupId 不降級 ----
+   留著懸空指標，該項目在每個組別裡都對不到 → 從畫面消失，
+   但檔案裡還在。比刪掉更難查。 */
+{
+  const r = mutate('懸空 groupId 不降級',
+    '          groupId: gid && validIds[gid] ? gid : null,',
+    '          groupId: gid,');
+  if (r) ok('14 懸空 groupId 原樣保留 → 測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗降級');
+}
+
+/* ---- 15. 遷移時把 v1 的資料丟掉 ----
+   「升級把使用者清單吃掉」是最嚴重的一種缺陷。 */
+{
+  const r = mutate('遷移丟掉 items',
+    '  const items = Array.isArray(raw && raw.items) ? raw.items : [];',
+    '  const items = [];');
+  if (r) ok('15 遷移不帶 items → 測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗遷移保值');
+}
+
+/* ---- 16. 改名沒有真的改 ---- */
+{
+  const r = mutate('改名沒生效',
+    '    g.name = nm;\n    return { renamed: true, group: Object.assign({}, g), before };',
+    '    return { renamed: true, group: Object.assign({}, g), before };');
+  if (r) ok('16 改名只回成功卻沒寫入 → 測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗改名持久化');
+}
+
+/* ---- 17. 改名成空白也放行 ---- */
+{
+  const r = mutate('改名可改空白',
+    '    const nm = String(name == null ? \'\' : name).trim().slice(0, 40);\n    if (!nm) return { renamed: false, reason: \'組別名稱不能空白\' };',
+    '    const nm = String(name == null ? \'\' : name).trim().slice(0, 40);\n    if (!nm) return { renamed: true, group: Object.assign({}, g) };');
+  if (r) ok('17 改成空白名也回成功 → 測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗空名守衛');
+}
+
+/* ---- 18. sanitizeGroups 不去重複 id ----
+   不去重的話，兩組同 id 會讓 grouped() 把同一批項目渲染兩次，
+   使用者會以為「分組跑到另一組去了」。 */
+{
+  const r = mutate('組別 id 不去重',
+    '      if (!id || seen[id]) continue;',
+    '      if (!id) continue;');
+  if (r) ok('18 重複 id 的組別不去重 → 測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗組別去重');
+}
+
+/* ---- 19. moveToGroup 不看組別是否存在 ---- */
+{
+  const r = mutate('移到不存在的組別也放行',
+    '    if (gid && !findGroup(gid)) {\n      return { moved: false, reason: \'找不到這個組別\' };\n    }',
+    '    if (false) {\n      return { moved: false, reason: \'找不到這個組別\' };\n    }');
+  if (r) ok('19 移到不存在的組別照樣寫入 → 測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗組別存在性');
+}
+
+/* ---- 20. grouped() 不給未分組 ----
+   未分組若被漏掉，那些股票在介面上就完全看不到（沒有任何區塊收容）。 */
+{
+  const r = mutate('grouped 漏掉未分組',
+    '      ungrouped: all.filter((it) => !it.groupId),',
+    '      ungrouped: [],');
+  if (r) ok('20 grouped() 不付未分組 → 測試該變紅', r.code !== 0,
+    r.code !== 0 ? '已變紅' : '仍全綠，測試沒在驗未分組');
+}
+
 /* ---- 還原後必須回到全綠（確認還原成功，不是留下壞檔） ---- */
 const after = runUnit();
 ok('結束後原始碼已還原且測試全綠', after.code === 0, after.code === 0 ? '' : '還原失敗');

@@ -582,24 +582,33 @@
   var HKFULL_RE = /^\d{3,5}\.HK$/i;
   var CN_RE = /[\u4e00-\u9fff]/;
 
-  /** 即時驗證：回傳 {valid, level, message} */
+  /**
+   * 即時驗證：回傳 {valid, level, message, symbol}
+   *
+   * `symbol` 是「可以直接拿去查帳本的代碼」，只在輸入本身就是代碼時才有值；
+   * 名稱（騰訊 / Apple）要等後端 resolve 完才知道是哪一檔，所以是 null。
+   *
+   * 為什麼要多這一個欄位：loadRecBasis 的快取鍵必須跟
+   * applyAnalyzeData 用的 meta.symbol 對得上，否則「0700」與
+   * 「0700.HK」會被當成兩檔，同一檔股票查兩次帳本。
+   */
   function validateInput(raw) {
     var v = (raw || '').trim();
-    if (!v) return { valid: false, level: 'empty', message: '' };
-    if (v.length > 24) return { valid: false, level: 'error', message: '輸入過長，請輸入 24 個字元以內' };
+    if (!v) return { valid: false, level: 'empty', message: '', symbol: null };
+    if (v.length > 24) return { valid: false, level: 'error', message: '輸入過長，請輸入 24 個字元以內', symbol: null };
     if (CN_RE.test(v)) {
       return v.length >= 2
-        ? { valid: true, level: 'ok', message: '將以名稱搜尋' }
-        : { valid: false, level: 'warn', message: '名稱至少需要 2 個字' };
+        ? { valid: true, level: 'ok', message: '將以名稱搜尋', symbol: null }
+        : { valid: false, level: 'warn', message: '名稱至少需要 2 個字', symbol: null };
     }
     if (HK_RE.test(v)) {
-      if (v.length > 5) return { valid: false, level: 'error', message: '港股代碼為 1-5 位數字' };
+      if (v.length > 5) return { valid: false, level: 'error', message: '港股代碼為 1-5 位數字', symbol: null };
       var pad = v.length <= 4 ? v.padStart(4, '0') : v;
-      return { valid: true, level: 'ok', message: '識別為港股，將查詢 ' + pad + '.HK' };
+      return { valid: true, level: 'ok', message: '識別為港股，將查詢 ' + pad + '.HK', symbol: pad + '.HK' };
     }
-    if (HKFULL_RE.test(v)) return { valid: true, level: 'ok', message: '識別為港股代碼' };
-    if (US_RE.test(v)) return { valid: true, level: 'ok', message: '識別為美股代碼' };
-    return { valid: false, level: 'error', message: '格式無法辨識，請輸入代碼（AAPL / 0700）或名稱' };
+    if (HKFULL_RE.test(v)) return { valid: true, level: 'ok', message: '識別為港股代碼', symbol: v.toUpperCase() };
+    if (US_RE.test(v)) return { valid: true, level: 'ok', message: '識別為美股代碼', symbol: v.toUpperCase() };
+    return { valid: false, level: 'error', message: '格式無法辨識，請輸入代碼（AAPL / 0700）或名稱', symbol: null };
   }
 
   /* ==================== 自動完成 ==================== */
@@ -787,6 +796,10 @@
     if (window.SA && SA.rangeAnalysis) {
       SA.rangeAnalysis.setSymbol(data.meta.symbol);
     }
+    /* 名稱型輸入（騰訊 → 0700.HK）只有在這裡才知道真正是哪一檔。
+       把意圖補正，否則 activeSymbol 會一直是 null，之後從別處
+       再點同一檔時會多發一次請求。 */
+    if (data.meta.symbol) activeSymbol = String(data.meta.symbol).toUpperCase();
     // 這一檔被推介過就補上「推薦依據」（含標記過的 K 線圖）
     loadRecBasis(data.meta && data.meta.symbol);
   }
@@ -828,6 +841,40 @@
     return true;
   }
 
+  /*
+   * ══════════════════════════════════════════════════════════════
+   *  請求序號：遲到的回應不能蓋掉新的
+   * ══════════════════════════════════════════════════════════════
+   *
+   * /api/analyze 要 3–10 秒。使用者在這段時間內換標的是常態
+   * （點搜尋建議、按「改查 AAPL」、從清單進詳情頁都會），而每個請求
+   * 都是獨立的 fetch，既沒有 abort，也沒有「先送出先回來」的保證。
+   *
+   * 沒有這道守衛時的實測症狀（連續切 5 檔，最後停在 AAPL）：
+   *     state.data.meta.symbol 停在 META
+   * 也就是標題、K 線、買入區間全部變成中途那一檔的，而且
+   * **沒有任何錯誤訊息**——畫面看起來就是一份正常的分析結果。
+   * 這比報錯嚴重得多：使用者會拿錯的股票去做決定。
+   *
+   * 為什麼用序號而不是 AbortController：
+   *   · 這裡只需要「丟棄結果」，不需要省下那點流量
+   *   · 舊版 Safari 對 AbortController 支援不一，而序號只要比大小
+   * 同樣的模式在 loadRecBasis 與 loadPickEvents 已經在用，
+   * 這裡只是把它補到最後一個漏掉的地方。
+   */
+  var analyzeSeq = 0;
+  /*
+   * 使用者最後一次「指定要看」的標的（已大寫）。
+   *
+   * 與 state.data.meta.symbol 的分工：
+   *   activeSymbol  = 我們正在處理哪一檔（請求還沒回來也算）
+   *   state.data    = 畫面上目前是哪一檔（請求回來才更新）
+   *
+   * 需要前者，是因為「要不要再發一次請求」問的是意圖，不是畫面。
+   * 見 onDetail 裡那段被它修掉的註解。
+   */
+  var activeSymbol = null;
+
   function analyze(rawSymbol) {
     var raw = (rawSymbol || $('symbolInput').value || '').trim();
     var v = validateInput(raw);
@@ -857,7 +904,24 @@
        後者要打上游。若等 analyze 成功才載入，一旦上游掛掉（或代碼
        不存在），使用者連「當初為什麼推薦這檔」都看不到——
        而那正是他最需要的時候（行情查不到，更想知道當初的依據）。 */
-    loadRecBasis(raw);
+    /* 搶到新的序號：從這裡開始，只有這一個請求有資格寫畫面。 */
+    var mySeq = ++analyzeSeq;
+    /* 意圖也要記下來。名稱輸入（騰訊）解析前不知道是哪一檔，
+       先記 null —— 寧可讓下一次 onDetail 重查，也不要誤判成「已在處理」。 */
+    activeSymbol = v.symbol;
+    /*
+     * 傳 v.symbol 而不是 raw。
+     *
+     * 帳本裡的 symbol 一定是已解析的形式（0700.HK、AAPL），而使用者
+     * 可能輸入「0700」「aapl」或中文名稱。若傳 raw，loadRecBasis 的
+     * 快取鍵就與 applyAnalyzeData 用的 meta.symbol 對不上，同一檔
+     * 股票會被當成兩檔、查兩次帳本——那正是這次要修掉的重複。
+     *
+     * 名稱類輸入（騰訊）在解析前不知道是哪一檔，v.symbol 為 null，
+     * loadRecBasis 會靜靜跳過；等 /api/analyze 回來，applyAnalyzeData
+     * 再用 meta.symbol 查一次。那時才是唯一有正確代碼的時機。
+     */
+    loadRecBasis(v.symbol);
     setLoading(true, '正在取得 ' + raw + ' 的行情並計算技術位…');
 
     // 載入文案輪播，避免使用者誤以為卡住
@@ -900,6 +964,9 @@
 
     if (cached && cached.data && cached.data.meta) {
       try {
+        /* 快取命中是同步的，mySeq 剛拿到、必然等於 analyzeSeq，
+           所以這裡不需要守衛。真正的風險在下一個請求回來時，
+           那時才比序號（見下面的 .then）。 */
         applyAnalyzeData(cached.data);
         /* 標明資料年齡——這是整個機制誠實的關鍵。
            不標的話，使用者會把 5 分鐘前的價格當成即時價。 */
@@ -916,6 +983,14 @@
 
     api('/api/analyze?symbol=' + encodeURIComponent(raw))
       .then(function (data) {
+        /* 遲到的回應：使用者已經換到別的標的了。
+           兩件事要分清楚：
+             · timer 是「這一次呼叫」自己的閉包變數，必須收掉，
+               否則它會每 1.1 秒繼續改 loadingText，把最新那一個
+               請求的載入文案蓋成舊的（看起來像卡住）。
+             · endLoading 與 applyAnalyzeData 是全域狀態，
+               絕對不能碰——那會把還在做的新請求的畫面拆掉。 */
+        if (mySeq !== analyzeSeq) { clearInterval(timer); return; }
         clearInterval(timer);
         endLoading();
         hideCacheHint();
@@ -936,6 +1011,10 @@
         setStatus('已更新', 'ok');
       })
       .catch(function (err) {
+        /* 遲到失敗的回應同樣不能碰畫面：把 state.data 設成 null
+           會清掉使用者正在看的那一檔（最新的請求還沒回來，
+           畫面上是上一檔的快取或結果）。timer 仍要收掉。 */
+        if (mySeq !== analyzeSeq) { clearInterval(timer); return; }
         clearInterval(timer);
         endLoading();
         state.data = null;
@@ -1016,10 +1095,51 @@
        前者是系統出問題（要說出來），後者是正常狀態（靜靜隱藏）。
        把兩者都當成「沒有」會讓真正的故障永遠沒人發現。 */
   var recBasisSeq = 0;
+  /*
+   * ══════════════════════════════════════════════════════════════
+   *  為什麼要記住「這檔查過了」
+   * ══════════════════════════════════════════════════════════════
+   *
+   * 這個函式有兩個呼叫點：
+   *   · analyze() 送出前（860 行）—— 上游掛掉時仍要看得到推介依據
+   *   · applyAnalyzeData()（791 行）—— 而它自己也被呼叫兩次
+   *     （快取命中一次、網路回來一次）
+   *
+   * 所以一次開頁會把同一檔查 2～4 次。原本每次都抓 `limit=200` 的
+   * 整本帳本再在前端線性掃描找一筆——用 200 筆的流量找 1 筆資料。
+   * 帳本長到兩百筆時，這個浪費還會隨筆數線性放大。
+   *
+   * 兩處一起修：
+   *   1. 後端早就支援 `?symbol=`（server.js 的 listOpts，且
+   *      picks-tracker 的 list() 是精確比對後才裁 limit），
+   *      所以改成只問自己那一檔、只取一筆。
+   *   2. 同一檔只查一次。用 `hasOwnProperty` 而不是 truthy 判斷，
+   *      是因為「查過但沒被推介過」也要記住（值是 null）——
+   *      否則沒被推介的股票每呼叫一次就要重打一次 API，
+   *      而那正好是最常見的情況。
+   *
+   * 快取不設過期：帳本在同一分頁生命週期內幾乎不會變（它每日更新），
+   * 而使用者切換標的的節奏遠快於那個更新頻率。
+   */
+  var recBasisCache = {};
+  /* 有請求在路上的代碼。與 recBasisCache 分開，因為「查過」與
+     「正在查」是兩種不同的狀態：前者可以重用結果，後者只能等待。 */
+  var recBasisInflight = {};
   function loadRecBasis(symbol) {
     var card = $('recBasisCard');
     if (!card) return;
-    if (!symbol) { card.hidden = true; return; }
+    var want = String(symbol || '').trim().toUpperCase();
+    if (!want) { card.hidden = true; return; }
+
+    if (Object.prototype.hasOwnProperty.call(recBasisCache, want)) {
+      /* 先 ++ 再回傳：快取命中是同步的，但先前那一檔的請求可能還在路上，
+         若不推進序號，它的遲到回應會蓋掉這次剛渲染好的卡片。 */
+      ++recBasisSeq;
+      var hit = recBasisCache[want];
+      if (hit) { renderRecBasis(hit); }
+      else { card.hidden = true; }
+      return;
+    }
 
     var seq = ++recBasisSeq;
     card.hidden = true;
@@ -1027,21 +1147,34 @@
     $('recBasisLegend').textContent = '';
     $('recBasisImg').hidden = true;
 
-    api('/api/tracker?preview=1&limit=200')
+    /* 同一檔正在路上就不再發一次。
+       為什麼會重複：analyze() 送出前先查一次（上游掛掉時也要看得到依據），
+       request 回來後 applyAnalyzeData 又查一次。兩次幾乎同時發生，
+       第一次還沒回來，所以上面那個「查過了」的快取還不會命中。
+       不是靠時間差，是靠「這一檔有請求在跑」這個明確狀態。 */
+    if (recBasisInflight[want]) return;
+    recBasisInflight[want] = true;
+
+    api('/api/tracker?symbol=' + encodeURIComponent(want) + '&preview=1&limit=1')
       .then(function (res) {
+        recBasisInflight[want] = false;
         // 使用者可能已經換到別檔了，舊回應必須丟掉
         if (seq !== recBasisSeq) return;
-        var want = String(symbol).toUpperCase();
-        var rec = null;
         var rows = (res && res.records) || [];
-        for (var i = 0; i < rows.length; i += 1) {
-          if (String(rows[i].symbol || '').toUpperCase() === want) { rec = rows[i]; break; }
-        }
+        var rec = rows.length ? rows[0] : null;
+        /* 後端已按代碼精確過濾，這裡只再確認一次大小寫。
+           不符就當作「沒被推介過」——寫進快取，免得下次重問。 */
+        if (rec && String(rec.symbol || '').toUpperCase() !== want) rec = null;
+        recBasisCache[want] = rec;
         if (!rec) { card.hidden = true; return; }
         renderRecBasis(rec);
       })
       .catch(function () {
+        recBasisInflight[want] = false;
         if (seq !== recBasisSeq) return;
+        /* 失敗**不寫快取**：這是暫時性的取不到（伺服器忙、離線），
+           跟「這檔沒被推介過」是兩件事。寫進去會讓一次網路抖動
+           變成整個分頁都看不到推介依據，而且沒有任何提示。 */
         card.hidden = true;   // 取不到就安靜隱藏，不要干擾主要分析頁
       });
   }
@@ -6460,22 +6593,34 @@
   };
 
   /**
-   * 模式**刻意不控制**的圖層：`peak` / `trough`。
+   * 模式**刻意不控制**的圖層：`peak` / `trough` / `picks`。
    *
    * 理由：模式回答的是「我現在在做哪一層的決策」（日線結構／小時確認／
    * 分鐘進場），而見頂／見底信號回答的是「這檔股票目前的頭部或底部風險」——
    * 後者跟你在哪個週期操作無關。把一個三週前形成的結構破壞頂
    * 因為切到 5 分鐘模式就隱藏起來，會讓人在最需要警覺的時候看不到它。
    *
+   * ── 為什麼 picks（推介標記）也屬於這一類 ────────────────────
+   * 它標記的是「這檔股票曾在某日被推介、某日進場、某日出場」，
+   * 那是**已發生的歷史事實**，不是當前週期上的技術訊號。
+   * 若讓模式管它，切到 5 分鐘模式就會把「你在兩週前被推介買過這檔」
+   * 這件事藏起來——那正好是最該被記得的資訊（決定要不要再加碼、
+   * 或是否已經出場了）。所以與 peak／trough 同樣豁免。
+   *
+   * ⚠ 注意這與「圖層按鈕預設關閉」是兩件事：picks 在 state.overlays
+   *   的初始值仍是 false（見 state 定義），使用者要自己開。豁免說的是
+   *   「切換模式時不要去動它」，不是「預設幫他打開」。
+   *   兩者混在一起會導致「切一次模式，推介標記就自己跳出來」。
+   *
    * ⚠ 為什麼要寫成一份清單，而不是「preset 裡剛好沒寫到」：
    *   兩者在執行結果上一樣，在可維護性上完全相反。
    *   沒有這份清單時，讀 code 的人無法分辨某個鍵是「設計上不管」
    *   還是「改版時漏掉了」——而本檔已經真的漏過一次
    *   （見 MODES 上方的說明）。有了清單，`assertModesComplete()`
-   *   才能把「除了這兩個，其餘每個鍵都必須被每個 preset 覆寫」
+   *   才能把「除了這幾個，其餘每個鍵都必須被每個 preset 覆寫」
    *   變成一條會自己失敗的斷言，而不是一句註解。
    */
-  var MODE_EXEMPT = ['peak', 'trough'];
+  var MODE_EXEMPT = ['peak', 'trough', 'picks'];
 
   /**
    * 開發期自我檢查：MODES 的每個 preset 必須覆寫所有非豁免的圖層鍵。
@@ -8465,8 +8610,21 @@
         if (crumb) crumb.textContent = symbol + '　個股詳情';
         // 進入詳情模式 ⇒ 有明確標的，研究按鈕可以出現
         syncDetailResearchBtn();
-        // 已經在看同一檔就不重複查詢（例如從選股頁點進來後再按上一頁）
-        if (state.data && state.data.meta && state.data.meta.symbol.toUpperCase() === symbol.toUpperCase()) {
+        /*
+         * 已經在看同一檔就不重複查詢（例如從選股頁點進來後再按上一頁）。
+         *
+         * ⚠ 這裡原本比對 `state.data.meta.symbol`，那是錯的來源。
+         * state.data 只有在請求**回來之後**才會變，所以在快速切換標的時
+         * 它一直是舊的（初始載入的 AAPL）。使用者連點 MSFT→NVDA→TSLA→META→AAPL，
+         * 前四檔各發一次請求，第五檔卻因為「state.data 是 AAPL」而被
+         * 判定成「已經在看 AAPL 了」直接 return —— 結果沒發請求，
+         * 畫面停在 META 的分析上，而網址是 #/detail/AAPL。
+         * 這是比競態更糟的一種：不是資料被蓋掉，是**請求根本沒發生**。
+         *
+         * 改用 activeSymbol（使用者最後指定的目標），它問的是
+         * 「我們是不是已經在處理這一檔」，而不是「畫面目前顯示什麼」。
+         */
+        if (activeSymbol && activeSymbol === String(symbol).toUpperCase()) {
           return;
         }
         $('symbolInput').value = symbol;

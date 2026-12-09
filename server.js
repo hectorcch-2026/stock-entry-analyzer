@@ -3088,13 +3088,140 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      /*
+       * PATCH /api/watchlist?symbol=XXX  { groupId: "g…" | null }
+       *
+       * 只改「這一檔屬於哪一組」，不動任何其他欄位。
+       * 放在同一個 path 而不是 /watchlist/move，是因為它的主體
+       * 就是「一筆 watchlist 項目」，與 DELETE 同一組資源。
+       *
+       * groupId = null 或空字串 → 移出組別（回到未分組）。
+       * 這是必要的：使用者要能「取消分組」而不必刪掉股票。
+       */
+      if (req.method === 'PATCH') {
+        const sym = q.symbol || '';
+        if (!sym) return sendError(res, 400, 'EMPTY', '請提供股票代碼', '例如 /api/watchlist?symbol=AAPL');
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || '{}');
+        } catch (e) {
+          return sendError(res, 400, 'BAD_JSON', '請求內容不是合法的 JSON');
+        }
+        const r = watchStore.moveToGroup(sym, body.groupId);
+        if (!r.moved) {
+          if (r.unchanged) {
+            // 已經在那一組：回 200，前端不必特判（與重複加入同一個道理）
+            return sendJSON(res, 200, {
+              ok: true, moved: false, unchanged: true, item: r.item,
+              groups: watchStore.groups(), grouped: watchStore.grouped(),
+            });
+          }
+          const isNoGroup = /找不到這個組別/.test(r.reason || '');
+          return sendError(res, isNoGroup ? 404 : 404,
+            isNoGroup ? 'NO_SUCH_GROUP' : 'NOT_IN_WATCHLIST',
+            r.reason || '移動失敗', '請重新載入觀察清單後再試');
+        }
+        watchStore.save();
+        return sendJSON(res, 200, {
+          ok: true, moved: true, item: r.item, from: r.from,
+          count: watchStore.stats().count,
+          groups: watchStore.groups(),
+          grouped: watchStore.grouped(),
+        });
+      }
+
       const items = watchStore.list();
+      /*
+       * GET 的回應只**新增**欄位，不改既有欄位。
+       *
+       * 為什麼這樣很重要：SA.watchlist.items() 是 pulse.js、cockpit.js、
+       * home.js、tracker.js 四個模組的唯一真相來源，它們都只讀 items。
+       * 若為了分組去改 items 的形狀（例如包成 groups[].items），
+       * 四個模組會同時壞掉，而且症狀各異——左欄空白、首頁清單消失、
+       * 推介頁按鈕狀態錯亂。
+       *
+       * 所以 items 保持扁平（每筆多一個 groupId 而已），
+       * 分組結果另外用 groups / grouped 給需要的人。
+       */
       return sendJSON(res, 200, {
         ok: true,
         count: items.length,
         items,
+        // 組別清單（含空組），讓前端能畫出「還沒有股票的組」
+        groups: watchStore.groups(),
+        // 分好組的視圖（含未分組），前端可直接渲染
+        grouped: watchStore.grouped(),
         stats: watchStore.stats(),
       });
+    }
+
+    /* ==========================================================
+       觀察清單 · 組別
+       ----------------------------------------------------------
+         POST   /api/watchlist/groups            建立 { name }
+         PATCH  /api/watchlist/groups            改名 { id, name }
+         DELETE /api/watchlist/groups?id=XXX     刪除（項目降級為未分組）
+
+       為什麼組別用 query/body 而不是 /groups/:id 路徑：
+         本專案的端點全部是「path + query」的扁平風格
+         （/api/tracker?symbol=、/api/watchlist?symbol=），
+         沒有用過路徑參數。跟著既有風格走，前端的 SA.api()
+         不必為這一組另外長出一套 URL 拼裝邏輯。
+       ========================================================== */
+    if (pathname === '/api/watchlist/groups') {
+      if (req.method === 'POST') {
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || '{}');
+        } catch (e) {
+          return sendError(res, 400, 'BAD_JSON', '請求內容不是合法的 JSON');
+        }
+        const r = watchStore.createGroup(body.name);
+        if (!r.created) return sendError(res, 400, 'BAD_GROUP', r.reason, '組別名稱請填 1–40 個字');
+        watchStore.save();
+        return sendJSON(res, 200, {
+          ok: true, created: true, group: r.group, groups: watchStore.groups(),
+        });
+      }
+
+      if (req.method === 'PATCH') {
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || '{}');
+        } catch (e) {
+          return sendError(res, 400, 'BAD_JSON', '請求內容不是合法的 JSON');
+        }
+        const r = watchStore.renameGroup(body.id, body.name);
+        /* 「名稱沒變」不算錯誤：使用者可能只是打開編輯又按了確定。
+           回 200 + unchanged，前端就不必特判。 */
+        if (!r.renamed && !r.unchanged) {
+          return sendError(res, 404, 'NO_SUCH_GROUP', r.reason, '請重新載入觀察清單後再試');
+        }
+        if (r.renamed) watchStore.save();
+        return sendJSON(res, 200, {
+          ok: true, renamed: !!r.renamed, unchanged: !!r.unchanged,
+          group: r.group, groups: watchStore.groups(),
+        });
+      }
+
+      if (req.method === 'DELETE') {
+        const r = watchStore.removeGroup(q.id || '');
+        if (!r.removed) {
+          return sendError(res, 404, 'NO_SUCH_GROUP', r.reason, '請重新載入觀察清單後再試');
+        }
+        watchStore.save();
+        /* movedToUngrouped 一定要回：前端要用它告訴使用者
+           「N 檔已移至未分組」。沒有這個數字，使用者會以為
+           刪組別把裡面的股票一起刪了——而那是不可逆的恐慌。 */
+        return sendJSON(res, 200, {
+          ok: true, removed: true, group: r.group,
+          movedToUngrouped: r.movedToUngrouped,
+          groups: watchStore.groups(),
+          items: watchStore.list(),
+        });
+      }
+
+      return sendError(res, 405, 'METHOD_NOT_ALLOWED', '組別端點只接受 POST / PATCH / DELETE');
     }
 
 
