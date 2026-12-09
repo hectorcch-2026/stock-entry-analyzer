@@ -957,8 +957,16 @@
  *     要進 SHELL_ASSETS（否則離線時整個工作台不存在，線上也會因
  *     舊 shell 快取而載不到）。既然這一行非改不可，VERSION 就跟著升：
  *     不改版號＝已安裝的使用者永遠拿到舊 shell＋舊 styles.css。
+ *
+ * v1.0.76（WB-20261209-01 · 四層漏斗口徑統一 Phase 1）
+ *   · index.html 港股選項文案改「恆指成分與核心股」；screen.js 新增
+ *     風控否決抑制股數、市場切換聯動 meta／溫度計、漏斗幣別標示。
+ *   · lib/market-thermometer.js 新增即時 ^VIX 優先與 market 參數，
+ *     此檔經 LIB_STATIC_ALLOW  exposes 至瀏覽器，屬共用 lib 改動。
+ *   · 必須升版：檔名沒變，不升版則已安裝使用者永遠拿到舊 screen.js，
+ *     會繼續看到「母體不含，將回空」及列表／詳情股數矛盾的舊畫面。
  * ============================================================ */
-const VERSION = 'v1.0.75';
+const VERSION = 'v1.0.76';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

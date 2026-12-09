@@ -131,7 +131,15 @@ const crossMarket = require('./lib/cross-market');
  * 不分標的，所以整台機器只需要一份。用 Map 反而要處理
  * 「什麼時候該清」，而那個問題沒有好答案。
  */
-let thermometerCache = { at: 0, data: null };
+/*
+ * 溫度計快取依市場分鍵（2026-12-09），避免美股 SPY 與港股 ^HSI
+ * 的結果互相覆蓋——同頁切換市場時若共用一份快取，會顯示前一個市場的
+ * 基準與幣別。預設讀取一律走 .us（向後相容既有呼叫點）。
+ */
+const thermometerCache = {
+  us: { at: 0, data: null },
+  hk: { at: 0, data: null },
+};
 
 /*
  * 啟動時刻。放在模組層級（而非 health 請求時算 Date.now()），
@@ -984,22 +992,29 @@ const server = http.createServer(async (req, res) => {
      */
     if (pathname === '/api/market-thermometer' && req.method === 'GET') {
       const force = q.refresh === '1';
+      /*
+       * 市場維度（2026-12-09）：us（預設，SPY）或 hk（^HSI）。
+       * 快取依市場分鍵，切換市場時各自獨立，不會互相覆蓋。
+       */
+      const market = q.market === 'hk' ? 'hk' : 'us';
+      const slot = thermometerCache[market];
       const TTL = 10 * 60 * 1000;
       const now = Date.now();
-      if (!force && thermometerCache.data && (now - thermometerCache.at) < TTL) {
+      if (!force && slot.data && (now - slot.at) < TTL) {
         return sendJSON(res, 200, {
           ok: true,
-          ...thermometerCache.data,
+          ...slot.data,
           cached: true,
-          cacheAgeMs: now - thermometerCache.at,
+          cacheAgeMs: now - slot.at,
         });
       }
       try {
         const data = await marketThermometer.read({
           datasource,
+          market,
           baseRiskPct: Number(q.riskPct) > 0 ? Number(q.riskPct) : undefined,
         });
-        thermometerCache = { at: now, data };
+        thermometerCache[market] = { at: now, data };
         return sendJSON(res, 200, { ok: true, ...data, cached: false });
       } catch (e) {
         /* 溫度計失敗不是致命錯誤：它只是「建議倉位」的加成資訊。
@@ -1681,9 +1696,9 @@ const server = http.createServer(async (req, res) => {
        * 失敗時 actionPlan = null，前端整塊隱藏——
        * 不做「半殘的卡片」，那比沒有卡片更難讀。
        */
-      const thermoCache = thermometerCache.data
-        && (Date.now() - thermometerCache.at) < (60 * 60 * 1000)
-        ? thermometerCache.data
+      const thermoCache = thermometerCache.us.data
+        && (Date.now() - thermometerCache.us.at) < (60 * 60 * 1000)
+        ? thermometerCache.us.data
         : null;
       data.actionPlan = buildActionPlan(data, thermoCache);
 
@@ -2271,15 +2286,17 @@ const server = http.createServer(async (req, res) => {
       let thermoForScreen = null;
       {
         const TTL = 10 * 60 * 1000;
-        if (thermometerCache.data && (Date.now() - thermometerCache.at) < TTL) {
-          thermoForScreen = thermometerCache.data;
+        if (thermometerCache.us.data && (Date.now() - thermometerCache.us.at) < TTL) {
+          thermoForScreen = thermometerCache.us.data;
         } else {
           try {
-            const p = marketThermometer.read({ datasource });
+            /* 選股頁以美股為基準（與預設市場一致）；港股篩選的溫度計
+               由前端 /api/market-thermometer?market=hk 另抓。 */
+            const p = marketThermometer.read({ datasource, market: 'us' });
             const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 3500));
             const got = await Promise.race([p, timeout]);
             if (got) {
-              thermometerCache = { at: Date.now(), data: got };
+              thermometerCache.us = { at: Date.now(), data: got };
               thermoForScreen = got;
             }
           } catch (_) {
@@ -2999,11 +3016,25 @@ const server = http.createServer(async (req, res) => {
 
 
     if (pathname === '/api/screen/meta') {
+      /*
+       * 市場維度聯動（2026-12-09）：前端切換市場時不必自行硬編碼
+       * 標的池大小與幣別，直接讀這裡的 activeMarket / currency /
+       * activePoolTotal。港股總數讀 pool.hongKong（(count 或 total)，
+       * 美股讀 pool.total。
+       */
+      const market = q.market === 'hk' ? 'hk' : 'us';
+      const poolSummary = pool.summary();
+      const hk = poolSummary.hongKong || {};
+      const hkTotal = Number.isFinite(hk.total) ? hk.total
+        : (Number.isFinite(hk.count) ? hk.count : 0);
       return sendJSON(res, 200, {
         ok: true,
         defaults: screener.DEFAULTS,
         sortable: [...screener.SORTABLE].map((k) => ({ key: k, label: screener.SORTABLE_LABEL[k] || k })),
-        pool: pool.summary(),
+        pool: poolSummary,
+        activeMarket: market,
+        currency: market === 'hk' ? 'HKD' : 'USD',
+        activePoolTotal: market === 'hk' ? hkTotal : poolSummary.total,
       });
     }
 

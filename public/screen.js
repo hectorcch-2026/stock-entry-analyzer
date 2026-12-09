@@ -666,12 +666,23 @@
      * 一格畫不出來是小事，整張表畫不出來是大事，所以這裡先收斂成 {}。
      */
     r = r || {};
-    var pos = r.position;
+    /*
+     * 風控否決 → 一律「—」，絕不顯示股數（2026-12-09）。
+     *
+     * 後端已把被否決列的 r.position 設為 null，但舊快照／快取可能仍
+     * 帶著曾經算出來的 shares。前端這裡再擋一道：只要 actionVetoed
+     * 為 true，即使 pos.shares > 0 也當作沒有部位，並在 tooltip 明講
+     * 原因。這與個股詳情頁「風控否決／不提供股數」完全一致。
+     */
+    var vetoed = r.actionVetoed === true;
+    var pos = vetoed ? null : r.position;
     var tgt = r.zoneTarget;
     var src = r.targetSource;
 
     var main;
-    if (pos && pos.shares > 0) {
+    if (vetoed) {
+      main = '—';
+    } else if (pos && pos.shares > 0) {
       main = '<span class="st-shares">' + pos.shares + '</span>' + unit('股');
     } else if (pos && pos.shares === 0) {
       main = '<span class="st-shares is-zero" title="風險預算不足以買進 1 股">0</span>' + unit('股');
@@ -691,6 +702,9 @@
      * 放 title 讓需要的人懸停查看，不需要的人看到乾淨的兩行。
      */
     var tip = [];
+    if (vetoed) {
+      tip.push('風控否決，不提供建議股數');
+    }
     if (pos) {
       tip.push('部位 ' + pos.shares + ' 股 × ' + fmt(r.zoneUpper || r.price)
         + ' ≈ $' + (pos.positionValue || 0).toLocaleString('en-US')
@@ -1493,6 +1507,7 @@
     at: 0,
     loading: false,
     failed: false,
+    market: null,   // 最近一次抓的市場（us|hk）；改變時強制重抓
     /**
      * 是否「已經試過」。
      *
@@ -1508,15 +1523,28 @@
   var THERMO_TTL_MS = 10 * 60 * 1000;
   var thermoPromise = null;
 
-  function loadThermo(force) {
-    if (thermoState.loading && thermoPromise) return thermoPromise;
+  function loadThermo(force, market) {
+    /*
+     * 市場維度（2026-12-09）：帶 ?market=us|hk 抓對應基準（SPY / ^HSI）。
+     * 市場改變時視為 force——舊市場的冷卻快取不能擋住新市場的重抓，
+     * 否則切到港股還顯示美股的 SPY 溫度計。
+     */
+    /* 未明確帶入時，一律讀表單目前市場（路由進場的呼叫點不會漏抓） */
+    if (market !== 'hk' && market !== 'us') {
+      market = ($('fMarket') && $('fMarket').value === 'hk') ? 'hk' : 'us';
+    }
+    var mk = market === 'hk' ? 'hk' : 'us';
+    var marketChanged = thermoState.market && thermoState.market !== mk;
+    if (marketChanged) force = true;
+    if (thermoState.loading && thermoPromise && !marketChanged) return thermoPromise;
     var fresh = thermoState.data && (Date.now() - thermoState.at) < THERMO_TTL_MS;
     if (fresh && !force) return Promise.resolve(thermoState.data);
     if (thermoState.failed && !force) return Promise.resolve(null);
 
     thermoState.loading = true;
     thermoState.failed = false;
-    thermoPromise = SA.api('/api/market-thermometer')
+    thermoState.market = mk;
+    thermoPromise = SA.api('/api/market-thermometer?market=' + mk)
       .then(function (d) {
         thermoState.loading = false;
         thermoPromise = null;
@@ -1784,8 +1812,18 @@
       .filter(function (e) { return e.n > 0; })
       .sort(function (a, b) { return b.n - a.n; });
 
+    /*
+     * 市場／幣別聯動（2026-12-09）：首列標題與流動性門檻幣別跟著
+     * state.meta.activeMarket 走，避免切到港股仍顯示「在美上市／USD」。
+     */
+    var activeMarket = (state.meta && state.meta.activeMarket) || 'us';
+    var currency = (state.meta && state.meta.currency) || 'USD';
+    var uniLabel = activeMarket === 'hk'
+      ? '母體（港股核心標的，流動性門檻 ' + currency + '）'
+      : '母體（在美上市個股，含中概股，流動性門檻 ' + currency + '）';
+
     var html = '';
-    html += funnelRow('is-total', '', '母體（在美上市個股，含中概股）', f.universe);
+    html += funnelRow('is-total', '', uniLabel, f.universe);
     entries.forEach(function (e) {
       var label = GATE_LABEL[e.code] || e.code;
       html += funnelRow('', '├─', label, e.n);
@@ -2521,6 +2559,70 @@
 
     bindSort();
     bindScreenTabs();
+
+    /*
+     * 市場切換聯動（2026-12-09）：切換 #fMarket 時重抓該市場的
+     * /api/screen/meta 與 /api/market-thermometer，並重繪漏斗標題。
+     * 不重新跑篩選（那要按「執行篩選」），但所有「描述性」資訊
+     * （標的池徽章、提示文案、溫度計基準、漏斗幣別）都要即時跟著換。
+     */
+    var fMarket = $('fMarket');
+    if (fMarket) {
+      fMarket.addEventListener('change', function () {
+        var mk = fMarket.value === 'hk' ? 'hk' : 'us';
+        loadMeta(mk);
+        loadThermo(true, mk);
+      });
+    }
+  }
+
+  /** 把 /api/screen/meta 的結果套用到畫面（poolBadge / screenHint / 漏斗標題） */
+  function applyMeta(m) {
+    if (!m) return;
+    state.meta = m;
+    var activeMarket = m.activeMarket === 'hk' ? 'hk' : 'us';
+    if (m.defaults) writeForm(m.defaults);
+    /*
+     * writeForm(defaults) 會把 fMarket 洗回 DEFAULTS.market（美股），
+     * 覆蓋掉使用者剛選的港股。所以寫回後要還原成這次請求的市場，
+     * 讓下拉、meta、溫度計三者保持一致。
+     */
+    if ($('fMarket')) $('fMarket').value = activeMarket;
+    var total = Number.isFinite(m.activePoolTotal) ? m.activePoolTotal
+      : (m.pool ? m.pool.total : 0);
+    if ($('poolBadge')) $('poolBadge').textContent = '標的池 ' + total + ' 檔';
+    /* 不能用 textContent 覆寫 #screenHint —— 內部有 #poolCountHint span */
+    var hint = $('screenHint');
+    if (hint && m.pool) {
+      var cnIncluded = !!(m.pool.chinaAdr && m.pool.chinaAdr.included);
+      var cnCount = cnIncluded ? (m.pool.chinaAdr.count || 0) : 0;
+      var cnText = cnIncluded
+        ? (cnCount > 0 ? '（含中概股 ' + cnCount + ' 檔）' : '（含中概股，母體中目前無此類標的）')
+        : '（已排除中概股）';
+      if (activeMarket === 'hk') {
+        hint.innerHTML = '篩選是在本機伺服器即時計算：港股核心標的池 '
+          + '<span id="poolCountHint">' + total + '</span>'
+          + ' 檔（恆指成分與核心股），幣別 HKD。'
+          + '母體較大，單輪有時間上限，未跑完時會標示「僅檢查 N 檔」。';
+      } else {
+        hint.innerHTML = '篩選是在本機伺服器即時計算：標的池為在美國交易所上市的 '
+          + '<span id="poolCountHint">' + total + '</span>'
+          + ' 檔個股' + cnText
+          + '。母體較大，單輪有時間上限，'
+          + '未跑完時會標示「僅檢查 N 檔」。條件放寬可得到更多結果。';
+      }
+    }
+    /* 已有結果時重繪漏斗，讓首列標題與幣別跟著市場更新 */
+    if (state.lastStats && Object.keys(state.lastStats).length) {
+      renderFunnel(state.lastStats);
+    }
+  }
+
+  function loadMeta(market) {
+    var mk = market === 'hk' ? 'hk' : 'us';
+    return SA.api('/api/screen/meta?market=' + mk)
+      .then(applyMeta)
+      .catch(function () { /* 取不到中繼資料不影響篩選（表單有合理預設） */ });
   }
 
   /* ==================== 初始化（切到選股頁時） ==================== */
@@ -2538,49 +2640,12 @@
     /* 環境溫度計：一次載入即快取在模組內，切回選股頁不重抓。
        伺服器端有 10 分鐘 TTL，所以這裡再抓一次通常也是快取命中。
        失敗不影響任何功能——它只是加分資訊。 */
-    loadThermo();
+    /* 環境溫度計與中繼資料都跟著目前市場（寫入表單的值）走。 */
+    var initMarket = ($('fMarket') && $('fMarket').value === 'hk') ? 'hk' : 'us';
+    loadThermo(false, initMarket);
 
-    // 取回預設值與母體大小（不在前端硬編碼，避免兩邊漂移）
-    SA.api('/api/screen/meta')
-      .then(function (m) {
-        state.meta = m;
-        if (m.defaults) writeForm(m.defaults);
-        var total = m.pool ? m.pool.total : 0;
-        if ($('poolBadge')) $('poolBadge').textContent = '標的池 ' + total + ' 檔';
-        // 注意：不能用 textContent 覆寫 #screenHint —— 它內部有 #poolCountHint
-        // 這個 span，覆寫會把 span 整個銷毀。改用 innerHTML 重建同一段結構。
-        var hint = $('screenHint');
-        if (hint && m.pool) {
-          /*
-           * 這裡的字要跟著母體規則走，而規則在 2026-11 又改了一次。
-           *
-           * 沿革（三個版本，每次都是同一種失敗模式：文案綁在會變的規則上）：
-           *   v1「美股 N 檔 + 港股 M 檔」→ 母體改純美股後出現「港股 0 檔」，
-           *      看起來像壞掉，其實是規則改了。
-           *   v2「已排除中概股 M 檔」→ 中概股解除排除後，這句變成假的：
-           *      不是「排除 0 檔」，是「沒有排除規則」。
-           *   v3（現在）不再敘述任何排除規則的人數，只講母體規模與
-           *      「含中概股」。因為母體本來就不含中概股，那句「含中概股」
-           *      在數字上是 0，但語意是對的（不是被拿掉，是本來就沒有）。
-           *
-           * 要不要顯示「含中概股」取決於後端 chinaAdr.included，
-           * 不寫死在前端 —— 哪天規則再改，只要改後端旗標。
-           */
-          var cnIncluded = !!(m.pool.chinaAdr && m.pool.chinaAdr.included);
-          var cnCount = cnIncluded ? (m.pool.chinaAdr.count || 0) : 0;
-          var cnText = cnIncluded
-            ? (cnCount > 0 ? '（含中概股 ' + cnCount + ' 檔）' : '（含中概股，母體中目前無此類標的）')
-            : '（已排除中概股）';
-          hint.innerHTML = '篩選是在本機伺服器即時計算：標的池為在美國交易所上市的 '
-            + '<span id="poolCountHint">' + total + '</span>'
-            + ' 檔個股' + cnText
-            + '。母體較大，單輪有時間上限，'
-            + '未跑完時會標示「僅檢查 N 檔」。條件放寬可得到更多結果。';
-        }
-      })
-      .catch(function () {
-        // 取不到中繼資料不影響篩選（表單已有合理的預設值）
-      });
+    // 取回預設值、母體大小與市場幣別（不在前端硬編碼，避免兩邊漂移）
+    loadMeta(initMarket);
 
     // 先問「今日清單有沒有」，有就直接顯示（毫秒級），沒有則提示可補跑。
     // 這樣切到選股頁時不會一進去就卡 15 秒。
