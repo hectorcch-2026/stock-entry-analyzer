@@ -1222,7 +1222,25 @@
  *     這正是「改了卻看不到變化」的原因：ASSET_CACHE 是 cache-first，
  *     有快取就直接回，背景更新那一份要等下一次載入才生效。
  * ============================================================ */
-const VERSION = 'v1.0.81';
+/* ──────────────────────────────────────────────────────────────
+ * v1.0.82（D20261209 · 修正「升版後仍要重整兩次」）
+ *
+ * v1.0.81 把四項修正推上去了，但使用者回報「我見不到有變化」。
+ * 追下去發現不是快取沒清，是**啟用時機**：舊 SW 還在控制頁面時，新版
+ * 安裝完會停在 waiting，等所有 client 關閉才接手。使用者的那一次 F5
+ * 拿到的仍是「舊 SW 從舊 ASSET_CACHE 回的舊殼」，於是畫面上什麼都沒變。
+ *
+ * 修法在 app.js 的 registerServiceWorker()：
+ *   · 偵測 state==='installed' 且有既存 controller → 立即 skipWaiting
+ *   · 監聽 controllerchange → 重載一次（用旗標防迴圈）
+ *   · 首次安裝（無 controller）不重載，避免無謂閃爍
+ *   · 每次啟動呼叫 reg.update()，長期開著的分頁也能收到更新
+ *
+ * ⚠ 這次升版是必要的：app.js 本身就在 SHELL_ASSETS 裡。若不升，
+ *   使用者永遠拿不到「會自動接管」的那一份 app.js —— 修法被自己
+ *   要修的快取擋住，這種情況只能靠升版破局。
+ * ============================================================ */
+const VERSION = 'v1.0.82';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

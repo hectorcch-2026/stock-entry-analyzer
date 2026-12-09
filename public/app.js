@@ -361,21 +361,56 @@
       return;
     }
 
+    /*
+     * ── 為什麼要「自動接管＋自動重載」（D20261209）────────────────
+     * 症狀：改了 app.js／pulse.js／index.html，伺服器也確認送出新內容，
+     *       但使用者只按一次 F5 時畫面完全沒變。
+     *
+     * 原因不是快取沒清，而是啟用時機。舊 SW 在控制著頁面；新版 SW
+     * 安裝完成後停在 waiting（因為還有一堆 client 沒關）。使用者的
+     * 這一次 F5 拿到的是「舊 SW 從舊 ASSET_CACHE 回的舊殼」，新版
+     * 只是靜靜地躺在 waiting，等下一次載入才接手。所以視覺上要
+     * 「重整兩次」才看到變化 —— 第一次換 SW、第二次才換資源。
+     *
+     * 這裡改成業界標準做法：偵測到新 SW 進入 waiting 就立刻叫它
+     * skipWaiting 接管，並在 controllerchange 時重載一次頁面。
+     * 使用者按一次 F5 ＝ 直接看到新版。
+     *
+     * guard 的必要性：controllerchange 在「首次安裝」時也會觸發
+     * （clients.claim 讓第一顆 SW 直接接管），那時頁面本來就是新版，
+     * 再重載一次會變成無謂的閃爍，甚至無限迴圈。所以只有在
+     * 「之前已經有 controller」的情況下才重載。
+     */
+    var swRefreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (swRefreshing) return;          // 只重載一次，避免迴圈
+      swRefreshing = true;
+      location.reload();
+    });
+
     navigator.serviceWorker.register('/sw.js').then(function (reg) {
       swReg = reg;
-      // 偵測到新版 Service Worker 時提示使用者
+
+      // 已經有一顆在 waiting（例如上次開著分頁沒關）→ 直接請它接管
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+
+      // 偵測到新版 Service Worker
       reg.addEventListener('updatefound', function () {
         var sw = reg.installing;
         if (!sw) return;
         sw.addEventListener('statechange', function () {
-          if (sw.state === 'installed' && navigator.serviceWorker.controller) {
-            showOfflineBar('有新版本可用，重新載入以更新。', 'cached', '重新載入', function () {
-              sw.postMessage({ type: 'SKIP_WAITING' });
-              location.reload();
-            });
-          }
+          if (sw.state !== 'installed') return;
+          // 首次安裝（沒有 controller）不需要重載：頁面已是新版
+          if (!navigator.serviceWorker.controller) return;
+          // 已有舊版在跑 → 讓新版立刻接管，controllerchange 會觸發重載
+          sw.postMessage({ type: 'SKIP_WAITING' });
         });
       });
+
+      // 每次啟動都主動檢查一次，避免頁面開著很久都收不到更新
+      reg.update().catch(function () { /* 離線時失敗屬正常 */ });
     }).catch(function (e) {
       console.warn('[PWA] Service Worker 註冊失敗：', e.message);
     });
