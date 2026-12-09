@@ -346,7 +346,7 @@
 
       <div class="home-tabs" role="tablist" aria-label="主頁分頁">
         <button class="home-tab is-active" id="tab-home-news" role="tab" aria-selected="true" aria-controls="panel-home-news" data-htab="news" type="button"><span class="home-tab-t">新聞</span><span class="home-tab-s">今日主要事件</span></button>
-        <button class="home-tab" id="tab-home-market" role="tab" aria-selected="false" aria-controls="panel-home-market" data-htab="market" tabindex="-1" type="button"><span class="home-tab-t">市場</span><span class="home-tab-s">指數與寬度</span></button>
+        <button class="home-tab" id="tab-home-market" role="tab" aria-selected="false" aria-controls="panel-home-market" data-htab="market" tabindex="-1" type="button"><span class="home-tab-t">市場</span><span class="home-tab-s">指數共振與環境</span></button>
         <button class="home-tab" id="tab-home-watch" role="tab" aria-selected="false" aria-controls="panel-home-watch" data-htab="watch" tabindex="-1" type="button"><span class="home-tab-t">觀察清單</span><span class="home-tab-s">我的標的</span></button>
       </div>
 
@@ -925,24 +925,24 @@
         <details class="chart-layers" id="chartLayers">
           <summary class="chart-layers-sum">
             <span class="chart-layers-t">顯示圖層</span>
-            <!-- 5 = state.overlays 的預設開啟數（ma/trend/levels/vp/fvg）。
+            <!-- 2 = state.overlays 的預設開啟數（ma 均線 + levels 支撐壓力）。
                  這個數字由 app.js 的 updateLayersCount() 在 init 與每次
                  切換後覆寫；靜態值只是「JS 還沒跑」時的合理初值，
                  兩者必須一致，否則摺疊標題會在載入瞬間說錯話。
                  ⚠ 這個數字只數「資料圖層」，不含右端的「AI 分析」工具鈕：
                  那顆改變的是互動模式（能不能框選），不是畫不畫某條線。
-                 把它算進來會讓「5 項開啟」在只開工具時變成「6 項」，
-                 而畫面上明明只看得到 5 條線。 -->
-            <span class="chart-layers-c" id="chartLayersCount">5 項開啟</span>
+                 把它算進來會讓「2 項開啟」在只開工具時變成「3 項」，
+                 而畫面上明明只看得到 2 條線。 -->
+            <span class="chart-layers-c" id="chartLayersCount">2 項開啟</span>
           </summary>
           <div class="tab-group" role="group" aria-label="顯示層切換">
             <button type="button" class="tab active" data-overlay="ma">均線</button>
-            <button type="button" class="tab active" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
+            <button type="button" class="tab" data-overlay="trend" title="EMA12／EMA26／MA50 與多空轉折標記">趨勢</button>
             <button type="button" class="tab" data-overlay="peak" title="階段性高點（四種型態：過熱噴出／失敗突破／結構破壞／趨勢破線）">見頂</button>
             <button type="button" class="tab" data-overlay="trough" title="階段性低點（四種型態：超賣恐慌／失敗破底／趨勢收復／結構修復）">見底</button>
             <button type="button" class="tab active" data-overlay="levels">支撐壓力</button>
-            <button type="button" class="tab active" data-overlay="vp">籌碼分佈</button>
-            <button type="button" class="tab active" data-overlay="fvg">FVG 缺口</button>
+            <button type="button" class="tab" data-overlay="vp">籌碼分佈</button>
+            <button type="button" class="tab" data-overlay="fvg">FVG 缺口</button>
             <button type="button" class="tab" data-overlay="boll">布林</button>
             <button type="button" class="tab" data-overlay="vol">量能</button>
             <!-- 進場型態：四種「供給枯竭 → 需求出現」的進場訊號。
@@ -3219,8 +3219,5 @@
      若顛倒順序，committee.js 的 init 會在 SA.state 還不存在時執行，
      那時它只是「按鈕按了沒反應」，不會報錯——最難查的那種失敗。 -->
 <script src="/committee.js"></script>
-<!-- Demo 留言板（僅本機 Demo 分支，正式站不載入）。
-     放在最後，確保 body 已存在、且不干擾任何既有 widget 的初始化順序。 -->
-<script src="/demo-feedback.js"></script>
 </body>
 </html>

@@ -652,7 +652,19 @@
     var next = at < 0 ? 0 : (at + (dir > 0 ? 1 : -1) + list.length) % list.length;
     var hit = list[next];
     if (hit.kind === 'index') {
-      SA.navigate('#/home');
+      /*
+       * ── 為什麼是 #/predict 而不是 #/home（D20261209 修正）──────────
+       * 指數圖 #homeKline **住在 #viewChart 裡**（index.html 實測父鏈：
+       * homeKline → viewChart → railCenter → workbench），而 #/home 走的是
+       * #viewHome。切到 home 時 common.js 的 showView 會把 viewChart 設成
+       * hidden，圖連同父容器一起被藏掉 —— 於是「點股指」變成：
+       * hash 對了、selectedKey 也傳進去了，但畫面上一張圖都沒有，
+       * 而且 console 完全乾淨（節點只是被 hidden，不是報錯）。
+       *
+       * #/predict 與指數圖同一個容器，切過去圖就在，這才是它真正的家。
+       * 這也與使用者回饋 #1「點選後回主頁就不是顯示指數的內容」一致。
+       */
+      SA.navigate('#/predict');
       if (window.SA && SA.homeKline && typeof SA.homeKline.selectKey === 'function') {
         SA.homeKline.selectKey(hit.key);
       }
@@ -703,9 +715,11 @@
         if (!t || !t.getAttribute) return;
         var key = t.getAttribute('data-ck-index');
         if (!key) return;
-        /* 主圖合一未接通（見檔頭 §已知規格衝突）→ 走既有首頁指數圖，
-           至少讓「點了要有反應」成立，且看到的是同一組資料源。 */
-        SA.navigate('#/home');
+        /* 主圖合一未接通（見檔頭 §已知規格衝突）→ 走既有的指數圖，
+           至少讓「點了要有反應」成立，且看到的是同一組資料源。
+           這裡同樣必須是 #/predict：#homeKline 掛在 #viewChart 內，
+           導到 #/home 會被 showView 連父容器一起隱藏（見上方同段說明）。 */
+        SA.navigate('#/predict');
         if (window.SA && SA.homeKline && typeof SA.homeKline.selectKey === 'function') {
           SA.homeKline.selectKey(key);
         }

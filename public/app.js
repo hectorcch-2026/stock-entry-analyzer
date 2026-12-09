@@ -207,9 +207,24 @@
      *   · trend = 「什麼時候發生過轉折」
      * 併在一起會出現「想看信號就得連 MA60 一起開」的耦合。
      *
-     * 預設 true：需求要求「疊加三條線」是這張圖的預設樣貌。
+     * ── 預設值調整（D20261209 · 回饋 #6）──────────────────
+     * 使用者原話：「主圖區的圖層太亂了，顯示的內容不夠精練」。
+     *
+     * 原本預設開 5 層（ma / levels / vp / fvg / trend），第一眼看到的是
+     * 最擠的狀態：四條均線、支撐壓力帶、籌碼分佈橫條、FVG 缺口色塊、
+     * 三條 EMA 疊在同一張 K 線上。使用者要「精練」就得自己一顆一顆關，
+     * 而圖層面板預設是收合的（#chartLayers），他得先找到面板才關得掉。
+     *
+     * 現在只留兩層 ——「均線 + 支撐壓力」：
+     *   · 這兩層回答的是打開個股頁最先問的兩個問題：
+     *     「趨勢往哪走」與「防守區在哪」。
+     *   · 其餘三層（vp 籌碼／fvg 缺口／trend 轉折）全部改成**按需開**。
+     *     它們不是不重要，而是「要問的時候才看」，不該是開頁的預設噪音。
+     *
+     * ⚠ 這個數字與 index.html 的 #chartLayersCount 靜態初值必須一致
+     *   （原本寫死「5 項開啟」）。兩邊一起改，否則載入瞬間會說錯話。
      */
-    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false, picks: false },
+    overlays: { ma: true, levels: true, vp: false, fvg: false, boll: false, vol: false, trend: false, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false, picks: false },
     /**
      * 推介事件（P／B／X）快取。
      *

@@ -292,12 +292,48 @@
     return { html: '<span title="' + esc(title) + '">' + esc(text) + '</span>' };
   }
 
+  /**
+   * 上欄膠囊的顯示順序（D20261209 · 回饋 #2）
+   *
+   * ── 為什麼在「前端」重排，而不去改 lib/cross-market.js 的 ORDER ──
+   * ORDER 那條陣列同時是**評分迭代與共振平均的計算順序**（cross-market.js
+   * 內有 6 處迭代它）。為了版面去動它，等於把顯示偏好滲進計算語意，
+   * 日後沒有人分得出「這個順序是算的還是看的」。
+   * 所以後端不動，只在前端排顯示。
+   *
+   * ── 為什麼 VIX 要移出首位（使用者的原話：第一個不應該排 VIX）──
+   * VIX 是**情緒濾網**，不是指數。它回答「現在該不該緊張」，
+   * 而不是「哪個市場在漲」。放在第一格會被讀成「今天最重要的事」，
+   * 但使用者開頁真正要先看的是四大指數的方向。
+   * 移到最後，語意上變成「先看方向，再看情緒」。
+   *
+   * ── 為什麼四大指數按 ES→NQ→YM→SOX 排 ────────────────────
+   * 這是市值／代表性的自然降序（標普最大、那斯達克次之、道瓊第三），
+   * SOX 是產業指數放最後。原本後端的 ORDER 是 VIX/ES/NQ/YM/SOX，
+   * 拿掉 VIX 之後剩下的剛好就是這個次序，不需要人工權重。
+   */
+  var DISPLAY_ORDER = ['ES', 'NQ', 'YM', 'SOX', 'VIX'];
+
+  function sortForDisplay(items) {
+    var rank = {};
+    for (var i = 0; i < DISPLAY_ORDER.length; i += 1) rank[DISPLAY_ORDER[i]] = i;
+    return items.slice().sort(function (a, b) {
+      var ra = rank[String(a && a.key || '').toUpperCase()];
+      var rb = rank[String(b && b.key || '').toUpperCase()];
+      // 不在清單內的一律排到最後，且彼此保持原本的相對順序（穩定排序）
+      if (ra === undefined && rb === undefined) return 0;
+      if (ra === undefined) return 1;
+      if (rb === undefined) return -1;
+      return ra - rb;
+    });
+  }
+
   function renderPulse(data) {
     var inner = $('pulseInner');
     var bar = $('pulseBar');
     if (!inner || !bar) return;
 
-    var items = (data && data.items) || [];
+    var items = sortForDisplay((data && data.items) || []);
     inner.innerHTML = items.map(pulseItemHtml).join('');
     bar.hidden = false;
     if (window.SA && typeof SA.updateStickyHeights === 'function') {

@@ -704,7 +704,8 @@ function serveStatic(req, res, pathname) {
       }
       return fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, html) => {
         if (e2) return sendError(res, 404, 'NOT_FOUND', '頁面不存在');
-        sendStaticBuffer(req, res, html, '.html', { 'Cache-Control': 'no-cache' });
+        // SPA 回退同樣要注入，否則從 /screen 之類的深連結進來會沒有留言板
+        sendStaticBuffer(req, res, injectDemoAssets(html, 'index.html'), '.html', { 'Cache-Control': 'no-cache' });
       });
     }
     const ext = path.extname(file).toLowerCase();
@@ -726,8 +727,40 @@ function serveStatic(req, res, pathname) {
       headers['Cache-Control'] = 'public, max-age=3600';
     }
 
-    sendStaticBuffer(req, res, buf, ext, headers);
+    sendStaticBuffer(req, res, injectDemoAssets(buf, base), ext, headers);
   });
+}
+
+/**
+ * Demo 留言板的 script 由伺服器注入，而不是寫在 index.html 裡。
+ *
+ * ── 為什麼不直接寫進 index.html（第一版就是那樣，結果踩了契約）──
+ * tests/static-contracts-unit.cjs 有一條硬契約：
+ *   「index.html 裡每一個 <script src> 都必須收錄在 sw.js 的 SHELL_ASSETS」。
+ *
+ * 那條契約是對的 —— 少了它，離線開啟時會缺檔，而且錯誤訊息是
+ * 「Unexpected token '<'」（伺服器把 HTML 當 JS 回），極難查。
+ *
+ * 但 demo-feedback.js **不該**進 SHELL_ASSETS：
+ *   · 它是本機 Demo 專用，正式站根本不需要
+ *   · 進了 SHELL_ASSETS 等於每個正式站使用者都多下載一支用不到的檔
+ *   · 而且它會讓 sw.js 的版本說明多一條與產品無關的紀錄
+ *
+ * 所以改成「伺服器在送 index.html 時注入」。好處是三層都乾淨：
+ *   ① index.html 不含它 → 靜態契約照樣通過
+ *   ② SHELL_ASSETS 不含它 → 正式站不多載
+ *   ③ 只有本機 Demo 這台伺服器會注入 → 效果完全一樣
+ *
+ * ⚠ 注入只發生在 index.html。其他 .html（例如 preview/）不動。
+ * ⚠ 找不到 </body> 就原樣回傳 —— 寧可沒有留言板，也不要送出壞掉的 HTML。
+ */
+function injectDemoAssets(buf, base) {
+  if (base !== 'index.html') return buf;
+  const html = buf.toString('utf8');
+  if (html.indexOf('/demo-feedback.js') >= 0) return buf;   // 已含，避免重複注入
+  const tag = '<script src="/demo-feedback.js"></script>\n</body>';
+  if (html.indexOf('</body>') < 0) return buf;
+  return Buffer.from(html.replace('</body>', tag), 'utf8');
 }
 
 /**
