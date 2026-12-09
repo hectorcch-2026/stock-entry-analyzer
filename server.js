@@ -2812,6 +2812,89 @@ const server = http.createServer(async (req, res) => {
          第一次有人開頁會更新，30 分鐘內再開就直接讀檔。
        ========================================================== */
 
+    /*
+     * ── 單檔推介事件（給互動 K 線圖用）──────────────────────────
+     *
+     * GET /api/tracker/events?symbol=AAPL
+     *
+     * ── 為什麼需要這個端點，而不是讓前端讀 /api/tracker ──────────
+     * /api/tracker 回的是**整本帳本**（所有推介過的股票、所有欄位、
+     * 含 reasons 全文與 newsAi）。個股頁只為了一檔去拉全部，
+     * 在帳本變大之後會變成明顯的延遲，而其中 99% 的內容會被丟掉。
+     *
+     * 這裡只回「這一檔的關鍵日期與價位」——四個欄位乘上幾筆，
+     * 通常不到 1KB。
+     *
+     * ── 為什麼不併進 /api/analyze ───────────────────────────────
+     * /api/analyze 的輸出有一份手寫的白名單（tests/analyzer-snapshot-contract
+     * 在守它），任何新欄位沒列進去就會被靜默丟掉；而列進去又要動
+     * 那份契約測試。推介事件與「這檔股票的技術分析」是兩種壽命的資料：
+     * 分析每次重算，推介是歷史事實、不會變。混在一起會讓快取語意
+     * 變得混亂（分析可快取 10 分鐘，推介可以快取一天）。
+     *
+     * 分成獨立端點後，兩邊都能各自快取，互不干擾。
+     *
+     * ── 回傳格式 ────────────────────────────────────────────────
+     * 刻意貼近 lib/candle-chart.js 的 normalizeEvents 輸入格式，
+     * 讓同一個 events 陣列可以同時餵給伺服器端 PNG 與前端 canvas：
+     *   { ok:true, symbol, events:[{type,date,price}], records:[…] }
+     * 沒有推介記錄時回 ok:true + 空陣列（不是 404）——「這檔沒被推介過」
+     * 是正常狀態，不是錯誤；前端不該為此顯示紅字。
+     */
+    if (pathname === '/api/tracker/events') {
+      const sym = String(q.symbol || '').trim().toUpperCase();
+      if (!sym) {
+        return sendError(res, 400, 'BAD_SYMBOL', '缺少 symbol 參數',
+          '例如 /api/tracker/events?symbol=AAPL');
+      }
+      let recs = [];
+      try {
+        recs = trackerStore.list({ symbol: sym }) || [];
+      } catch (e) {
+        return sendError(res, 500, 'TRACKER_READ_FAILED', '讀取推介帳本失敗', e.message);
+      }
+
+      /*
+       * 一檔可能被推介多次（不同日期）。每一次都產生一組事件，
+       * 但**同一種類同日只留一個**交由前端的 normalizeEvents 去重，
+       * 這裡不做——後端若先去掉，前端就無法還原「當天真的推了兩次」。
+       */
+      const events = [];
+      for (const rec of recs) {
+        if (rec.pickDate) {
+          events.push({ type: 'pick', date: rec.pickDate, price: rec.refPrice });
+        }
+        if (rec.entry && rec.entry.date) {
+          events.push({ type: 'entry', date: rec.entry.date, price: rec.entry.price });
+        }
+        if (rec.exit && rec.exit.date) {
+          events.push({ type: 'exit', date: rec.exit.date, price: rec.exit.price });
+        }
+      }
+
+      return sendJSON(res, 200, {
+        ok: true,
+        symbol: sym,
+        /* 給圖例用的精簡摘要。刻意不帶 reasons / newsAi：
+           那些是「為什麼推」的長文，屬於推介追蹤頁的內容，
+           個股圖上只需要「哪一天、什麼價位」。 */
+        records: recs.map((r) => ({
+          id: r.id,
+          pickDate: r.pickDate,
+          refPrice: r.refPrice,
+          score: r.score,
+          status: r.status,
+          buyLow: r.buyLow,
+          buyHigh: r.buyHigh,
+          stopPrice: r.stopPrice,
+          targetPrice: r.targetPrice,
+          entry: r.entry || null,
+          exit: r.exit || null,
+        })),
+        events,
+      });
+    }
+
     if (pathname === '/api/tracker' || pathname === '/api/tracker/status'
         || pathname === '/api/tracker/chart.png') {
       const force = q.run === '1' || q.force === '1';

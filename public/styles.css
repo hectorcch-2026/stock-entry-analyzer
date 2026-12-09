@@ -2180,6 +2180,54 @@ select.sf-input { cursor: pointer; }
   background: #fff; border-radius: 999px; padding: 0 5px; min-width: 18px; text-align: center;
 }
 
+/*
+ * ── 篩選載入遮罩（規格 Q4：候選結果加載入遮罩）───────────────
+ *
+ * 為什麼從「骨架條」升級成「遮罩」：
+ *   骨架條只是「有東西在跑」的暗示，但它出現在表格**上方**，
+ *   而使用者的視線停在表格。舊版載入時先把 `#screenTableWrap` 設
+ *   hidden，於是畫面從「一整張表」瞬間塌成「三條灰線」——
+ *   版面大幅跳動，使用者會以為自己按錯或頁面壞了。
+ *
+ *   遮罩的做法相反：**保留上一次的表格在原地**，在上面蓋一層
+ *   半透明膜 ＋ 中央轉圈。使用者看到的是「同一張表正在更新」，
+ *   而不是「表消失了」。
+ *
+ * ── 為什麼用 backdrop-filter 而不是純半透明白 ─────────────────
+ *   純半透明白在深色表格文字上會讓底下文字變成一片灰糊，
+ *   看起來像渲染失敗。加一點模糊，底下內容明確「退為背景」，
+ *   語意是「暫時不可讀」而不是「壞掉了」。
+ *   `-webkit-` 前綴是給舊 Safari 的；不支援時退化為半透明白，
+ *   仍可讀、仍可見轉圈，功能不依賴它。
+ *
+ * ── 為什麼要 pointer-events ──────────────────────────────────
+ *   遮罩若不吃事件，使用者可以在載入中點到舊表格的列而跳頁，
+ *   於是「載入中」與「已跳頁」兩個狀態並存，回來時資料已過期。
+ */
+.screen-mask {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, .72);
+  -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px);
+  cursor: progress;
+}
+.screen-mask[hidden] { display: none; }
+.screen-mask-spin {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2.5px solid var(--border-strong); border-top-color: var(--brand);
+  animation: screen-mask-spin .8s linear infinite;
+}
+@keyframes screen-mask-spin { to { transform: rotate(360deg); } }
+.screen-mask-text { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+/* 尊重系統「減少動態」偏好：轉圈停下來，但文字仍在，狀態不靠動畫傳達 */
+@media (prefers-reduced-motion: reduce) {
+  .screen-mask-spin { animation: none; border-top-color: var(--border-strong); }
+}
+
+/* 遮罩的定位母體：結果卡（遮住表格，不遮整個面板） */
+.screen-result-card { position: relative; }
+
 .screen-loading { padding: 8px 0 4px; }
 
 .screen-empty {

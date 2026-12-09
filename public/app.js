@@ -209,7 +209,18 @@
      *
      * 預設 true：需求要求「疊加三條線」是這張圖的預設樣貌。
      */
-    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false },
+    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false, picks: false },
+    /**
+     * 推介事件（P／B／X）快取。
+     *
+     * 為什麼快取在 state 而不是每次重繪都打 API：
+     * drawChart 一次 hover 就會被呼叫（20+ 個呼叫點），若每次都打
+     * /api/tracker/events，滑鼠移動會變成每秒數十個請求。
+     *
+     * 失效時機由 symbols 決定：換標的時清空（見 loadSymbol）。
+     * 不依時間過期——推介是歷史事實，同一交易日內不會變。
+     */
+    pickEvents: [],
     hoverIndex: null,
     chartGeom: null,
     /**
@@ -458,6 +469,85 @@
   }
 
   /* ==================== API ==================== */
+  /**
+   * 取得某檔的推介事件（P／B／X）並更新圖層提示。
+   * ==================================================================
+   *
+   * ── 為什麼是「附加資料」，失敗必須靜默 ──────────────────────────
+   * 這個請求回答的是「這檔之前被推介過嗎」，屬於**加分資訊**。
+   * 它失敗（離線、伺服器忙、帳本檔損壞）時，個股頁該有的
+   * 分析、K 線、買區全都不受影響。
+   *
+   * 所以這裡刻意**不**走 `api()`：那支在 `ok:false` 時會拋錯，
+   * 而拋錯若沒接好，會在 console 留下一則紅字——使用者看到紅字
+   * 就以為「頁面壞了」，但其實只是「這檔沒被推介過」。
+   * 這正是 `ok:true + 空陣列` 的設計理由（見 server.js 該端點註解）。
+   *
+   * 用 try/catch 包住整個流程，最壞情況是 state.pickEvents = []，
+   * 圖上沒有徽章、按鈕提示「查無推介記錄」，其餘一切照常。
+   *
+   * ── 為什麼要記錄 loadedSymbol ──────────────────────────────────
+   * 使用者在 A 股請求還沒回來時就切到 B 股，A 的回應會晚到。
+   * 若直接寫入 state.pickEvents，B 股圖上會出現 A 的推介徽章。
+   * 用符號比對擋掉遲到的回應，這是唯一可靠的做法
+   * （AbortController 也可以，但 Safari 舊版支援不一，而這裡
+   * 只是一次輕量 GET，讓它跑完再丟棄更簡單也更相容）。
+   */
+  function loadPickEvents(symbol) {
+    var sym = String(symbol || '').trim().toUpperCase();
+    if (!sym) return;
+    var token = sym;
+    fetch('/api/tracker/events?symbol=' + encodeURIComponent(sym))
+      .then(function (res) { return res.json().catch(function () { return null; }); })
+      .then(function (body) {
+        /* 遲到的回應：期間使用者已換標的，直接丟棄。 */
+        var nowSym = String((state.data && state.data.meta && state.data.meta.symbol) || '').toUpperCase();
+        if (nowSym && nowSym !== token) return;
+
+        var events = (body && body.ok && Array.isArray(body.events)) ? body.events : [];
+        state.pickEvents = events;
+        syncPickLayerButton(events.length);
+        /* 只有圖層開著才需要重繪。關著的時候資料已就位，
+           使用者一開啟圖層，下一幀就會畫出來。 */
+        if (state.overlays.picks) drawChart();
+      })
+      .catch(function () {
+        /* 靜默：附加資料失敗不該在 console 留下紅字。 */
+        state.pickEvents = [];
+        syncPickLayerButton(0);
+      });
+  }
+
+  /**
+   * 依「這檔有沒有推介記錄」調整圖層按鈕的可點性與說明。
+   *
+   * ── 為什麼要 disable 而不是讓它空著 ────────────────────────────
+   * 使用者按了「推介標記」卻什麼都沒出現時，無法分辨兩種情況：
+   *   (a) 這檔沒被推介過 → 預期行為
+   *   (b) 功能壞了 → 該回報
+   * 把按鈕標成 disabled 並在 title 寫明原因，就把 (a) 講清楚，
+   * 剩下的 (b) 才是真的該查的問題。
+   *
+   * ── 為什麼只改 title 不換文案 ──────────────────────────────────
+   * 文案一改（「推介標記」→「無推介」），圖層列的文字寬度會跳動，
+   * 相鄰按鈕跟著位移，看起來像在閃。title 是懸停才出現的，
+   * 不影響版面。
+   */
+  function syncPickLayerButton(count) {
+    var btn = document.querySelector('[data-overlay="picks"]');
+    if (!btn) return;
+    var n = count || 0;
+    if (n > 0) {
+      btn.disabled = false;
+      btn.title = '推介標記：P 推介日／B 進場日／X 出場日（此檔有 ' + n + ' 筆記錄）';
+    } else {
+      /* 沒資料時仍允許點（使用者可能想看「真的沒有」），
+         但明確說明原因，避免誤判成故障。 */
+      btn.disabled = false;
+      btn.title = '此檔在推介帳本中沒有記錄（只有被推介過的股票才有標記）';
+    }
+  }
+
   function api(path, opts) {
     var startedOnline = navigator.onLine;
     return fetch(path, opts).then(function (res) {
@@ -649,6 +739,16 @@
     state.klineRange = null;
     state.klineLoading = false;
     state.view = { start: 0, count: null };
+    /*
+     * 推介事件快取也要清，然後重抓。
+     *
+     * 為什麼不能只靠「載入後覆寫」：載入是**非同步**的，而 drawChart
+     * 在下一個 rAF 就會跑。若不清，換到 B 股的頭幾幀會拿 A 股的推介
+     * 日期去對 B 股的 K 線——日期若剛好對得上就會畫在錯的股票上，
+     * 而且畫面看起來完全正常（就是幾個徽章），不會有任何錯誤訊息。
+     */
+    state.pickEvents = [];
+    loadPickEvents(data.meta.symbol);
     /* 趨勢信號快取一併清掉。理由見下方成功分支的原註解：
        不清不會「算錯」（快取鍵含序列指紋），但會「留錯」。 */
     state.trend = null;
@@ -2661,6 +2761,12 @@
        */
       patterns: [],
       /**
+       * 本幀實際畫出的推介事件標記（P／B／X）。必須每幀重置，
+       * 理由與 patterns 相同：圖層預設關閉，若沿用上一幀的值，
+       * 關閉後 geom 裡仍留著舊標記，測試會誤判成「還開著」。
+       */
+      picks: [],
+      /**
        * 本幀的四工具結果（五均線／Fib／通道／缺口）。
        *
        * 掛在 geom 上而不是另外開一個全域，理由與 trend/peaks 相同：
@@ -2968,6 +3074,27 @@
         padL: padL, padT: padT, plotW: plotW, plotH: plotH,
         viewStart: viewStart, viewCount: viewCount,
         lo: lo, hi: hi,
+      });
+    }
+
+    /*
+     * 推介事件標記（P／B／X）。
+     *
+     * 資料來自 /api/tracker/events?symbol=…，快取在 state.pickEvents。
+     * 圖層關閉或該檔沒被推介過時，state.pickEvents 為空陣列，
+     * drawPickMarkers 直接 return，不畫任何東西。
+     *
+     * 為什麼放在型態之後：兩者可能落在同一天（推介日剛好也是突破日）。
+     * 型態往上畫、事件往下畫，先畫的在下層——事件要壓在型態之上，
+     * 因為「這天是推介日」比「這天是什麼型態」更接近使用者的問題。
+     */
+    if (state.overlays.picks && state.pickEvents && state.pickEvents.length) {
+      drawPickMarkers(ctx, state.pickEvents, {
+        xOf: xOf, yOf: yOf,
+        padL: padL, padT: padT, plotW: plotW, plotH: plotH,
+        viewStart: viewStart, viewCount: viewCount,
+        lo: lo, hi: hi,
+        series: full,
       });
     }
 
@@ -5720,6 +5847,216 @@
     ctx.restore();
 
     if (state.chartGeom) state.chartGeom.patterns = drawn;
+  }
+
+  /**
+   * 畫「推介／進場／出場」事件標記在 K 線圖上。
+   * ==================================================================
+   *
+   * ── 為什麼要有這支（使用者需求）────────────────────────────────
+   * 推介追蹤頁原本用 `/api/tracker/chart.png` 產生一張**伺服器端 PNG**，
+   * 上面已經有 P／B／X 標記。但那是靜態圖：不能縮放、不能平移、
+   * 不能把游標移到某天看數值。使用者要對照「推介之後走了多久、
+   * 在哪一天觸發」時，靜態圖只能靠眼睛在兩張圖之間來回比對。
+   *
+   * 這支把同一份事件資料畫到主圖的 canvas 上，於是：
+   *   · 可以縮放／平移到推介那一段
+   *   · 游標移到標記上時，既有 tooltip 會顯示該根的 OHLC
+   *   · 與其他圖層（買區、均線、型態）疊在同一張圖上對照
+   *
+   * ── 座標系與去重：沿用 lib/candle-chart.js 的規則，但不共用程式 ──
+   * 後端 PNG 用 `normalizeEvents`（日期→最近一根，含週末停牌降級）。
+   * 這裡不能直接 require 它——`public/*.js` 是原生 ES5，沒有模組系統，
+   * 而 `lib/` 在伺服器端。所以在前端重寫一份等價邏輯。
+   *
+   * 「重寫」而不是「共用」的風險是兩邊分岔，所以規則寫死在這裡並對齊：
+   *   ① 日期不在可見區間 → 不畫（畫在錯的位置比不畫更糟）
+   *   ② 同日同種類只留一個（重複畫只會讓圖更亂）
+   *   ③ 週末／停牌 → 對到「該日或之前最近」的一根
+   *
+   * ②③ 在 `mapEventsToIndex` 完成，與 normalizeEvents 的規則一致。
+   *
+   * ── 視覺：方形徽章 + 字母，刻意與型態的菱形區分 ──────────────
+   * 型態是菱形（◆），見頂是箭頭（▼），趨勢是三角（▲▼）。
+   * 事件用**方形**，形狀本身就是分類線索——使用者不必先讀字母
+   * 就知道「這是事件，不是型態」。
+   */
+  function drawPickMarkers(ctx, events, opts) {
+    if (!events || !events.length) return;
+
+    var xOf = opts.xOf, yOf = opts.yOf;
+    var padL = opts.padL, plotW = opts.plotW, padT = opts.padT, plotH = opts.plotH;
+
+    /* 與 lib/candle-chart.js EVENT_STYLE 對齊（同色同字母）。
+       兩邊若分岔，網頁與手機推播會看到不同的顏色語彙。 */
+    var STYLE = {
+      pick: { tag: 'P', color: '#1866cc', label: '推介' },
+      entry: { tag: 'B', color: '#d07814', label: '進場' },
+      exit: { tag: 'X', color: '#7848a8', label: '出場' },
+    };
+
+    var mapped = mapEventsToIndex(events, opts.series, opts.viewStart, opts.viewCount);
+    if (!mapped.length) return;
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+
+    var drawn = [];
+    /* 標籤避讓：記錄「已經佔用到的右緣」。
+       事件常與型態標記同一天，兩者若都往上畫會疊在一起；
+       事件一律往下畫（見下），因此只需在事件之間避讓。 */
+    var lastLabelRight = -Infinity;
+
+    for (var i = 0; i < mapped.length; i++) {
+      var ev = mapped[i];
+      var st = STYLE[ev.type] || { tag: 'E', color: '#64748b', label: ev.type };
+
+      var vi = ev.idx - opts.viewStart;
+      if (vi < 0 || vi >= opts.viewCount) continue;
+
+      var x = xOf(vi);
+      /* 價位：事件有 price 就用它（進場／出場的真實成交價），
+         沒有就用該根收盤（推介日只有 refPrice 時已由後端帶入）。
+         兩者都沒有 → 退回該根收盤，仍然標得出「哪一天」。 */
+      var bar = opts.series[ev.idx] || {};
+      var price = isFinite(ev.price) ? ev.price : bar.c;
+      var y = yOf(price);
+      if (!isFinite(y) || y < padT - 2 || y > padT + plotH + 2) continue;
+
+      /* --- 方形徽章（14×14，圓角 2）--- */
+      var s = 7;
+      ctx.beginPath();
+      roundRect(ctx, x - s, y - s, s * 2, s * 2, 2.5);
+      ctx.fillStyle = hexToRgba(st.color, 0.20);
+      ctx.fill();
+      ctx.strokeStyle = st.color;
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+
+      /* 字母：13px 粗體白字。用 fillText 而非路徑，
+         因為 10px 以下的路徑字在小螢幕上會糊掉。 */
+      ctx.fillStyle = st.color;
+      ctx.font = '700 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      ctx.fillText(st.tag, x, y + 0.5);
+
+      /* --- 文字膠囊：日期（MM-DD）---
+         為什麼只放日期不放專有名詞：圖上已有字母，再寫「推介」
+         會讓膠囊寬到 60px，在 1250 根日線的視野裡互相重疊。 */
+      var text = String(ev.date || '').slice(5) || '';
+      var labeled = false;
+      if (text) {
+        ctx.font = '600 9.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
+        var tw = ctx.measureText(text).width;
+        var pillW = tw + 9;
+        var pillLeft = x - pillW / 2;
+        var pillRight = x + pillW / 2;
+        /* 往下放：型態／見頂一律往上，事件往下，兩類自然分層。 */
+        var py = y + s + 9;
+
+        var fitsX = pillLeft > padL && pillRight < padL + plotW;
+        var fitsY = py + 7 < padT + plotH;
+        var noOverlap = pillLeft >= lastLabelRight + 5;
+
+        if (fitsX && fitsY && noOverlap) {
+          ctx.fillStyle = 'rgba(255,255,255,.94)';
+          roundRect(ctx, pillLeft, py - 7, pillW, 14, 4);
+          ctx.fill();
+          ctx.strokeStyle = hexToRgba(st.color, 0.55);
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = st.color;
+          ctx.fillText(text, x, py);
+          lastLabelRight = pillRight;
+          labeled = true;
+        }
+      }
+
+      drawn.push({
+        type: ev.type,
+        tag: st.tag,
+        idx: ev.idx,
+        date: ev.date,
+        price: price,
+        x: Math.round(x),
+        y: Math.round(y),
+        labeled: labeled,
+      });
+    }
+
+    ctx.restore();
+
+    /* 掛回 geom，理由與 patterns 完全相同：測試要能斷言
+       「圖層真的畫了什麼」，而關閉圖層後必須歸零，
+       否則「關閉」這個行為在測試眼裡永遠有效、實際可能已壞。 */
+    if (state.chartGeom) state.chartGeom.picks = drawn;
+  }
+
+  /**
+   * 事件日期 → K 線索引（前端版，規則與 lib/candle-chart.js 一致）。
+   *
+   * ── 為什麼不能只做 `series.findIndex(b => b.date === ev.date)` ──
+   * 那會在兩種真實情況下漏掉事件：
+   *   ① 週末／停牌：推介日是週六，圖上沒有那根 → findIndex 回 -1，
+   *      事件消失。使用者會以為「這檔沒被推介過」。
+   *   ② 日期格式：後端可能是 `2026-12-03T00:00:00Z`，而 bar.date
+   *      是 `2026-12-03`。嚴格相等比不到。
+   *
+   * 正確語意是「該日**或之前最近**的一根」——當天沒交易時，
+   * 狀態只可能停在最後一個有交易的交易日。
+   *
+   * @returns {Array<{type,date,price,idx}>} 已去重、依 idx 排序
+   */
+  function mapEventsToIndex(events, series, viewStart, viewCount) {
+    if (!events || !events.length || !series || !series.length) return [];
+
+    /* 建日期 → 索引表。同一天多根時取**最後**一根
+       （日線不該重複，但小時線聚合時可能出現同一天多根）。 */
+    var byDay = {};
+    for (var i = 0; i < series.length; i++) {
+      var k = String((series[i] || {}).date || '').slice(0, 10);
+      if (k) byDay[k] = i;
+    }
+    var days = Object.keys(byDay).sort();
+    if (!days.length) return [];
+
+    function idxFor(dateStr) {
+      var key = String(dateStr || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return -1;
+      if (byDay[key] != null) return byDay[key];
+      /* 往前找最近的一根 */
+      var best = -1;
+      for (var d = 0; d < days.length; d++) {
+        if (days[d] <= key) best = byDay[days[d]];
+        else break;
+      }
+      return best;
+    }
+
+    var seen = {};
+    var out = [];
+    for (var e = 0; e < events.length; e++) {
+      var ev = events[e] || {};
+      if (!ev.date) continue;
+      var idx = idxFor(ev.date);
+      if (idx < 0) continue;
+
+      var type = String(ev.type || '').trim();
+      var dk = type + '@' + idx;
+      if (seen[dk]) continue;          // 同日同種類只留一個
+      seen[dk] = 1;
+
+      out.push({
+        type: type,
+        date: String(ev.date).slice(0, 10),
+        price: Number(ev.price),
+        idx: idx,
+      });
+    }
+
+    out.sort(function (a, b) { return a.idx - b.idx; });
+    return out;
   }
 
   /**

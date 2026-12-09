@@ -953,6 +953,27 @@
                  K 線實體上，與既有 13 個圖層全開時會很擠。 -->
             <button type="button" class="tab" data-overlay="pattern"
                     title="進場型態：VCP 突破／高緊旗形／回踩吞沒／威科夫震倉（四種供給枯竭型進場訊號）">進場型態</button>
+            <!--
+              推介標記：把「這檔曾被推介過」的歷史標在時間軸上。
+
+              ── 為什麼需要這顆 ────────────────────────────────────
+              原本「推介／進場／出場」的標記只存在於推介追蹤頁那張
+              /api/tracker/chart.png 靜態圖上。要看它得先離開個股頁、
+              到追蹤頁、展開某一筆——而使用者真正在問的問題是
+              「我現在看的這檔，之前推過嗎？推在哪裡？後來怎麼了？」
+
+              ── 為什麼預設關閉 ────────────────────────────────────
+              只有被推介過的股票才有標記。若預設開啟，絕大多數個股頁
+              按了圖層卻什麼都沒出現，反而像壞掉。預設關閉 + 開啟後
+              若無資料則明確提示（見 app.js 的 syncPickLayer），
+              讓「沒東西」與「壞掉」可區分。
+
+              ── P／B／X 的顏色與字母 ──────────────────────────────
+              與 lib/candle-chart.js 的 EVENT_STYLE 一致（藍／橙／紫），
+              讓網頁互動圖與手機推播的 PNG 用同一套語彙。
+            -->
+            <button type="button" class="tab" data-overlay="picks"
+                    title="推介標記：P 推介日／B 進場日／X 出場日（僅被推介過的標的有資料）">推介標記</button>
             <!-- 四工具：與「跨市場共振」頁同一套判讀法，計算走 /lib/cm-tools.js。
                  預設全部關閉 —— 見 app.js 的 overlays 說明（八階 Fib 是 8 條線，
                  全開會把 K 線淹掉）。想一次看齊用上方「四工具」模式按鈕。 -->
@@ -1474,6 +1495,24 @@
           <h2>篩選結果</h2>
           <span class="badge badge-neutral" id="screenStatsBadge">—</span>
         </header>
+
+        <!--
+          載入遮罩（規格 Q4）。
+
+          為什麼是遮罩、而且放在表格**之上**而不是表格位置：
+            舊版載入時把 `#screenTableWrap` 設 hidden，整個結果區從
+            「一張 11 欄的表」塌成「三條灰骨架」，版面高度瞬間掉一半以上。
+            使用者看到的是「我的表不見了」，而不是「正在更新」。
+
+          為什麼 aria-live 放在文字而不是遮罩容器：
+            遮罩本身會被反覆顯示／隱藏，若容器帶 aria-live，螢幕閱讀器
+            每次切換都會重唸整個容器內容。只讓文字那一行發聲，
+            才會是「正在逐檔分析…」這一句，而不是一長串。
+        -->
+        <div class="screen-mask" id="screenMask" hidden>
+          <div class="screen-mask-spin" aria-hidden="true"></div>
+          <p class="screen-mask-text" id="screenMaskText" aria-live="polite">正在逐檔分析…</p>
+        </div>
 
         <div class="screen-stats" id="screenStats"></div>
 

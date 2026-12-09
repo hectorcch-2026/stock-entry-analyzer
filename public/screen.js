@@ -1162,11 +1162,31 @@
     if (ld) ld.hidden = !on;
     var lt = $('screenLoadingText');
     if (lt && text) lt.textContent = text;
+
+    /*
+     * ── 遮罩：蓋在結果卡上，而不是把表格抽掉 ──────────────────
+     *
+     * 舊版這裡是 `$('screenTableWrap').hidden = true`，於是載入時
+     * 整張 11 欄的表瞬間消失、版面高度塌掉一半，使用者看到的是
+     * 「我的表不見了」。改成遮罩後，上一次的表格留在原地，
+     * 只是被半透明膜蓋住——語意變成「同一張表正在更新」。
+     *
+     * 但第一次篩選（還沒有任何表）時沒有東西可蓋。那時遮罩仍要出，
+     * 因為使用者需要知道「有在跑」；只是底下是 `#screenEmpty` 或空白，
+     * 視覺上就是「一大塊正在算」。所以不需要判斷有沒有表。
+     */
+    var mask = $('screenMask');
+    if (mask) mask.hidden = !on;
+    var mt = $('screenMaskText');
+    if (mt && text) mt.textContent = text;
+
     if (on) {
       SA.setStatus('篩選中', 'busy');
       $('screenResult').hidden = false;
       $('screenEmpty').hidden = true;
-      $('screenTableWrap').hidden = true;
+      /* 骨架條與遮罩同時出現是重複的兩套「載入中」語言。
+         遮罩已經是主要訊號，骨架條退場。 */
+      if (ld) ld.hidden = true;
       /* 載入中就不該再喊「還沒有結果」——兩塊同時出現等於自相矛盾。 */
       hideIdle();
       clearScreenError();

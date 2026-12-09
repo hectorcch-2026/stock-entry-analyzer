@@ -1002,8 +1002,25 @@
  *     115px 目標，狀態點與新鮮度晶片也被推離右上角。修後實測回到 103px。
  *   · 必須升版：styles.css 與 index.html 都改了；不升版已安裝使用者會
  *     繼續拿到「手機頂欄多一列、右上角看不到連線狀態」的舊殼。
+ * v1.0.80（WB-20261209-S03 · Phase 3：選股頁瘦身 ＋ 推介標記上互動圖）
+ *   · index.html：漏斗標題補「各路徑可重疊」標籤與下方「不可相加」說明；
+ *     結果卡新增載入遮罩 #screenMask；圖層列新增「推介標記」
+ *     （data-overlay="picks"，預設關閉）。
+ *   · styles.css：新增 .screen-mask 遮罩（含 prefers-reduced-motion 降級）、
+ *     .sf-block-tag / .sf-foot-note、.screen-table 首欄 sticky。
+ *   · screen.js：setLoading 由「抽掉表格」改為「蓋遮罩」，載入時不再讓
+ *     11 欄的表格瞬間塌掉。
+ *   · app.js：新增 drawPickMarkers / mapEventsToIndex / loadPickEvents，
+ *     把推介（P）／進場（B）／出場（X）標在主圖時間軸上；換標的會清空
+ *     快取並丟棄遲到的回應。
+ *   · server.js：新增 GET /api/tracker/events?symbol=，只回單檔的關鍵
+ *     日期與價位（無記錄回 ok:true + 空陣列，不是 404）。
+ *   · 必須升版：index.html / styles.css / app.js / screen.js 全部改了。
+ *     不升版的話，已安裝使用者會繼續拿到「結果卡沒有遮罩、圖層列沒有
+ *     推介標記」的舊殼，而 app.js 新程式碼又已在快取裡——兩者版本不對
+ *     稱時，按了「推介標記」不會有任何反應，且 console 不會報錯。
  * ============================================================ */
-const VERSION = 'v1.0.79';
+const VERSION = 'v1.0.80';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
