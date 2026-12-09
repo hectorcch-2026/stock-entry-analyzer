@@ -772,10 +772,23 @@
     }
   }
 
-  SA.onRoute({
-    onTracker: function () {
-      init();
-      SA.setStatus('推介追蹤', 'ok');
-    },
-  });
+  function enter() {
+    init();
+    SA.setStatus('推介追蹤', 'ok');
+  }
+
+  /*
+   * 給 screen.js 的標籤切換呼叫（Q4：推介追蹤是篩選頁的第三個標籤）。
+   *
+   * ── 為什麼要另開一個鉤子，而不是只留 onRoute ──────────────────
+   * 標籤切換不經過 dispatch，沒有路由事件可以派發，只能由
+   * setScreenTab 直接呼叫。這與 vcp.js 的 SA._vcpEnter 是同一個模式。
+   *
+   * onTracker 仍然保留：它是 #/tracker 轉址被瀏覽器擋掉時的降級路徑
+   * （dispatch 會把 name 降級成 screen 再派發，但極端情況下仍可能
+   * 直接派發 onTracker）。
+   */
+  SA._trackerEnter = enter;
+
+  SA.onRoute({ onTracker: enter });
 })();

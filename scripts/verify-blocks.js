@@ -41,11 +41,20 @@ var BASELINE = {
    而「一個都不能刪」正是這支腳本存在的理由。
    所以合併後的 viewScreen 基準提到 8 / 3（原 3 + VCP 5），
    VCP 那 5 張卡從此由 viewScreen 這一行看守。
+
+   ── 2026-12 Q4：viewScreen 再吸收 viewTracker ────────────────
+   規格 Q4 把頁內標籤收斂為 3 個（候選結果／環境與漏斗／推介追蹤），
+   推介追蹤從獨立容器變成第三個標籤，它的 3 個 H2 也平移進 viewScreen。
+   同時跳空突破候選降級為「候選結果」底部的摺疊區，5 個 H2 仍留在
+   viewScreen 內（摺疊不等於刪除，基準照樣看守它們）。
+
+   所以 viewScreen 由 8 / 3 提到 11 / 3，viewTracker 這一行移除。
+   ⚠ 這不是「放寬」：總數 43 不變——原本記在 viewTracker 的 3 個 H2
+     只是換了一行記。任何一張卡被刪，總數一樣會掉。
  */
 var VIEW_BASELINE = {
   viewChart: { h2: 18, h3: 12 },
-  viewScreen: { h2: 8, h3: 3 },   // 篩選結果 + 篩選條件（3）+ VCP 候選（5）
-  viewTracker: { h2: 3, h3: 0 },
+  viewScreen: { h2: 11, h3: 3 },  // 候選結果(3)+VCP(5)+環境與漏斗(3)+推介追蹤(3) − 重疊
   viewWatch: { h2: 1, h3: 0 },
   viewMacro: { h2: 7, h3: 0 },
   viewRrg: { h2: 6, h3: 5 },

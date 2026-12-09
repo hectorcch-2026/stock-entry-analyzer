@@ -47,7 +47,7 @@ function ok(name, cond, detail) {
   });
 
   await desktop.goto(BASE + '/#/tracker', { waitUntil: 'networkidle' });
-  await desktop.waitForSelector('#viewTracker:not([hidden])', { timeout: 30000 });
+  await desktop.waitForSelector('#panel-sc-tracker:not([hidden])', { timeout: 30000 });
   await desktop.waitForSelector('#trTableWrap:not([hidden]), #trEmpty:not([hidden])', { timeout: 60000 });
 
   const hasTable = await desktop.isVisible('#trTableWrap');
@@ -108,24 +108,25 @@ function ok(name, cond, detail) {
    *
    * ── 為什麼不是 `#mainNav [data-route="tracker"]` ──────────────
    * P2 把頂欄收斂成 4 顆（市場總覽／宏觀與版塊／AI 選股／看盤工作台），
-   * 「推介追蹤」從第 4 顆降為「AI 選股」這條線的子頁，入口移到
-   * #viewTracker 頂端的 .seg-nav 子頁籤；母入口的高亮由 common.js
-   * 的 NAV_GROUP 承接（tracker → screen）。
+   * 「推介追蹤」不再是頂欄的一顆。Q4 再把它從「獨立容器 + 子頁膠囊」
+   * 收成篩選頁的第三個標籤（#tab-sc-tracker），入口就是標籤列本身；
+   * 母入口的高亮由 common.js 的 NAV_GROUP 承接（tracker → screen）。
    *
-   * 這條斷言原本要守的兩件事仍然完整保留、只是換了選擇器：
+   * 這條斷言要守的兩件事仍然完整保留、只是換了選擇器：
    *   ① 使用者在這一頁看得到「推介追蹤」這個入口並知道自己在哪
+   *      （= 該標籤存在且是選中狀態）
    *   ② 頂欄有對應的高亮，不會四顆全暗
-   * 若日後有人把子頁籤拿掉、或忘了把 tracker 掛回 NAV_GROUP，
+   * 若日後有人把標籤拿掉、或忘了把 tracker 掛回 NAV_GROUP，
    * 這兩條一樣會紅。
    */
-  const navOk = await desktop.isVisible('#viewTracker .seg-nav [href="#/tracker"]');
-  ok('子頁籤有「推介追蹤」且可見', navOk);
-  const navActive = await desktop.$eval('#viewTracker .seg-nav [href="#/tracker"]',
-    (a) => a.classList.contains('is-current') || a.getAttribute('aria-current') === 'page');
-  ok('目前頁面在子頁籤為選中狀態', navActive);
+  const navOk = await desktop.isVisible('.sc-tab[data-sctab="tracker"]');
+  ok('標籤列有「推介追蹤」且可見', navOk);
+  const navActive = await desktop.$eval('.sc-tab[data-sctab="tracker"]',
+    (b) => b.classList.contains('is-active') && b.getAttribute('aria-selected') === 'true');
+  ok('目前頁面在「推介追蹤」標籤為選中狀態', navActive);
   const navParentActive = await desktop.$eval('#mainNav [data-route="screen"]',
     (a) => a.classList.contains('active'));
-  ok('頂欄母入口「AI 選股」隨子頁高亮', navParentActive);
+  ok('頂欄母入口「AI 選股」隨標籤高亮', navParentActive);
 
   await desktop.screenshot({ path: path.join(SHOT_DIR, 'out-tracker-desktop.png'), fullPage: true });
 
@@ -165,7 +166,7 @@ function ok(name, cond, detail) {
   });
 
   await mobile.goto(BASE + '/#/tracker', { waitUntil: 'networkidle' });
-  await mobile.waitForSelector('#viewTracker:not([hidden])', { timeout: 30000 });
+  await mobile.waitForSelector('#panel-sc-tracker:not([hidden])', { timeout: 30000 });
   await mobile.waitForSelector('#trTableWrap:not([hidden]), #trEmpty:not([hidden])', { timeout: 60000 });
 
   // 文件層級不得溢出（表格在 .table-wrap 內橫向捲動是設計允許的）
@@ -223,7 +224,7 @@ function ok(name, cond, detail) {
   const smallText = await mobile.evaluate(() => {
     const out = [];
     const walker = document.createTreeWalker(
-      document.getElementById('viewTracker'),
+      document.getElementById('panel-sc-tracker'),
       NodeFilter.SHOW_TEXT
     );
     let n;
@@ -279,7 +280,7 @@ function ok(name, cond, detail) {
       return [255, 255, 255];
     }
     const out = [];
-    const els = document.querySelectorAll('#viewTracker *');
+    const els = document.querySelectorAll('#panel-sc-tracker *');
     Array.prototype.forEach.call(els, (el) => {
       if (!el.textContent || !el.textContent.trim()) return;
       if (el.children.length > 0) return;   // 只看葉節點
@@ -309,7 +310,7 @@ function ok(name, cond, detail) {
   });
   const totalLeaves = await mobile.evaluate(() => {
     let n = 0;
-    document.querySelectorAll('#viewTracker *').forEach((el) => {
+    document.querySelectorAll('#panel-sc-tracker *').forEach((el) => {
       if (el.children.length === 0 && el.textContent.trim()) n += 1;
     });
     return n;
@@ -347,7 +348,7 @@ function ok(name, cond, detail) {
   for (const w of [360, 320, 768]) {
     const p = await browser.newPage({ viewport: { width: w, height: 800 } });
     await p.goto(BASE + '/#/tracker', { waitUntil: 'domcontentloaded' });
-    await p.waitForSelector('#viewTracker:not([hidden])', { timeout: 30000 });
+    await p.waitForSelector('#panel-sc-tracker:not([hidden])', { timeout: 30000 });
     await p.waitForTimeout(600);
     const o = await p.evaluate(() => ({
       docW: document.documentElement.scrollWidth,

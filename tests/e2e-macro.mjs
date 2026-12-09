@@ -467,11 +467,14 @@ const nav = await pr.evaluate(() => ({
   macroHidden: document.getElementById('viewMacro')?.hidden,
   screenHidden: document.getElementById('viewScreen')?.hidden,
   pageOverflowX: document.documentElement.scrollWidth - window.innerWidth,
-  /* 被移出頂欄的頁面入口：子頁膠囊（.seg-nav）與抽屜 footer 連結。
-     分開計數才能指出「哪一個入口消失了」，而不是只说「少一個連結」。 */
+  /* 被移出頂欄的頁面入口：子頁膠囊（.seg-nav）、抽屜 footer 連結，
+     以及 Q4 之後的篩選頁標籤。分開計數才能指出「哪一個入口消失了」，
+     而不是只说「少一個連結」。 */
   segLinks: {
     rrg: document.querySelectorAll('a[href="#/rrg"]').length,
-    tracker: document.querySelectorAll('a[href="#/tracker"]').length,
+    /* Q4：推介追蹤從子頁膠囊變成篩選頁的第三個標籤，入口是標籤按鈕。
+       #/tracker 仍可用（common.js 會轉址），但站內已不再產生該連結。 */
+    tracker: document.querySelectorAll('[data-sctab="tracker"]').length,
     watch: document.querySelectorAll('#railLeft a[href="#/watch"]').length,
   },
 }));
@@ -496,7 +499,7 @@ check('導航至少 4 項（模組未倒退合併）', navVisible.length >= 4,
 check('導航含「宏觀基本面」', navVisible.some((n) => /宏觀/.test(n.text)), JSON.stringify(navVisible.map((n) => n.text)));
 check('導覽列寬度不溢出（收斂後不該再裁切）', nav.navOverflow !== true, `overflow=${nav.navOverflow}`);
 check('版塊輪動仍有入口（子頁膠囊）', nav.segLinks.rrg >= 1, `rrg 連結 ${nav.segLinks.rrg} 個`);
-check('推介追蹤仍有入口（子頁膠囊）', nav.segLinks.tracker >= 1, `tracker 連結 ${nav.segLinks.tracker} 個`);
+check('推介追蹤仍有入口（篩選頁第三個標籤）', nav.segLinks.tracker >= 1, `tracker 標籤 ${nav.segLinks.tracker} 個`);
 check('觀察清單仍有入口（★ 自選抽屜）', nav.segLinks.watch >= 1, `watch 連結 ${nav.segLinks.watch} 個`);
 check('首頁宏觀 view 保持隱藏', nav.macroHidden === true);
 check('首頁螢幕選股 view 保持隱藏', nav.screenHidden === true);

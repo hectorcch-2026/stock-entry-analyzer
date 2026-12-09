@@ -65,6 +65,8 @@ const entered = await p.evaluate(() => {
     hash: location.hash,
     tabExists: document.querySelectorAll('.sc-tab').length,
     activeTab: tab ? tab.getAttribute('data-sctab') : null,
+    // Q4：候選池已降級為「候選結果」底部的摺疊區，舊連結要自動展開
+    foldOpen: (document.getElementById('scVcpFold') || {}).open,
     panelExists: !!v,
     shown: v ? !v.hidden : false,
     // 「有內容」的判準：卡片數量 > 0 且高度 > 200px
@@ -74,9 +76,10 @@ const entered = await p.evaluate(() => {
   };
 });
 ok(entered.hash === '#/screen?tab=vcp', '#/vcp 轉址到 #/screen?tab=vcp', `hash=${entered.hash}`);
-ok(entered.activeTab === 'vcp', '轉址後選中的是「跳空突破候選」標籤', `active=${entered.activeTab}`);
+ok(entered.activeTab === 'results', '轉址後落在「候選結果」標籤', `active=${entered.activeTab}`);
+ok(entered.foldOpen === true, '舊連結自動展開候選池摺疊區', `open=${entered.foldOpen}`);
 ok(entered.panelExists, 'index.html 有 #panel-sc-vcp 容器');
-ok(entered.shown, 'viewScreen 內顯示 VCP 面板（未 hidden）');
+ok(entered.shown, '候選池面板未被 hidden 隱藏');
 ok(entered.cards >= 3, '頁面有多個卡片區塊', `${entered.cards} 張卡`);
 ok(entered.height > 200, '頁面有實際高度（不是空白）', `${Math.round(entered.height)}px`);
 ok(entered.navVcp === 0, '導覽已不再有獨立入口（降級為標籤）');

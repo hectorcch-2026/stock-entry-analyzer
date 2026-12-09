@@ -1435,14 +1435,18 @@
   <!-- ============ 檢視二：AI 選股 ============ -->
   <div id="viewScreen" hidden>
 
-    <!-- 子頁互切：AI 選股 ⇄ 推介追蹤（同屬「AI 選股」這條線）。
+    <!-- ============ 為什麼這一頁只剩一組切換器（Q4）============
+         P2 把「推介追蹤」收進「AI 選股」時，這裡曾經有兩組切換器：
+         頂端的 .sc-tabs（篩選結果／跳空突破候選／篩選條件）與底端的
+         .seg-nav 子頁膠囊（AI 選股 ⇄ 推介追蹤）。兩組都指向同一批
+         頁面，使用者得先想「我要按哪一組」。
 
-         ── 為什麼放在標籤列「之後」而不是最頂端 ─────────────────
-         這頁的第一個元素必須是 .sc-tabs（三個標籤），那是 P0 就立下的
-         版面契約：使用者開頁就要立刻看到「這裡有三個標籤」。
-         把切換列放在它上方，等於用 34px 換掉那個契約，而換來的東西
-         只是「去推介追蹤」——次要需求不該搶主標籤的位置。
-         放在標籤列下方、靠右縮排，視覺上就是「這一頁還有個隔壁鄰居」。 -->
+         Q4 把推介追蹤收成第三個標籤之後，標籤列已經涵蓋全部三頁，
+         子頁膠囊就沒有存在的理由了——留著只會製造第二套導覽語意。
+         所以這裡移除 .seg-nav（含底端那顆），入口只剩標籤列。
+
+         舊連結不受影響：#/tracker 由 common.js 轉址到
+         #/screen?tab=tracker，通知信與書籤仍走到同一份內容。 -->
 
     <!-- ==================== 三標籤列（規格 §5.1）====================
          為什麼標籤用 .sc-tab 而不是既有的 .sub-tab / .home-tab：
@@ -1470,9 +1474,9 @@
               到 cond 標籤。這是本輪唯一需要改測試的地方。
        ============================================================ -->
     <div class="sc-tabs" role="tablist" aria-label="股票篩選分頁">
-      <button class="sc-tab is-active" id="tab-sc-results" role="tab" aria-selected="true" aria-controls="panel-sc-results" data-sctab="results" type="button"><span class="sc-tab-t">篩選結果</span><span class="sc-tab-s">今日名單與排序</span></button>
-      <button class="sc-tab" id="tab-sc-vcp" role="tab" aria-selected="false" aria-controls="panel-sc-vcp" data-sctab="vcp" tabindex="-1" type="button"><span class="sc-tab-t">跳空突破候選</span><span class="sc-tab-s">4 條硬門檻</span></button>
-      <button class="sc-tab" id="tab-sc-cond" role="tab" aria-selected="false" aria-controls="panel-sc-cond" data-sctab="cond" tabindex="-1" type="button"><span class="sc-tab-t">篩選條件</span><span class="sc-tab-s">環境與資格漏斗</span></button>
+      <button class="sc-tab is-active" id="tab-sc-results" role="tab" aria-selected="true" aria-controls="panel-sc-results" data-sctab="results" type="button"><span class="sc-tab-t">候選結果</span><span class="sc-tab-s">今日名單與排序</span></button>
+      <button class="sc-tab" id="tab-sc-cond" role="tab" aria-selected="false" aria-controls="panel-sc-cond" data-sctab="cond" tabindex="-1" type="button"><span class="sc-tab-t">環境與漏斗</span><span class="sc-tab-s">市場環境與資格漏斗</span></button>
+      <button class="sc-tab" id="tab-sc-tracker" role="tab" aria-selected="false" aria-controls="panel-sc-tracker" data-sctab="tracker" tabindex="-1" type="button"><span class="sc-tab-t">推介追蹤</span><span class="sc-tab-s">推介帳本與現價</span></button>
     </div>
 
     <div class="sc-panel" id="panel-sc-results" role="tabpanel" aria-labelledby="tab-sc-results">
@@ -1642,148 +1646,173 @@
           醒來後時間已跳過。改用「訪問觸發 + 當日鎖」後，休眠再久，第一個訪問者也會把當日清單補上。
         </p>
       </section>
+      <!-- ==================== 跳空突破候選池（摺疊區）====================
+           Q4 把頁內標籤收斂為 3 個（候選結果／環境與漏斗／推介追蹤），
+           跳空突破候選池不再是獨立標籤，改為「候選結果」底部的一個摺疊區。
+           6 張卡、4 條硬門檻、3 條排序依據，一張都沒少。
+
+           ── 為什麼是摺疊而不是刪除 ────────────────────────────
+           它與候選結果不是同一份資料：結果表是 /api/screen 的一次
+           篩選（毫秒級），候選池是 500 檔 × 5 年日線的獨立掃描
+           （1–2 分鐘）。兩者不能互換，刪掉就是刪功能。
+
+           ── 為什麼預設收起 ──────────────────────────────────
+           掃描要 1–2 分鐘。一進站就自動跑，等於每個只想看名單的人
+           都陪跑一次。改成「展開才載入」：第一次展開才呼叫
+           SA._vcpEnter()，之後切換標籤不重掃（見 screen.js）。
+
+           ── 舊連結 #/vcp 仍然有效 ────────────────────────────
+           common.js 把它轉址到 #/screen?tab=vcp；screen.js 收到這個
+           tab 值時會自動展開本區並載入，使用者看到的仍是同一份清單。
+           ============================================================ -->
+      <details class="sc-fold" id="scVcpFold">
+        <summary class="sc-fold-sum">
+          <span class="sc-fold-t">跳空突破候選池</span>
+          <span class="sc-fold-s">4 條硬門檻 · 500 檔掃描約 1–2 分鐘 · 展開才載入</span>
+        </summary>
+        <div class="sc-fold-body" id="panel-sc-vcp">
+          <!-- 標題與狀態 -->
+          <section class="card vcp-head-card" aria-label="跳空突破候選池狀態">
+            <header class="card-head">
+              <h2>跳空突破 — 候選池</h2>
+              <span class="badge badge-neutral" id="vcpKey">—</span>
+            </header>
+
+            <p class="vcp-disclaimer" id="vcpDisclaimer">
+              這是候選清單，不是買進訊號。4 條硬門檻只做資格篩選，排序分只做池內先後。
+            </p>
+
+            <div class="vcp-statusbar">
+              <span class="vcp-st" id="vcpState">準備中…</span>
+              <button type="button" id="vcpRefresh" class="ghost-btn">
+                <span class="btn-label">重新掃描</span>
+                <span class="spinner" hidden></span>
+              </button>
+            </div>
+
+            <!-- 掃描進度（只在 running 時顯示）。500 檔要 1-2 分鐘，沒有進度條會像當掉 -->
+            <div class="vcp-progress" id="vcpProgress" hidden aria-live="polite">
+              <div class="vcp-prog-label">
+                <span id="vcpProgText">正在掃描…</span>
+                <span id="vcpProgPct">0%</span>
+              </div>
+              <div class="vcp-prog-track"><div class="vcp-prog-fill" id="vcpProgFill"></div></div>
+              <p class="vcp-prog-note">
+                正在抓取 500 檔的 5 年日線並計算 BBW 分位，約需 1–2 分鐘。
+                這段時間可以切到別頁，回來時會自動接上。
+              </p>
+            </div>
+
+            <p class="vcp-stale" id="vcpStale" hidden></p>
+          </section>
+
+          <!-- 錯誤 -->
+          <section id="vcpError" class="error-card" hidden role="alert" aria-live="assertive">
+            <div class="error-head">
+              <span class="error-icon" aria-hidden="true">⚠️</span>
+              <strong id="vcpErrorTitle">載入跳空突破候選池失敗</strong>
+            </div>
+            <p id="vcpErrorMessage" class="error-message"></p>
+            <p id="vcpErrorHint" class="error-hint"></p>
+          </section>
+
+          <!-- 統計摘要 -->
+          <section class="card vcp-stat-card" id="vcpStatCard" hidden aria-label="掃描統計">
+            <ul class="vcp-stat-grid">
+              <li><span class="vcp-sk">評估標的</span><strong class="vcp-sv" id="vcpStUniverse">—</strong></li>
+              <li><span class="vcp-sk">通過硬門檻</span><strong class="vcp-sv" id="vcpStQualified">—</strong></li>
+              <li><span class="vcp-sk">被拒</span><strong class="vcp-sv" id="vcpStRejected">—</strong></li>
+              <li><span class="vcp-sk">抓取失敗</span><strong class="vcp-sv" id="vcpStFailed">—</strong></li>
+              <li><span class="vcp-sk">掃描耗時</span><strong class="vcp-sv" id="vcpStDuration">—</strong></li>
+            </ul>
+            <p class="vcp-stat-note" id="vcpStatNote"></p>
+          </section>
+
+          <!-- 候選清單 -->
+          <section class="card vcp-list-card" aria-label="跳空突破候選清單">
+            <header class="card-head">
+              <h2>候選清單</h2>
+              <span class="badge badge-neutral" id="vcpListBadge">—</span>
+            </header>
+
+            <div class="vcp-empty" id="vcpEmpty" hidden>
+              <p class="ve-title" id="vcpEmptyTitle">今日沒有候選</p>
+              <p class="ve-body" id="vcpEmptyBody">
+                4 條硬門檻全部成立的標的才會進入清單。多數交易日確實一檔都沒有——
+                這不是故障，是這個模型的常態。
+              </p>
+            </div>
+
+            <div class="table-wrap" id="vcpTableWrap" hidden>
+              <table class="vcp-table">
+                <thead>
+                  <tr>
+                    <th class="vcp-c-rank">排名</th>
+                    <th>代號</th>
+                    <th class="vcp-c-num">收盤</th>
+                    <th class="vcp-c-num">跳空</th>
+                    <th class="vcp-c-num">RVOL</th>
+                    <th class="vcp-c-num">CLV</th>
+                    <th class="vcp-c-num">BBW 分位</th>
+                    <th class="vcp-c-num">排序分</th>
+                  </tr>
+                </thead>
+                <tbody id="vcpRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 被拒統計 -->
+          <section class="card vcp-rej-card" id="vcpRejCard" hidden aria-label="被拒原因統計">
+            <header class="card-head">
+              <h2>被拒原因</h2>
+              <span class="badge badge-neutral" id="vcpRejBadge">—</span>
+            </header>
+            <p class="vcp-rej-note">一檔可同時缺多條，故加總大於被拒總數，這是正常的。</p>
+            <ul class="vcp-rej-list" id="vcpRejList"></ul>
+          </section>
+
+          <!-- 指標說明：硬門檻 4 條 -->
+          <section class="card vcp-doc-card" aria-label="硬性門檻說明">
+            <header class="card-head">
+              <h2>硬性門檻（4 條，全部成立才進候選池）</h2>
+            </header>
+            <p class="vcp-doc-lead">
+              這些是「資格」，不是分數。任一條不成立就不進清單，沒有補償機制。
+              全部皆為當日可觀測（只用突破日及之前的資料）。
+            </p>
+            <dl class="vcp-doc-list" id="vcpHardDocs"></dl>
+          </section>
+
+          <!-- 指標說明：排序 3 條 -->
+          <section class="card vcp-doc-card" aria-label="排序依據說明">
+            <header class="card-head">
+              <h2>排序依據（3 條，只在候選池內部決定先後）</h2>
+            </header>
+            <p class="vcp-doc-lead">
+              這些不淘汰任何人。分數低只是排在後面，仍然是一筆候選。
+              分數高低不代表勝率高低——它只代表「在這一批候選裡相對較好」。
+            </p>
+            <dl class="vcp-doc-list" id="vcpRankDocs"></dl>
+            <p class="vcp-doc-foot">
+              權重來自實測（S&amp;P 500 × 5 年，n=163），不是憑感覺配的。
+              均線糾結度是唯一顯著的特徵，但方向與直覺相反：越不糾結，後續 60 日報酬反而越好。
+            </p>
+          </section>
+        </div><!-- /#panel-sc-vcp -->
+      </details>
+
     </div><!-- /#panel-sc-results -->
 
-    <!-- ==================== 標籤二：跳空突破候選 ====================
-         回收原本的 #/vcp 獨立頁（規格 §5.2）。內容 100% 保留：
-         候選清單 + 被拒原因 + 4 條硬性門檻 + 3 條排序依據，一張都沒少。
-         #/vcp 舊路由由 common.js 轉址到 #/screen?tab=vcp。
-         ============================================================ -->
-    <div class="sc-panel" id="panel-sc-vcp" role="tabpanel" aria-labelledby="tab-sc-vcp" hidden>
-      <!-- 標題與狀態 -->
-      <section class="card vcp-head-card" aria-label="跳空突破候選池狀態">
-        <header class="card-head">
-          <h2>跳空突破 — 候選池</h2>
-          <span class="badge badge-neutral" id="vcpKey">—</span>
-        </header>
 
-        <p class="vcp-disclaimer" id="vcpDisclaimer">
-          這是候選清單，不是買進訊號。4 條硬門檻只做資格篩選，排序分只做池內先後。
-        </p>
-
-        <div class="vcp-statusbar">
-          <span class="vcp-st" id="vcpState">準備中…</span>
-          <button type="button" id="vcpRefresh" class="ghost-btn">
-            <span class="btn-label">重新掃描</span>
-            <span class="spinner" hidden></span>
-          </button>
-        </div>
-
-        <!-- 掃描進度（只在 running 時顯示）。500 檔要 1-2 分鐘，沒有進度條會像當掉 -->
-        <div class="vcp-progress" id="vcpProgress" hidden aria-live="polite">
-          <div class="vcp-prog-label">
-            <span id="vcpProgText">正在掃描…</span>
-            <span id="vcpProgPct">0%</span>
-          </div>
-          <div class="vcp-prog-track"><div class="vcp-prog-fill" id="vcpProgFill"></div></div>
-          <p class="vcp-prog-note">
-            正在抓取 500 檔的 5 年日線並計算 BBW 分位，約需 1–2 分鐘。
-            這段時間可以切到別頁，回來時會自動接上。
-          </p>
-        </div>
-
-        <p class="vcp-stale" id="vcpStale" hidden></p>
-      </section>
-
-      <!-- 錯誤 -->
-      <section id="vcpError" class="error-card" hidden role="alert" aria-live="assertive">
-        <div class="error-head">
-          <span class="error-icon" aria-hidden="true">⚠️</span>
-          <strong id="vcpErrorTitle">載入跳空突破候選池失敗</strong>
-        </div>
-        <p id="vcpErrorMessage" class="error-message"></p>
-        <p id="vcpErrorHint" class="error-hint"></p>
-      </section>
-
-      <!-- 統計摘要 -->
-      <section class="card vcp-stat-card" id="vcpStatCard" hidden aria-label="掃描統計">
-        <ul class="vcp-stat-grid">
-          <li><span class="vcp-sk">評估標的</span><strong class="vcp-sv" id="vcpStUniverse">—</strong></li>
-          <li><span class="vcp-sk">通過硬門檻</span><strong class="vcp-sv" id="vcpStQualified">—</strong></li>
-          <li><span class="vcp-sk">被拒</span><strong class="vcp-sv" id="vcpStRejected">—</strong></li>
-          <li><span class="vcp-sk">抓取失敗</span><strong class="vcp-sv" id="vcpStFailed">—</strong></li>
-          <li><span class="vcp-sk">掃描耗時</span><strong class="vcp-sv" id="vcpStDuration">—</strong></li>
-        </ul>
-        <p class="vcp-stat-note" id="vcpStatNote"></p>
-      </section>
-
-      <!-- 候選清單 -->
-      <section class="card vcp-list-card" aria-label="跳空突破候選清單">
-        <header class="card-head">
-          <h2>候選清單</h2>
-          <span class="badge badge-neutral" id="vcpListBadge">—</span>
-        </header>
-
-        <div class="vcp-empty" id="vcpEmpty" hidden>
-          <p class="ve-title" id="vcpEmptyTitle">今日沒有候選</p>
-          <p class="ve-body" id="vcpEmptyBody">
-            4 條硬門檻全部成立的標的才會進入清單。多數交易日確實一檔都沒有——
-            這不是故障，是這個模型的常態。
-          </p>
-        </div>
-
-        <div class="table-wrap" id="vcpTableWrap" hidden>
-          <table class="vcp-table">
-            <thead>
-              <tr>
-                <th class="vcp-c-rank">排名</th>
-                <th>代號</th>
-                <th class="vcp-c-num">收盤</th>
-                <th class="vcp-c-num">跳空</th>
-                <th class="vcp-c-num">RVOL</th>
-                <th class="vcp-c-num">CLV</th>
-                <th class="vcp-c-num">BBW 分位</th>
-                <th class="vcp-c-num">排序分</th>
-              </tr>
-            </thead>
-            <tbody id="vcpRows"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- 被拒統計 -->
-      <section class="card vcp-rej-card" id="vcpRejCard" hidden aria-label="被拒原因統計">
-        <header class="card-head">
-          <h2>被拒原因</h2>
-          <span class="badge badge-neutral" id="vcpRejBadge">—</span>
-        </header>
-        <p class="vcp-rej-note">一檔可同時缺多條，故加總大於被拒總數，這是正常的。</p>
-        <ul class="vcp-rej-list" id="vcpRejList"></ul>
-      </section>
-
-      <!-- 指標說明：硬門檻 4 條 -->
-      <section class="card vcp-doc-card" aria-label="硬性門檻說明">
-        <header class="card-head">
-          <h2>硬性門檻（4 條，全部成立才進候選池）</h2>
-        </header>
-        <p class="vcp-doc-lead">
-          這些是「資格」，不是分數。任一條不成立就不進清單，沒有補償機制。
-          全部皆為當日可觀測（只用突破日及之前的資料）。
-        </p>
-        <dl class="vcp-doc-list" id="vcpHardDocs"></dl>
-      </section>
-
-      <!-- 指標說明：排序 3 條 -->
-      <section class="card vcp-doc-card" aria-label="排序依據說明">
-        <header class="card-head">
-          <h2>排序依據（3 條，只在候選池內部決定先後）</h2>
-        </header>
-        <p class="vcp-doc-lead">
-          這些不淘汰任何人。分數低只是排在後面，仍然是一筆候選。
-          分數高低不代表勝率高低——它只代表「在這一批候選裡相對較好」。
-        </p>
-        <dl class="vcp-doc-list" id="vcpRankDocs"></dl>
-        <p class="vcp-doc-foot">
-          權重來自實測（S&amp;P 500 × 5 年，n=163），不是憑感覺配的。
-          均線糾結度是唯一顯著的特徵，但方向與直覺相反：越不糾結，後續 60 日報酬反而越好。
-        </p>
-      </section>
-    </div><!-- /#panel-sc-vcp -->
-
-    <!-- ==================== 標籤三：篩選條件 ====================
-         市場環境 / 環境溫度計 / 資格漏斗。
+    <!-- ==================== 標籤二：環境與漏斗 ====================
+         市場環境 / 環境溫度計 / 資格漏斗，加上篩選表單本身。
          三者都是「為什麼只剩 N 檔」的答案，與結果表分開放，
          結果表就不必為了幾行診斷文字讓出第一屏。
+
+         Q4 把標籤文字從「篩選條件」改成「環境與漏斗」：表單只是
+         這一頁的入口，使用者真正想知道的是「今天的盤面適合什麼」，
+         標籤上寫「篩選條件」等於把診斷資訊藏在一個動作名稱後面。
          ============================================================ -->
     <div class="sc-panel" id="panel-sc-cond" role="tabpanel" aria-labelledby="tab-sc-cond" hidden>
       <!-- 篩選條件 -->
@@ -2183,190 +2212,191 @@
         </div>
     </div><!-- /#panel-sc-cond -->
 
-    <!-- 子頁互切：AI 選股 ⇄ 推介追蹤（同屬「AI 選股」這條線）。
-         放在全部面板之後：這頁的第一個元素必須仍是 .sc-tabs，
-         那是 P0 立下的版面契約（開頁要立刻看到三個標籤）。
-         放最下方、靠左縮排，視覺上就是「這一區還有個隔壁鄰居」。 -->
-    <nav class="seg-nav seg-nav-foot" aria-label="AI 選股子頁">
-      <span class="seg-nav-k">同區其他頁</span>
-      <a class="seg-item is-current" href="#/screen" aria-current="page">AI 選股</a>
-      <a class="seg-item" href="#/tracker">推介追蹤</a>
-    </nav>
+
+    <!-- ==================== 標籤三：推介追蹤 ====================
+         原 #viewTracker 整頁（P2 把「推介追蹤」從頂欄第 4 顆收進
+         「AI 選股」這條線），Q4 再收成篩選頁的第三個標籤。
+         內容 100% 保留，只換容器。
+
+         ── 為什麼搬進 #viewScreen，而不是留著獨立容器 ────────────
+         規格 Q4 明定頁內只留 3 個標籤。若兩者並存，就會同時有兩套
+         切換器指向同一組頁面，使用者分不清哪一個才是這一頁的導覽。
+
+         ── #trackerRoot 為什麼不叫 viewTracker ──────────────────
+         scripts/verify-blocks.js 用 `view[A-Za-z]+` 認視圖容器。
+         若這裡仍叫 viewTracker，它會被當成巢狀的第二個視圖，
+         viewScreen 的區塊數被重複計算，基準線就失去意義。
+
+         ── 舊連結 #/tracker 仍然有效 ────────────────────────────
+         common.js 把它轉址到 #/screen?tab=tracker，通知信與書籤
+         走到的是同一份內容。
+         ============================================================ -->
+    <div class="sc-panel" id="panel-sc-tracker" role="tabpanel" aria-labelledby="tab-sc-tracker" hidden>
+      <div id="trackerRoot">
+        <!-- 累計盈虧摘要 -->
+        <section class="card tr-summary-card" aria-label="累計盈虧摘要">
+          <header class="card-head">
+            <h2>累計盈虧</h2>
+            <span class="badge badge-neutral" id="trUpdatedAt">—</span>
+          </header>
+
+          <div class="tr-summary" id="trSummary">
+            <div class="tr-sum-main">
+              <span class="tr-sum-k">總損益（美元）</span>
+              <strong class="tr-sum-v" id="trTotalPnl">—</strong>
+              <span class="tr-sum-sub" id="trReturnPct">—</span>
+            </div>
+            <ul class="tr-sum-grid">
+              <li><span class="tr-g-k">已實現</span><span class="tr-g-v" id="trRealized">—</span></li>
+              <li><span class="tr-g-k">未實現</span><span class="tr-g-v" id="trUnrealized">—</span></li>
+              <li><span class="tr-g-k">勝率</span><span class="tr-g-v" id="trWinRate">—</span></li>
+              <li><span class="tr-g-k">平均持有</span><span class="tr-g-v" id="trAvgHold">—</span></li>
+              <li><span class="tr-g-k">持倉成本</span><span class="tr-g-v" id="trDeployed">—</span></li>
+              <li><span class="tr-g-k">交易筆數</span><span class="tr-g-v" id="trCounts">—</span></li>
+            </ul>
+          </div>
+
+          <p class="tr-note" id="trSumNote"></p>
+        </section>
+
+        <!-- 狀態篩選 -->
+        <section class="card tr-filter-card" aria-label="篩選推介記錄">
+          <div class="tr-filter-row">
+            <div class="tr-status-tabs" role="tablist" aria-label="狀態篩選">
+              <button type="button" class="tr-st-tab is-active" data-status="" role="tab" aria-selected="true">
+                全部 <span class="tr-st-n" id="trN-all">0</span>
+              </button>
+              <button type="button" class="tr-st-tab" data-status="pending" role="tab" aria-selected="false">
+                待買入 <span class="tr-st-n" id="trN-pending">0</span>
+              </button>
+              <button type="button" class="tr-st-tab" data-status="holding" role="tab" aria-selected="false">
+                持倉中 <span class="tr-st-n" id="trN-holding">0</span>
+              </button>
+              <button type="button" class="tr-st-tab" data-status="target_hit" role="tab" aria-selected="false">
+                已止賺 <span class="tr-st-n" id="trN-target_hit">0</span>
+              </button>
+              <button type="button" class="tr-st-tab" data-status="stop_hit" role="tab" aria-selected="false">
+                已止蝕 <span class="tr-st-n" id="trN-stop_hit">0</span>
+              </button>
+            </div>
+            <button type="button" id="trRefresh" class="ghost-btn tr-refresh">
+              <span class="btn-label">更新現價</span>
+              <span class="spinner" hidden></span>
+            </button>
+          </div>
+          <p class="tr-filter-note" id="trFilterNote"></p>
+        </section>
+
+        <!-- 推介記錄清單 -->
+        <section class="card tr-list-card" aria-label="推介記錄清單">
+          <header class="card-head">
+            <h2>推介記錄</h2>
+            <span class="badge badge-neutral" id="trListBadge">—</span>
+          </header>
+
+          <div class="tr-loading" id="trLoading" hidden aria-live="polite">
+            <div class="skeleton-line w40"></div>
+            <div class="skeleton-line w70"></div>
+            <p class="loading-text" id="trLoadingText">正在取得最新價格…</p>
+          </div>
+
+          <div class="tr-empty" id="trEmpty" hidden>
+            <p class="te-title">還沒有任何推介記錄</p>
+            <p class="te-body">
+              每個交易日收盤後，系統會自動篩出當日條件最佳的股票並建立記錄。
+              你可以先到「AI 選股」頁按「載入每日清單」，或直接按下方按鈕立即建立。
+            </p>
+            <div class="te-actions">
+              <button type="button" id="trBootBtn" class="primary-btn">
+                <span class="btn-label">立即建立今日推介</span>
+                <span class="spinner" hidden></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap" id="trTableWrap" hidden>
+            <table class="tr-table">
+              <thead>
+                <tr>
+                  <th class="tr-sym">代碼 / 名稱</th>
+                  <th class="tr-date">推介日</th>
+                  <th class="num">建議買入</th>
+                  <th class="num">止賺<div class="tr-th-sub">距現價</div></th>
+                  <th class="num">止蝕<div class="tr-th-sub">距現價</div></th>
+                  <th class="num">成交價</th>
+                  <th class="num">股數</th>
+                  <th class="num">現價/出場</th>
+                  <th class="num">損益（USD）</th>
+                  <th class="num">回報率</th>
+                  <th class="num">持有</th>
+                  <th class="tr-state">狀態</th>
+                  <th class="tr-ops">操作</th>
+                </tr>
+              </thead>
+              <tbody id="trBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 錯誤 -->
+        <section id="trError" class="error-card" hidden role="alert" aria-live="assertive">
+          <div class="error-head">
+            <span class="error-icon" aria-hidden="true">⚠️</span>
+            <strong id="trErrorTitle">載入推介記錄失敗</strong>
+          </div>
+          <p id="trErrorMessage" class="error-message"></p>
+          <p id="trErrorHint" class="error-hint"></p>
+          <div id="trErrorActions" class="error-actions"></div>
+        </section>
+
+        <!-- 計算說明 -->
+        <section class="card tr-explain-card" aria-label="計算方式說明">
+          <header class="card-head"><h2>這些數字怎麼算的</h2></header>
+          <ul class="tr-explain">
+            <li>
+              <span class="tr-e-k">本金</span>
+              <span class="tr-e-v">
+                每筆交易各自以 <strong id="trCapitalHint">10,000</strong> 美元計算，按<strong>實際成交價</strong>
+                換算股數（允許碎股）。港股以港元計價，會按成交當時的匯率折算成美元，
+                因此持有港股同時承擔匯率風險。
+              </span>
+            </li>
+            <li>
+              <span class="tr-e-k">成交判定</span>
+              <span class="tr-e-v">
+                以日線的最高／最低價判定是否觸價。買入採限價單模型：開盤即低於買區上沿則以開盤價成交，
+                否則以買區上沿成交；止賺／止蝕遇到跳空時，以當天開盤價成交。
+              </span>
+            </li>
+            <li>
+              <span class="tr-e-k">保守假設</span>
+              <span class="tr-e-v">
+                同一天內同時觸及止賺與止蝕時，日線無法判定先後，一律視為<strong>先觸及止蝕</strong>。
+                建倉當天不判定出場，因為日線分不清是「先買後跌」還是「先跌後買」。
+              </span>
+            </li>
+            <li>
+              <span class="tr-e-k">累計報酬率</span>
+              <span class="tr-e-v">
+                已實現損益總額 ÷ 已投入總成本。分母隨筆數累加（10 筆各 10,000 即 100,000），
+                不是固定除以 10,000——否則多筆交易的報酬率會被系統性放大。
+              </span>
+            </li>
+            <li>
+              <span class="tr-e-k">不重複計算</span>
+              <span class="tr-e-v">
+                同一交易日同一檔只會有一筆記錄；已結案（已止賺／已止蝕）的記錄永久凍結，不會被後續價格改寫。
+                仍持倉中的個股不會再開新的一筆，避免同一筆本金重複投入。
+              </span>
+            </li>
+          </ul>
+        </section>
+      </div><!-- /#trackerRoot -->
+    </div><!-- /#panel-sc-tracker -->
 
   </div><!-- /#viewScreen -->
 
 
-  <!-- ============ 檢視二之二：每日精選推介追蹤 ============ -->
-  <div id="viewTracker" hidden>
-
-    <!-- 子頁互切：AI 選股 ⇄ 推介追蹤（兩頁同屬「AI 選股」這條線）。
-         推介追蹤原本是頂欄第 4 顆，P2 收進這裡。 -->
-    <nav class="seg-nav seg-nav-top" aria-label="AI 選股子頁">
-      <span class="seg-nav-k">同區其他頁</span>
-      <a class="seg-item" href="#/screen">AI 選股</a>
-      <a class="seg-item is-current" href="#/tracker" aria-current="page">推介追蹤</a>
-    </nav>
-
-    <!-- 累計盈虧摘要 -->
-    <section class="card tr-summary-card" aria-label="累計盈虧摘要">
-      <header class="card-head">
-        <h2>累計盈虧</h2>
-        <span class="badge badge-neutral" id="trUpdatedAt">—</span>
-      </header>
-
-      <div class="tr-summary" id="trSummary">
-        <div class="tr-sum-main">
-          <span class="tr-sum-k">總損益（美元）</span>
-          <strong class="tr-sum-v" id="trTotalPnl">—</strong>
-          <span class="tr-sum-sub" id="trReturnPct">—</span>
-        </div>
-        <ul class="tr-sum-grid">
-          <li><span class="tr-g-k">已實現</span><span class="tr-g-v" id="trRealized">—</span></li>
-          <li><span class="tr-g-k">未實現</span><span class="tr-g-v" id="trUnrealized">—</span></li>
-          <li><span class="tr-g-k">勝率</span><span class="tr-g-v" id="trWinRate">—</span></li>
-          <li><span class="tr-g-k">平均持有</span><span class="tr-g-v" id="trAvgHold">—</span></li>
-          <li><span class="tr-g-k">持倉成本</span><span class="tr-g-v" id="trDeployed">—</span></li>
-          <li><span class="tr-g-k">交易筆數</span><span class="tr-g-v" id="trCounts">—</span></li>
-        </ul>
-      </div>
-
-      <p class="tr-note" id="trSumNote"></p>
-    </section>
-
-    <!-- 狀態篩選 -->
-    <section class="card tr-filter-card" aria-label="篩選推介記錄">
-      <div class="tr-filter-row">
-        <div class="tr-status-tabs" role="tablist" aria-label="狀態篩選">
-          <button type="button" class="tr-st-tab is-active" data-status="" role="tab" aria-selected="true">
-            全部 <span class="tr-st-n" id="trN-all">0</span>
-          </button>
-          <button type="button" class="tr-st-tab" data-status="pending" role="tab" aria-selected="false">
-            待買入 <span class="tr-st-n" id="trN-pending">0</span>
-          </button>
-          <button type="button" class="tr-st-tab" data-status="holding" role="tab" aria-selected="false">
-            持倉中 <span class="tr-st-n" id="trN-holding">0</span>
-          </button>
-          <button type="button" class="tr-st-tab" data-status="target_hit" role="tab" aria-selected="false">
-            已止賺 <span class="tr-st-n" id="trN-target_hit">0</span>
-          </button>
-          <button type="button" class="tr-st-tab" data-status="stop_hit" role="tab" aria-selected="false">
-            已止蝕 <span class="tr-st-n" id="trN-stop_hit">0</span>
-          </button>
-        </div>
-        <button type="button" id="trRefresh" class="ghost-btn tr-refresh">
-          <span class="btn-label">更新現價</span>
-          <span class="spinner" hidden></span>
-        </button>
-      </div>
-      <p class="tr-filter-note" id="trFilterNote"></p>
-    </section>
-
-    <!-- 推介記錄清單 -->
-    <section class="card tr-list-card" aria-label="推介記錄清單">
-      <header class="card-head">
-        <h2>推介記錄</h2>
-        <span class="badge badge-neutral" id="trListBadge">—</span>
-      </header>
-
-      <div class="tr-loading" id="trLoading" hidden aria-live="polite">
-        <div class="skeleton-line w40"></div>
-        <div class="skeleton-line w70"></div>
-        <p class="loading-text" id="trLoadingText">正在取得最新價格…</p>
-      </div>
-
-      <div class="tr-empty" id="trEmpty" hidden>
-        <p class="te-title">還沒有任何推介記錄</p>
-        <p class="te-body">
-          每個交易日收盤後，系統會自動篩出當日條件最佳的股票並建立記錄。
-          你可以先到「AI 選股」頁按「載入每日清單」，或直接按下方按鈕立即建立。
-        </p>
-        <div class="te-actions">
-          <button type="button" id="trBootBtn" class="primary-btn">
-            <span class="btn-label">立即建立今日推介</span>
-            <span class="spinner" hidden></span>
-          </button>
-        </div>
-      </div>
-
-      <div class="table-wrap" id="trTableWrap" hidden>
-        <table class="tr-table">
-          <thead>
-            <tr>
-              <th class="tr-sym">代碼 / 名稱</th>
-              <th class="tr-date">推介日</th>
-              <th class="num">建議買入</th>
-              <th class="num">止賺<div class="tr-th-sub">距現價</div></th>
-              <th class="num">止蝕<div class="tr-th-sub">距現價</div></th>
-              <th class="num">成交價</th>
-              <th class="num">股數</th>
-              <th class="num">現價/出場</th>
-              <th class="num">損益（USD）</th>
-              <th class="num">回報率</th>
-              <th class="num">持有</th>
-              <th class="tr-state">狀態</th>
-              <th class="tr-ops">操作</th>
-            </tr>
-          </thead>
-          <tbody id="trBody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- 錯誤 -->
-    <section id="trError" class="error-card" hidden role="alert" aria-live="assertive">
-      <div class="error-head">
-        <span class="error-icon" aria-hidden="true">⚠️</span>
-        <strong id="trErrorTitle">載入推介記錄失敗</strong>
-      </div>
-      <p id="trErrorMessage" class="error-message"></p>
-      <p id="trErrorHint" class="error-hint"></p>
-      <div id="trErrorActions" class="error-actions"></div>
-    </section>
-
-    <!-- 計算說明 -->
-    <section class="card tr-explain-card" aria-label="計算方式說明">
-      <header class="card-head"><h2>這些數字怎麼算的</h2></header>
-      <ul class="tr-explain">
-        <li>
-          <span class="tr-e-k">本金</span>
-          <span class="tr-e-v">
-            每筆交易各自以 <strong id="trCapitalHint">10,000</strong> 美元計算，按<strong>實際成交價</strong>
-            換算股數（允許碎股）。港股以港元計價，會按成交當時的匯率折算成美元，
-            因此持有港股同時承擔匯率風險。
-          </span>
-        </li>
-        <li>
-          <span class="tr-e-k">成交判定</span>
-          <span class="tr-e-v">
-            以日線的最高／最低價判定是否觸價。買入採限價單模型：開盤即低於買區上沿則以開盤價成交，
-            否則以買區上沿成交；止賺／止蝕遇到跳空時，以當天開盤價成交。
-          </span>
-        </li>
-        <li>
-          <span class="tr-e-k">保守假設</span>
-          <span class="tr-e-v">
-            同一天內同時觸及止賺與止蝕時，日線無法判定先後，一律視為<strong>先觸及止蝕</strong>。
-            建倉當天不判定出場，因為日線分不清是「先買後跌」還是「先跌後買」。
-          </span>
-        </li>
-        <li>
-          <span class="tr-e-k">累計報酬率</span>
-          <span class="tr-e-v">
-            已實現損益總額 ÷ 已投入總成本。分母隨筆數累加（10 筆各 10,000 即 100,000），
-            不是固定除以 10,000——否則多筆交易的報酬率會被系統性放大。
-          </span>
-        </li>
-        <li>
-          <span class="tr-e-k">不重複計算</span>
-          <span class="tr-e-v">
-            同一交易日同一檔只會有一筆記錄；已結案（已止賺／已止蝕）的記錄永久凍結，不會被後續價格改寫。
-            仍持倉中的個股不會再開新的一筆，避免同一筆本金重複投入。
-          </span>
-        </li>
-      </ul>
-    </section>
-
-  </div><!-- /#viewTracker -->
 
   <!-- ============ 觀察清單 ============
        為什麼是獨立一頁而不是推介頁的一個分頁：
@@ -2489,9 +2519,12 @@
   </div><!-- /#viewWatch -->
 
   <!-- ============ 原本的 #viewVcp 獨立頁（2026-12 已回收）============
-       它的內容整個搬進 #viewScreen 的第二個標籤（#panel-sc-vcp），
-       一張卡都沒少。舊路由 #/vcp 由 common.js 轉址到 #/screen?tab=vcp，
-       所以書籤與通知信裡的舊連結仍然會走到同一份內容。
+       它的內容整段搬進 #viewScreen，一張卡都沒少。
+       2026-12 P3 先搬進第二個標籤（#panel-sc-vcp）；
+       2026-12 Q4 再把該標籤降級為「候選結果」底部的摺疊區
+       （#scVcpFold > #panel-sc-vcp），6 張卡與 4 條硬門檻全部保留。
+       舊路由 #/vcp 仍由 common.js 轉址到 #/screen?tab=vcp，
+       所以書籤與通知信裡的舊連結依然走到同一份內容。
 
        ⚠ 為什麼把整個 viewVcp 容器刪掉，而不是留一個空殼：
          留著它就得在 showView() 裡繼續維護第八個容器，而它永遠不會

@@ -800,10 +800,10 @@
     picksLoadedAt: null,
     loaded: false,        // 是否已載入過（避免每次切頁都重跑）
     lastStats: null,      // 最近一次篩選的 stats（漏斗/regime/溫度計共用）
-    tab: 'results',       // results | vcp | cond ← 規格 §5.2 的三標籤
+    tab: 'results',       // results | cond | tracker ← 規格 Q4 的三標籤
   };
 
-  /* ==================== 三標籤（規格 §5.2）====================
+  /* ==================== 三標籤（規格 Q4）====================
    *
    * ── 為什麼另立 sc-tab，而不是沿用 .sub-tab / .home-tab ──────────
    * .sub-tab 已被 scripts/verify-subtabs.mjs 以「全局恰好 4 個」鎖在
@@ -812,18 +812,54 @@
    * 一跑全套就會出現「四個子分頁都存在 — 10 個」這種假失敗。
    * 視覺樣式共用（見 styles.css 的 .sc-tab 群組），選擇器不共用。
    *
+   * ── Q4 把標籤從三個換成另外三個 ────────────────────────────
+   * 舊：篩選結果 / 跳空突破候選 / 篩選條件
+   * 新：候選結果 / 環境與漏斗 / 推介追蹤
+   * 「跳空突破候選」不再是標籤，改成候選結果底部的摺疊區
+   * （#scVcpFold）；「推介追蹤」原本是獨立容器 #viewTracker，
+   * 現在是第三個標籤。兩者都是搬家，不是新增或刪除。
+   *
    * ── 為什麼標籤狀態要同步到 state 與 hash ────────────────────────
-   * 規格 §12 要求 #/vcp 舊路由 302 到 #/screen?tab=vcp。那條路徑
-   * 進來時，dispatch 會把 query.tab 交給 onScreen()，這裡必須照著
-   * 切到對應標籤——否則使用者點舊書籤會落在「篩選結果」，看到一片
-   * 「還沒有結果」，以為 VCP 候選被刪掉了。
+   * 規格 Q4 要求三個標籤都能用網址分享。那條路徑進來時，dispatch
+   * 會把 query.tab 交給 onScreen()，這裡必須照著切到對應標籤——
+   * 否則使用者點分享連結會落在「候選結果」，看到一片「還沒有結果」。
    * 反向也要成立：使用者手動點標籤時改寫 hash，重新整理才會停在
    * 同一個標籤。改寫用 replace，避免把每個標籤點擊都塞進歷史紀錄。
    */
-  var SC_TABS = ['results', 'vcp', 'cond'];
+  var SC_TABS = ['results', 'cond', 'tracker'];
+
+  /**
+   * 舊 #/vcp 的別名。
+   *
+   * 它不是標籤——標籤只有三個。它代表「候選結果 + 展開候選池」這個
+   * 組合狀態，專門接舊書籤與通知信。common.js 把 #/vcp 轉址成
+   * #/screen?tab=vcp，onScreen 收到 'vcp' 就走到這裡。
+   *
+   * 為什麼不讓 #/vcp 直接轉到 #/screen：
+   *   使用者點的是「我要看跳空突破候選」。若只把他丟到候選結果，
+   *   他得自己找到底部那個摺疊區再點開——舊連結等於半失效。
+   */
+  var VCP_ALIAS = 'vcp';
+
+  /** 展開候選池並載入。重複呼叫安全：vcp.js 的 init 會自己判斷是否已載入。 */
+  function enterVcpFold() {
+    if (typeof SA._vcpEnter === 'function') SA._vcpEnter();
+  }
+
+  function openVcpFold() {
+    var fold = $('scVcpFold');
+    if (!fold) return;
+    /* 先設 open 再呼叫 enter：toggle 事件是非同步派發的，
+       直接呼叫才能保證「展開的那一刻就開始掃描」，不必等事件。 */
+    if (!fold.open) fold.open = true;
+    enterVcpFold();
+  }
 
   function setScreenTab(tab, opts) {
     var o = opts || {};
+    /* 別名先收斂：之後所有判斷都只看真正的三個標籤。 */
+    var isVcpAlias = tab === VCP_ALIAS;
+    if (isVcpAlias) tab = 'results';
     if (SC_TABS.indexOf(tab) < 0) tab = 'results';
     state.tab = tab;
 
@@ -846,14 +882,6 @@
       if (panel) panel.hidden = !on;
     }
 
-    /* ── 切到 VCP 標籤時才叫它載入 ────────────────────────────
-       500 檔 × 5 年日線要 1–2 分鐘。一進篩選頁就自動跑，等於每次
-       看名單都要陪跑一次掃描；而且多數人根本不是來看 VCP 的。
-       所以改成「第一次切到該標籤才載入」，載過就快取。 */
-    if (tab === 'vcp' && typeof SA._vcpEnter === 'function') {
-      SA._vcpEnter();
-    }
-
     /* 篩選條件標籤：漏斗/regime/溫度計的資料跟著最近一次篩選結果走。
        若已經有結果，切過去要立刻補畫（它們在結果卡內被 render 過，
        但面板在 hidden 狀態下畫出來的寬度是 0，圓環與長條都會失真）。 */
@@ -867,16 +895,30 @@
       });
     }
 
+    /* 推介追蹤標籤：第一次切到才載入帳本（與 VCP 同一個理由——
+       不是每個來看名單的人都要付一次 API 往返）。 */
+    if (tab === 'tracker' && typeof SA._trackerEnter === 'function') {
+      SA._trackerEnter();
+    }
+
+    /* 舊 #/vcp 進來時順便把候選池打開，讓使用者看到的就是他要的東西。 */
+    if (isVcpAlias) openVcpFold();
+
     if (!o.silent) syncTabHash(tab);
     return tab;
   }
 
   /**
-   * 把目前標籤寫回 hash：`#/screen?tab=vcp`。
+   * 把目前標籤寫回 hash：`#/screen?tab=tracker`。
    *
    * 為什麼 results 要寫成不帶參數的 #/screen：
    *   預設狀態不該在網址上留痕。`#/screen?tab=results` 與 `#/screen`
    *   是同一件事，留著只是讓分享出去的連結多一段噪音。
+   *
+   * 為什麼不會寫出 ?tab=vcp：
+   *   'vcp' 是別名，進來就被收斂成 results（見 setScreenTab）。
+   *   所以舊連結被改寫成新網址時只會得到 #/screen——不會留下一個
+   *   指向不存在的標籤的參數。這也是舊連結能自然退場的原因。
    */
   function syncTabHash(tab) {
     var want = tab === 'results' ? '#/screen' : '#/screen?tab=' + tab;
@@ -908,6 +950,22 @@
         if (nb) nb.focus();
       });
     });
+
+    /*
+     * 候選池摺疊區：展開才掃描。
+     *
+     * 用 toggle 事件而不是 click：使用者在 summary 上按 Enter／空白鍵、
+     * 或瀏覽器 find-in-page 自動展開時都會觸發 toggle，click 不會。
+     * 只認 open 狀態——收起時不做事（掃描結果留在 vcp.js 的 state 裡，
+     * 再展開是毫秒級的重繪，不會重掃 500 檔）。
+     */
+    var fold = $('scVcpFold');
+    if (fold && !fold.dataset.bound) {
+      fold.dataset.bound = '1';
+      fold.addEventListener('toggle', function () {
+        if (fold.open) enterVcpFold();
+      });
+    }
   }
 
   /* ==================== 篩選條件 ==================== */
@@ -2927,7 +2985,7 @@
       setScreenTab(want, { silent: true });
       if (state.loaded) loadThermo();
       init();
-      SA.setStatus('選股', 'ok');
+      SA.setStatus(state.tab === 'tracker' ? '推介追蹤' : '選股', 'ok');
     },
     /*
      * #/vcp 的殘留入口。
@@ -2935,6 +2993,9 @@
      * common.js 遇到 #/vcp 會立刻 location.replace 到 #/screen?tab=vcp，
      * 正常情況下不會走到這裡。留著它是為了「replace 被瀏覽器擋掉」
      * 這條極端路徑：那時 dispatch 會降級成 screen 再派發，內容仍可看。
+     *
+     * Q4 之後 'vcp' 不是標籤而是別名（候選結果 + 展開候選池），
+     * setScreenTab 會自己收斂，這裡不必再判斷。
      */
     onVcp: function () {
       bindScreenTabs();
@@ -2948,10 +3009,12 @@
   // 補觸發一次進場初始化，避免 SA.thermo 與 /api/market-thermometer 遺漏載入。
   if (document.readyState !== 'loading' && SA.currentRoute && typeof SA.currentRoute === 'function') {
     var curRoute = SA.currentRoute();
-    if (curRoute && (curRoute.name === 'screen' || curRoute.name === 'vcp') && !state.loaded) {
+    if (curRoute && (curRoute.name === 'screen' || curRoute.name === 'vcp' || curRoute.name === 'tracker')
+      && !state.loaded) {
       bindScreenTabs();
       setScreenTab(
-        curRoute.name === 'vcp' ? 'vcp' : ((curRoute.query && curRoute.query.tab) || state.tab || 'results'),
+        curRoute.name === 'vcp' ? 'vcp'
+          : ((curRoute.query && curRoute.query.tab) || state.tab || 'results'),
         { silent: true }
       );
       init();

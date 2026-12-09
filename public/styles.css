@@ -391,8 +391,10 @@ body {
 
 /* 寬表／大圖／對稱主頁路由：強制兩欄並隱藏右欄，釋放 320px 給寬表與主舞台 */
 @media (min-width: 1181px) {
+  /* Q4 之後不再有 data-route="tracker"：推介追蹤是 #/screen 的第三個
+     標籤，dispatch 給的是 data-route="screen"。原本那三條 tracker 選擇器
+     與 screen 的規則完全重複，留著只會讓人以為還有一個獨立路由。 */
   .workbench[data-route="screen"],
-  .workbench[data-route="tracker"],
   .workbench[data-route="rrg"],
   .workbench[data-route="home"],
   /*
@@ -409,7 +411,6 @@ body {
     grid-template-columns: 300px minmax(0, 1fr);
   }
   .workbench[data-route="screen"] #railRight,
-  .workbench[data-route="tracker"] #railRight,
   .workbench[data-route="rrg"] #railRight,
   .workbench[data-route="home"] #railRight,
   .workbench[data-route="detail"] #railRight,
@@ -427,7 +428,6 @@ body {
     grid-template-columns: clamp(240px, 19vw, 280px) minmax(0, 1fr) clamp(240px, 19vw, 280px);
   }
   .workbench[data-route="screen"],
-  .workbench[data-route="tracker"],
   .workbench[data-route="rrg"],
   .workbench[data-route="home"] {
     grid-template-columns: clamp(240px, 19vw, 280px) minmax(0, 1fr);
@@ -11599,6 +11599,61 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
    :where([hidden]){display:none!important}，不另寫 display:none。 */
 .sc-panel > .card:first-child,
 .sc-panel > section:first-child { margin-top: 14px; }
+
+/* ================================================================
+   跳空突破候選池：摺疊區（Q4）
+   ================================================================
+   ── 為什麼長得跟 .card 一樣 ──────────────────────────────────
+   它不是新元件，只是把原本的第二個標籤「收起來」。若給它一套新長相，
+   使用者會以為那是另一種東西。所以外框、圓角、陰影全部沿用 .card，
+   只多一個 summary 列（主標＋副標，格式與 .sc-tab 一致）。
+
+   ── 為什麼用 <details> 而不是 JS 切 class ─────────────────────
+   原生 details 的展開／收起由瀏覽器負責：鍵盤（Enter/Space）、
+   螢幕閱讀器（aria-expanded 自動維護）、列印、find-in-page 全部
+   不用另外實作，也不會與標籤的 hidden 邏輯打架。JS 只需要監聽
+   toggle 事件決定「要不要開始掃描」。
+
+   ── 展開指示為什麼用 CSS 三角形 ──────────────────────────────
+   ▸／▾ 這種字元在不同字型下寬度與基線都不一致，會讓 summary 的
+   基線跳動。用 border 畫的箭頭沒有這個問題，而且能配合 prefers-reduced-motion。 */
+.sc-fold {
+  margin-top: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.sc-fold-sum {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  padding: 14px 16px; cursor: pointer; list-style: none;
+}
+.sc-fold-sum::-webkit-details-marker { display: none; }
+.sc-fold-sum:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.sc-fold-t { font-size: 14.5px; font-weight: 700; color: var(--text); letter-spacing: .2px; }
+.sc-fold-s { font-size: 11.5px; color: var(--text-3); }
+.sc-fold-sum::after {
+  content: ''; margin-left: auto; align-self: center;
+  width: 7px; height: 7px; flex: none;
+  border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3);
+  transform: rotate(45deg) translate(-1px, -1px);
+  transition: transform .18s;
+}
+.sc-fold[open] > .sc-fold-sum::after { transform: rotate(225deg) translate(-2px, -2px); }
+.sc-fold[open] > .sc-fold-sum { border-bottom: 1px solid var(--border); }
+.sc-fold-body { padding: 0 16px 16px; }
+.sc-fold-body > .card:first-child,
+.sc-fold-body > section:first-child { margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .sc-fold-sum::after { transition: none; }
+}
+/* 窄螢幕：副標換行到主標下方，不要與箭頭搶同一行 */
+@media (max-width: 640px) {
+  .sc-fold-sum { padding: 12px 14px; }
+  .sc-fold-s { flex: 1 1 100%; font-size: 11px; }
+  .sc-fold-body { padding: 0 12px 12px; }
+}
 
 /* 「還沒有結果」空檯面。
    存在的理由：結果卡在第一次篩選前是 hidden 的，若面板裡什麼都沒有，

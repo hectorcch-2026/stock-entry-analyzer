@@ -1,5 +1,5 @@
 /**
- * P3 篩選頁 — 三標籤結構與舊路由搬遷回歸測試
+ * Q4 篩選頁 — 三標籤結構（候選結果／環境與漏斗／推介追蹤）與舊路由搬遷回歸測試
  * ================================================================
  *
  * ── 這支測試在防什麼 ────────────────────────────────────────
@@ -74,13 +74,13 @@ function ok(cond, name, detail) {
       };
     });
     ok(tabs.count === 3, '篩選頁有三個標籤', `${tabs.count} 個`);
-    ok(tabs.keys.join() === 'results,vcp,cond', '標籤鍵與順序正確', tabs.keys.join(','));
-    ok(tabs.labels.join('/') === '篩選結果/跳空突破候選/篩選條件',
-      '標籤文字正確', tabs.labels.join('/'));
+    ok(tabs.keys.join() === 'results,cond,tracker', '標籤鍵與順序正確（Q4）', tabs.keys.join(','));
+    ok(tabs.labels.join('/') === '候選結果/環境與漏斗/推介追蹤',
+      '標籤文字正確（規格 Q4）', tabs.labels.join('/'));
     ok(tabs.panels.length === 3 && tabs.panels.every((p) => /^panel-sc-/.test(p)),
       '三個面板都存在', tabs.panels.join(','));
     ok(tabs.activeTab === 'results' && tabs.activePanel.join() === 'panel-sc-results',
-      '預設停在「篩選結果」，且只顯示一個面板', `${tabs.activeTab} / ${tabs.activePanel.join(',')}`);
+      '預設停在「候選結果」，且只顯示一個面板', `${tabs.activeTab} / ${tabs.activePanel.join(',')}`);
     /*
      * 鉤子不得共用。視覺樣式可以複製，選擇器不能——
      * .sub-tab 被 verify-subtabs 鎖在 4 個，.home-tab 被 e2e-home
@@ -88,7 +88,28 @@ function ok(cond, name, detail) {
      */
     ok(tabs.subTabs === 4 && tabs.homeTabs === 3,
       '三套分頁鉤子互不干擾', `sub=${tabs.subTabs} home=${tabs.homeTabs}`);
-    ok(tabs.inNav === 0, '導覽列不再有「跳空突破池」（已併入篩選頁）', `${tabs.inNav} 個`);
+    ok(tabs.inNav === 0, '導覽列不再有「跳空突破池」', `${tabs.inNav} 個`);
+
+    /*
+     * Q4：跳空突破候選不再是標籤，改成候選結果底部的摺疊區。
+     * 這條斷言守的是「摺疊 ≠ 刪除」：區塊必須存在、預設收起、
+     * 而且卡片數量與摺疊前一致（見 F 段）。
+     * 為什麼要驗「預設收起」：若預設展開，一進站就會自動掃 500 檔，
+     * 使用者得等 1–2 分鐘才看得到今日名單——那正是 Q4 要修的問題。
+     */
+    const fold = await page.evaluate(() => {
+      const f = document.getElementById('scVcpFold');
+      return {
+        exists: !!f,
+        open: f ? f.open : null,
+        inResults: f ? document.getElementById('panel-sc-results').contains(f) : false,
+        hasBody: !!(f && f.querySelector('#panel-sc-vcp')),
+      };
+    });
+    ok(fold.exists, '候選池摺疊區 #scVcpFold 存在');
+    ok(fold.open === false, '摺疊區預設收起（不自動掃 500 檔）', `open=${fold.open}`);
+    ok(fold.inResults, '摺疊區在「候選結果」面板內');
+    ok(fold.hasBody, '摺疊區內仍有 #panel-sc-vcp 容器（舊測試鉤子沒斷）');
 
     /* ════════════ B. 標籤列在首屏，表單收在「篩選條件」裡（規格 §5.1）════════════ */
     console.log('\nB. 版面位置');
@@ -117,7 +138,7 @@ function ok(cond, name, detail) {
     ok(layout.barIsFirst, '標籤列是 viewScreen 的第一個元素', `first=${layout.barIsFirst}`);
     ok(layout.barTop < layout.vh, '標籤列在首屏內可見',
       `bar@${layout.barTop} < 視窗高 ${layout.vh}`);
-    ok(layout.formInCond, '篩選表單收在「篩選條件」標籤內', `inside=${layout.formInCond}`);
+    ok(layout.formInCond, '篩選表單收在「環境與漏斗」標籤內', `inside=${layout.formInCond}`);
 
     /*
      * 表單高度要在「切到條件頁之後」量。
@@ -138,7 +159,7 @@ function ok(cond, name, detail) {
 
     /* ════════════ C. 切標籤：面板、hash、aria 全部同步 ════════════ */
     console.log('\nC. 標籤切換');
-    for (const [key, hash] of [['vcp', '#/screen?tab=vcp'], ['cond', '#/screen?tab=cond'], ['results', '#/screen']]) {
+    for (const [key, hash] of [['cond', '#/screen?tab=cond'], ['tracker', '#/screen?tab=tracker'], ['results', '#/screen']]) {
       await page.click(`.sc-tab[data-sctab="${key}"]`);
       await page.waitForTimeout(320);
       const s = await page.evaluate(() => {
@@ -174,19 +195,20 @@ function ok(cond, name, detail) {
       visible: [...document.querySelectorAll('.sc-panel')].filter((p) => !p.hidden).map((p) => p.id),
     }));
     ok(deep.active === 'cond' && deep.visible.join() === 'panel-sc-cond',
-      '直接開 ?tab=cond 會落在「篩選條件」', `${deep.active} / ${deep.visible.join(',')}`);
+      '直接開 ?tab=cond 會落在「環境與漏斗」', `${deep.active} / ${deep.visible.join(',')}`);
     ok(deep.hash === '#/screen?tab=cond', '深連結的 hash 不被改寫', deep.hash);
 
     /* ════════════ E. 舊路由 #/vcp 導向新位置 ════════════ */
     console.log('\nE. 舊路由搬遷');
     await page.goto(BASE + '/#/vcp', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#screenForm', { state: 'attached', timeout: 60000 });
-    await page.waitForTimeout(1200);
+    await page.waitForTimeout(1600);
     const legacy = await page.evaluate(() => ({
       hash: location.hash,
       active: (document.querySelector('.sc-tab.is-active') || {}).getAttribute
         ? document.querySelector('.sc-tab.is-active').getAttribute('data-sctab') : null,
       viewShown: !document.getElementById('viewScreen').hidden,
+      foldOpen: (document.getElementById('scVcpFold') || {}).open,
       navActive: (document.querySelector('#mainNav .nav-item.active') || {}).getAttribute
         ? document.querySelector('#mainNav .nav-item.active').getAttribute('data-route') : null,
     }));
@@ -194,14 +216,47 @@ function ok(cond, name, detail) {
      * 舊書籤、通知信、外部 cron 都還帶著 #/vcp。導覽項目雖然移除了，
      * 但這條連結**不能**掉到空白頁——那是最不會有人回報的錯誤
      * （使用者以為功能被刪了）。
+     *
+     * Q4 之後 #/vcp 的落點變了：它不再對應一個標籤，而是
+     * 「候選結果 + 展開候選池」。所以驗的是 active === 'results'
+     * 且摺疊區已展開——使用者看到的仍然是同一份候選清單。
      */
     ok(legacy.hash === '#/screen?tab=vcp', '舊的 #/vcp 導向 #/screen?tab=vcp', legacy.hash);
-    ok(legacy.active === 'vcp' && legacy.viewShown,
-      '導向後停在「跳空突破候選」且頁面顯示', `${legacy.active} / shown=${legacy.viewShown}`);
+    ok(legacy.active === 'results' && legacy.viewShown,
+      '導向後停在「候選結果」且頁面顯示', `${legacy.active} / shown=${legacy.viewShown}`);
+    ok(legacy.foldOpen === true, '舊連結自動展開候選池（不必使用者自己找）', `open=${legacy.foldOpen}`);
     ok(legacy.navActive === 'screen', '左側導覽高亮在「篩選」', String(legacy.navActive));
+
+    /* ════════════ E2. 舊路由 #/tracker 導向第三個標籤 ════════════ */
+    console.log('\nE2. 舊路由 #/tracker');
+    await page.goto(BASE + '/#/tracker', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(2200);
+    const legacyTrk = await page.evaluate(() => ({
+      hash: location.hash,
+      active: (document.querySelector('.sc-tab.is-active') || {}).getAttribute
+        ? document.querySelector('.sc-tab.is-active').getAttribute('data-sctab') : null,
+      visible: [...document.querySelectorAll('.sc-panel')].filter((p) => !p.hidden).map((p) => p.id),
+      trackerH: Math.round((document.getElementById('trackerRoot') || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height),
+      navActive: (document.querySelector('#mainNav .nav-item.active') || {}).getAttribute
+        ? document.querySelector('#mainNav .nav-item.active').getAttribute('data-route') : null,
+    }));
+    /*
+     * 通知信與書籤同樣帶著 #/tracker。Q4 把它從獨立容器收成第三個標籤，
+     * 轉址若漏了，那些連結會落到 parseHash 的預設分支（看盤工作台），
+     * 使用者會以為推介帳本被刪掉。
+     */
+    ok(legacyTrk.hash === '#/screen?tab=tracker', '舊的 #/tracker 導向 #/screen?tab=tracker', legacyTrk.hash);
+    ok(legacyTrk.active === 'tracker', '導向後停在「推介追蹤」標籤', String(legacyTrk.active));
+    ok(legacyTrk.visible.join() === 'panel-sc-tracker', '只顯示推介追蹤面板', legacyTrk.visible.join(','));
+    ok(legacyTrk.trackerH > 200, '推介帳本有實際版面（不是空白）', `${legacyTrk.trackerH}px`);
+    ok(legacyTrk.navActive === 'screen', '左側導覽仍高亮在「篩選」', String(legacyTrk.navActive));
 
     /* ════════════ F. 內容一個都沒少 ════════════ */
     console.log('\nF. 內容保留（搬家不是刪除）');
+    /* 回到 #/vcp 讓摺疊區處於展開狀態再量——收起時高度必然是 0，
+       量到的 0 不代表內容不見。 */
+    await page.goto(BASE + '/#/vcp', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1600);
     const vcp = await page.evaluate(() => {
       const p = document.getElementById('panel-sc-vcp');
       const cards = p ? p.querySelectorAll('.card') : [];
@@ -245,7 +300,7 @@ function ok(cond, name, detail) {
         ? document.querySelector('.sc-tab.is-active').getAttribute('data-sctab') : null,
       hash: location.hash,
     }));
-    ok(during.active === 'results', '按下篩選後自動切回「篩選結果」', String(during.active));
+    ok(during.active === 'results', '按下篩選後自動切回「候選結果」', String(during.active));
     ok(during.hash === '#/screen', '切回後 hash 也回到 #/screen', during.hash);
 
     /* ════════════ H. 幾何：不溢出、標籤可點 ════════════ */

@@ -344,9 +344,9 @@ t('E3 每個導航都接到真實頁面，且不含已搬移的財報', () => {
      *   任一項漏掉，導覽列上的「主頁」就會指向一個切不過去的路由。
      */
     home: 'viewHome',
-    predict: 'viewChart', screen: 'viewScreen', tracker: 'viewTracker',
+    predict: 'viewChart', screen: 'viewScreen', tracker: 'viewScreen',
     macro: 'viewMacro', rrg: 'viewRrg', watch: 'viewWatch',
-    vcp: 'viewVcp', confluence: 'viewConfluence',
+    vcp: 'viewScreen', confluence: 'viewConfluence',
   };
   const common = read('public/common.js');
 
@@ -383,16 +383,20 @@ t('E3 每個導航都接到真實頁面，且不含已搬移的財報', () => {
     '導航仍把財報當獨立入口（財報屬於個股模塊，不該另立選單）');
 
   /* P2：頂欄收斂為 4 個主入口後，版塊輪動與推介追蹤不再各佔一顆。
-     覆蓋深度不能因此下降——改驗「它仍然可達，而且是從母入口那一頁
-     的子頁膠囊進去的」：① #viewRrg / #viewTracker 容器還在、
-     ② 母頁（#viewMacro / #viewScreen）有一組指向它的 .seg-nav 連結、
-     ③ 路由仍在 common.js 註冊。三條都成立才算「收斂但沒弄丟」。 */
+     覆蓋深度不能因此下降——改驗「它仍然可達」：
+     ① 版塊輪動仍從母頁的子頁膠囊進去（#viewRrg 容器 + href="#/rrg"）；
+     ② 推介追蹤在 Q4 之後從「獨立容器」再降一級，變成篩選頁的第三個
+        標籤，所以驗的是 #panel-sc-tracker 容器 + data-sctab="tracker"
+        的標籤按鈕（子頁膠囊已移除，見 index.html 的說明）；
+     ③ 路由仍在 common.js 註冊（舊連結靠它轉址）。
+     三條都成立才算「收斂但沒弄丟」。 */
   ok(visible.length === 4, `頂欄應為 4 個主入口，實際 ${visible.length}`);
   ok(html.includes('id="viewRrg"'), '版塊輪動容器 #viewRrg 不見了');
   ok(/href="#\/rrg"/.test(html), '找不到任何指向 #/rrg 的入口（子頁膠囊掉了就真的走不到）');
-  ok(/href="#\/tracker"/.test(html), '找不到任何指向 #/tracker 的入口');
+  ok(html.includes('id="panel-sc-tracker"'), '推介追蹤面板 #panel-sc-tracker 不見了');
+  ok(/data-sctab="tracker"/.test(html), '找不到推介追蹤標籤（標籤掉了就真的走不到）');
   ok(/if \(head === 'rrg'\)/.test(common), 'common.js 不再註冊 rrg 路由');
-  ok(/if \(head === 'tracker'\)/.test(common), 'common.js 不再註冊 tracker 路由');
+  ok(/if \(head === 'tracker'\)/.test(common), 'common.js 不再註冊 tracker 路由（舊連結會失效）');
 });
 
 t('E4 宏觀導航指向 #/macro（不帶代碼）', () => {

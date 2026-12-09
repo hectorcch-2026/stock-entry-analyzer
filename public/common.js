@@ -367,6 +367,11 @@
      *   落到 parseHash 的預設分支（predict），使用者會以為東西不見了。
      */
     if (head === 'vcp') return { name: 'vcp', symbol: null, query: query };
+    /*
+     * #/tracker ── Q4 之後與 #/vcp 同一個處境：舊路由，dispatch 會
+     * 改寫成 #/screen?tab=tracker。仍然解析成 name:'tracker' 而不是
+     * 直接回 screen，理由見 redirectTracker() 的註解。
+     */
     if (head === 'tracker') return { name: 'tracker', symbol: null, query: query };
     if (head === 'watch') return { name: 'watch', symbol: null, query: query };
     if (head === 'rrg') return { name: 'rrg', symbol: null, query: query };
@@ -534,14 +539,12 @@
     var home = document.getElementById('viewHome');
     var chart = document.getElementById('viewChart');
     var screen = document.getElementById('viewScreen');
-    var tracker = document.getElementById('viewTracker');
     var macro = document.getElementById('viewMacro');
     var rrgView = document.getElementById('viewRrg');
     var watch = document.getElementById('viewWatch');
     if (home) home.hidden = name !== 'home';
     if (chart) chart.hidden = name !== 'chart';
     if (screen) screen.hidden = name !== 'screen';
-    if (tracker) tracker.hidden = name !== 'tracker';
     if (macro) macro.hidden = name !== 'macro';
     if (rrgView) rrgView.hidden = name !== 'rrg';
     if (watch) watch.hidden = name !== 'watch';
@@ -571,6 +574,27 @@
    */
   function redirectVcp() {
     var target = '#/screen?tab=vcp';
+    if (String(location.hash) === target) return false;
+    if (location.replace) location.replace(String(location.pathname) + String(location.search) + target);
+    else location.hash = target;
+    return true;
+  }
+
+  /**
+   * #/tracker → #/screen?tab=tracker（規格 Q4）
+   *
+   * 與 #/vcp 同一個模式：推介追蹤從「獨立容器 #viewTracker」變成
+   * 篩選頁的第三個標籤，但通知信、書籤、以及站內舊連結都還帶著
+   * #/tracker。不轉址的後果是那些連結落到 parseHash 的預設分支
+   * （看盤工作台），使用者會以為推介帳本被刪了。
+   *
+   * 為什麼保留 name:'tracker' 而不在 parseHash 就謊報成 screen：
+   *   同 #/vcp 的理由——dispatch 要能分辨「這是舊連結」，才能把
+   *   網址改寫成新格式。replace 不留下歷史紀錄，按上一頁會回到
+   *   使用者真正來的地方。
+   */
+  function redirectTracker() {
+    var target = '#/screen?tab=tracker';
     if (String(location.hash) === target) return false;
     if (location.replace) location.replace(String(location.pathname) + String(location.search) + target);
     else location.hash = target;
@@ -613,6 +637,19 @@
       r = { name: 'screen', symbol: null, query: { tab: 'vcp' } };
     }
 
+    /*
+     * #/tracker → #/screen?tab=tracker（Q4：推介追蹤成為第三個標籤）
+     *
+     * 與 #/vcp 同一個處理順序：先轉址、這一輪就結束，下一輪由
+     * hashchange 接手。轉址失敗（location.replace 被擋）時降級成
+     * screen + tab=tracker，內容至少能看，不會停在一個已不存在的
+     * 容器上。
+     */
+    if (r.name === 'tracker') {
+      if (redirectTracker()) return;
+      r = { name: 'screen', symbol: null, query: { tab: 'tracker' } };
+    }
+
     /* #/stock/ → #/detail/ 同上：轉址後這一輪結束，下一輪由 hashchange 接手。 */
     if (r.fromStock && redirectStock(r.symbol)) return;
 
@@ -621,9 +658,8 @@
 
     var view = r.name === 'home' ? 'home'
       : r.name === 'screen' ? 'screen'
-      : (r.name === 'tracker' ? 'tracker'
-        : (r.name === 'macro' ? 'macro'
-          : (r.name === 'rrg' ? 'rrg' : (r.name === 'watch' ? 'watch' : 'chart'))));
+      : (r.name === 'macro' ? 'macro'
+        : (r.name === 'rrg' ? 'rrg' : (r.name === 'watch' ? 'watch' : 'chart')));
     showView(view);
     setActiveNav(r.name);
     if (SA.pulse && typeof SA.pulse.syncRightRail === 'function') {

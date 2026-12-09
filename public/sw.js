@@ -1131,8 +1131,50 @@
  *     fromPick / addedAt。分組只是多一個 groupId 欄位，不重塑 items。
  *     若為了分組去改 items 的形狀，四個模組會同時壞掉，而且症狀各異
  *     ——左欄空白、首頁清單消失、推介頁按鈕狀態錯亂。
+ * v1.0.84（Q4 · 篩選頁三頁籤重構：候選結果／環境與漏斗／推介追蹤）
+ *   · 標籤列換成規格 Q4 的三個：`候選結果` / `環境與漏斗` / `推介追蹤`。
+ *   · 跳空突破候選不再是標籤，降級為「候選結果」底部的摺疊區
+ *     （#scVcpFold > #panel-sc-vcp），展開才掃描。
+ *   · 推介追蹤從獨立容器 #viewTracker 收成第三個標籤
+ *     （#panel-sc-tracker > #trackerRoot）。
+ *   · 兩組「同區其他頁」子頁膠囊（.seg-nav）一併移除：標籤列已涵蓋全部。
+ *   · 舊路由 #/vcp 與 #/tracker 都轉址到 #/screen?tab=…，一個都沒斷。
+ *   · index.html / styles.css / screen.js / common.js / tracker.js 皆變動
+ *     → 必須升版，否則既有使用者會繼續跑舊殼（舊殼只有三個舊標籤，
+ *       點不到推介追蹤，也找不到候選池）。
+ *
+ *   ── 為什麼候選池是「摺疊」而不是「刪除」 ──────────────────
+ *   它與候選結果不是同一份資料：結果表是 /api/screen 的一次篩選
+ *   （毫秒級），候選池是 500 檔 × 5 年日線的獨立掃描（1–2 分鐘）。
+ *   兩者不能互換，刪掉就是刪功能。但把它留在標籤列上，等於讓
+ *   「只想看今日名單」的人每次都要面對一個 1–2 分鐘的入口。
+ *   摺疊是唯一同時滿足「不刪功能」與「3 個標籤」的解法。
+ *
+ *   ── 為什麼摺疊區預設收起，而不是展開但延後載入 ────────────
+ *   展開的摺疊區在視覺上仍佔一大塊高度，而且使用者會預期「展開的
+ *   東西就是已經載入的東西」。收起時它只佔 52px（一行 summary），
+ *   展開才觸發 SA._vcpEnter()——語意與行為一致，不必解釋。
+ *
+ *   ── 舊連結的兩種落點（都驗過，見 tests/e2e-screen-tabs.cjs） ──
+ *   #/vcp     → #/screen?tab=vcp     → 候選結果 ＋ 自動展開候選池
+ *   #/tracker → #/screen?tab=tracker → 推介追蹤標籤
+ *   前者刻意不直接轉到 #/screen：使用者點的是「我要看跳空突破候選」，
+ *   只把他丟到候選結果、要他自己在頁尾找摺疊區，舊連結等於半失效。
+ *
+ *   ── 這一版動到的驗收契約（不是「改測試讓它變綠」） ──────────
+ *   · e2e-screen-tabs：標籤鍵 results,cond,tracker、標籤文字、
+ *     #/vcp 的落點改成 results + foldOpen、新增 #/tracker 轉址段。
+ *   · e2e-vcp：activeTab 由 'vcp' 改 'results'，並加驗摺疊區已展開。
+ *   · e2e-tracker：容器 #viewTracker → #panel-sc-tracker，
+ *     子頁膠囊斷言改成「標籤選中」斷言。
+ *   · e2e-macro：tracker 入口計數由 a[href="#/tracker"] 改成
+ *     [data-sctab="tracker"]（站內已不再產生舊連結）。
+ *   · verify-blocks：viewScreen 8/3 → 11/3，移除 viewTracker 那行。
+ *     總數 43 不變——原本記在 viewTracker 的 3 個 H2 只是換一行記，
+ *     任何一張卡被刪，總數一樣會掉。
+ *
  * ============================================================ */
-const VERSION = 'v1.0.83';
+const VERSION = 'v1.0.84';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
