@@ -889,6 +889,24 @@
     if (document.body.classList.contains('detail-mode') && data.meta.symbol) {
       var want = '#/detail/' + encodeURIComponent(data.meta.symbol);
       if (location.hash !== want) history.replaceState(null, '', '#' + want.slice(1));
+      /*
+       * 麵包屑也要在這裡補一次，不能只靠 onDetail()。
+       *
+       * 為什麼：這一行 replaceState **不會**觸發 hashchange，所以
+       * 路由的 onDetail() 不會被叫到。而在詳情頁上直接改搜尋框換標的
+       * （使用者最自然的操作）走的正是這條路：
+       *     onDetail 不再執行 → 麵包屑停在上一檔。
+       * 實測症狀：^SOX 頁面上輸入 AAPL 送出，圖與 hash 都換成 AAPL 了，
+       * 麵包屑卻還寫「^SOX　指數詳情」——畫面上的字否認畫面做的事，
+       * 而且否認得很具體（連「指數」都還留著）。
+       *
+       * 放在 applyAnalyzeData 而不是 analyze() 的成功分支，理由與下面
+       * rangeAnalysis 相同：這裡同時涵蓋「網路成功」與「快取命中」。
+       * 用 data.meta.symbol（正規化後的實際代碼）而不是使用者輸入字串，
+       * 這樣 VIX 被改指到 ^VIX 時，麵包屑顯示的才是真正載入的那一檔。
+       */
+      var crumbEl = $('detailCrumb');
+      if (crumbEl) crumbEl.textContent = detailCrumbText(data.meta.symbol);
     }
     render(data);
     /*
@@ -8101,7 +8119,7 @@
      * 寧可截尾也不折成兩行）。截尾之後「Tencent Holdings Li…」看不出是
      * 哪一檔，所以完整名稱必須留在 title 屬性裡，滑鼠停留可讀。
      *
-     * ⚠ 兩個分支都要設，包括下面 subEl 為 null 的早期 return ——
+     * ⚠ 兩個分支都要設，包括上面 subEl 為 null 的早期 return ——
      *   漏掉任一條，「省略號 + 沒有 tooltip」就會同時發生在最窄的版面，
      *   而那正好是最需要 tooltip 的時候。
      */
@@ -9293,6 +9311,33 @@
   }
 
   /**
+   * 詳情頁麵包屑的文字。
+   *
+   * 為什麼需要這個函式，而不是沿用原本的 `sym + '　個股詳情'`：
+   *   主圖合一（D20261209）之後，詳情頁不再只承載個股。#cockpit 的
+   *   指數列（標普 500／納斯達克 100／道瓊／費半／VIX）點下去走的是
+   *   `#/detail/^GSPC`，標的本身已經是指數。此時麵包屑若照舊寫
+   *   「^GSPC　個股詳情」，就是**用畫面上的字否認畫面做的事**——
+   *   使用者剛從「標普 500」那一列點進來，卻被告知這是「個股」。
+   *
+   * 判準取 `^` 前綴而不是查表：
+   *   · `^` 是 Yahoo 的指數命名慣例（^GSPC / ^NDX / ^DJI / ^SOX / ^VIX），
+   *     後端 normalizeSymbol() 也是用它放行指數（見 server.js 的指數分支），
+   *     所以判準與「什麼東西會被當成指數送進 analyze()」完全一致。
+   *   · 不寫死 INDICES 清單，是因為使用者可以直接在搜尋框輸入 ^RUT 這類
+   *     不在 cockpit 指數列裡的代碼。查表會讓那些代碼退回「個股詳情」，
+   *     但 `^` 前綴不會漏。
+   *
+   * 間距用全形空格（U+3000），與改動前一致——既有 e2e 雖只斷言
+   * 「包含代碼」，但沒必要為了重構去動視覺節奏。
+   */
+  function detailCrumbText(sym) {
+    var s = String(sym == null ? '' : sym).trim();
+    if (!s) return '個股詳情';
+    return s + (/^\^/.test(s) ? '　指數詳情' : '　個股詳情');
+  }
+
+  /**
    * 只有「確定在看某一檔」時才顯示研究按鈕。
    *
    * 直接導到 #/detail/（沒有代碼）時，返回列仍會顯示，但那時按
@@ -10266,7 +10311,7 @@
         // 麵包屑要說清楚「現在在看哪一檔」，否則從選股結果點進來後
         // 使用者無從確認自己點的是不是那一列。
         var crumb = $('detailCrumb');
-        if (crumb) crumb.textContent = symbol + '　個股詳情';
+        if (crumb) crumb.textContent = detailCrumbText(symbol);
         // 進入詳情模式 ⇒ 有明確標的，研究按鈕可以出現
         syncDetailResearchBtn();
         /*
@@ -10311,7 +10356,7 @@
       $('detailBar').hidden = false;
       document.body.classList.add('detail-mode');
       var crumb0 = $('detailCrumb');
-      if (crumb0) crumb0.textContent = sym + '　個股詳情';
+      if (crumb0) crumb0.textContent = detailCrumbText(sym);
       syncDetailResearchBtn();
       // 先手動切到 detail 路由，再由 router 觸發查詢（避免重複請求）
       if (!/^#\/(?:detail|stock)\//.test(location.hash)) {

@@ -1753,7 +1753,7 @@
  * app.js / styles.css / index.html 都在 SHELL_ASSETS（cache-first），
  * 不升版一律不會生效。
  * ============================================================ */
-const VERSION = 'v1.0.93';
+const VERSION = 'v1.0.85';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

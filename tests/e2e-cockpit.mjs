@@ -48,7 +48,19 @@ function makeAnalyze(sym) {
   return d;
 }
 
-const INDICES = ['ES=F', 'NQ=F', 'YM=F', '^SOX', '^VIX'];
+/*
+ * 右欄股指列用的代碼。
+ *
+ * ── 為什麼是現貨指數而不是期貨（D20261209）───────────────────
+ * 原本是 ES=F / NQ=F / YM=F（CME 期貨）。改成現貨 ^GSPC / ^NDX / ^DJI
+ * 是因為主圖合一：同一組代碼要能同時餵 /api/quote（報價）與
+ * /api/analyze（主圖分析）。期貨的 `=` 會讓 analyze 回 INVALID_FORMAT，
+ * 進不了主圖。
+ *
+ * ⚠ 這份清單必須與 public/cockpit.js 的 INDICES 保持一致，
+ *   否則 mock 的報價與畫面實際請求的 symbol 對不上，整列會掉成「…」。
+ */
+const INDICES = ['^GSPC', '^NDX', '^DJI', '^SOX', '^VIX'];
 
 async function installMocks(page) {
   await page.route('**/api/**', async (route) => {

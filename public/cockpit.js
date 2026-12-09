@@ -31,16 +31,24 @@
    `sa.cockpit.left`（工具欄展開與否）
    `sa.cockpit.theater`（加寬）
 
-   ── 已知規格衝突（G1 需裁示，見報告）─────────────────────
-   派工單 P0-2 要求「點 ES／NQ／SOX／VIX → 載入同一張主圖」，
-   並註明「後端不用改」。實測不成立：`/api/analyze?symbol=ES=F`
-   直接回 `INVALID_FORMAT`（連代碼格式驗證都過不了），而
-   `drawChart()` 需要完整 analyze payload（levels／buyZone／pred
-   / meta），無法用純 OHLC 餵進去。
-   → 本版先把股指列做成**報價＋Sparkline**（P0-4 的要求），
-     點擊走既有的首頁指數圖（`SA.homeKline.selectKey`），
-     不在主圖上假裝合一。真正的合一需要後端放寬 symbol 驗證，
-     或 app.js 新增「外部序列」渲染模式，屬下一單。
+   ── 主圖合一（D20261209 已解決，回饋 #1 / #3 / #14）──────
+   派工單 P0-2 原本要求「點 ES／NQ／SOX／VIX → 載入同一張主圖」，
+   當時判定不成立，理由是：
+     ① `/api/analyze?symbol=ES=F` 回 INVALID_FORMAT（`=` 不在字符集）
+     ② drawChart 需要完整 analyze payload，無法用純 OHLC 餵進去
+   所以當時退而求其次，把股指列做成「報價＋Sparkline」，點擊跳首頁
+   指數圖 —— 但這正是使用者抱怨的來源：跳過去之後**兩張圖上下疊著**，
+   個股主圖沒有讓位，眼睛看到的仍是上面那張。
+
+   現在兩個障礙都已排除：
+     ① 已放行 `^` 前綴的指數代碼（^VIX / ^GSPC / ^IXIC…）
+     ② 現貨指數的 analyze 回傳與個股同構：250 根日線、3 支撐、
+        3 壓力、買區、預測、評分一應俱全（實測 ^GSPC）
+   於是改用現貨指數代碼（^GSPC / ^NDX / ^DJI），**同一個代碼同時
+   支援報價與主圖分析**，點股指直接走 `#/detail/<指數>`，在原本那個
+   主圖位置換內容，不再新增第二張圖。
+   ⚠ 代價：期貨含盤前盤後、有基差，現貨只有交易時段。價格數字不同，
+     故列名由「標普 500 期貨」改為「標普 500」，不冒充期貨。
    =================================================== */
 (function () {
   'use strict';
@@ -806,8 +814,8 @@
         for (var i = 0; i < list.length; i += 1) {
           var q = list[i];
           if (q && q.symbol) map[q.symbol] = q;
-          /* 上游對 `^SOX` / `ES=F` 偶爾回正規化後的不同寫法，
-             大小寫與去掉 ^ 都對一次，避免整列掉成「…」。 */
+          /* 上游對 `^SOX` / `^GSPC` 這類指數偶爾回正規化後的不同寫法
+             （大小寫、或去掉 ^），多記一份大寫鍵，避免整列掉成「…」。 */
           if (q && q.symbol) map[String(q.symbol).toUpperCase()] = q;
         }
         S.quotes = map;
@@ -991,14 +999,58 @@
         if (!t || !t.getAttribute) return;
         var key = t.getAttribute('data-ck-index');
         if (!key) return;
-        /* 主圖合一未接通（見檔頭 §已知規格衝突）→ 走既有的指數圖，
-           至少讓「點了要有反應」成立，且看到的是同一組資料源。
-           這裡同樣必須是 #/predict：#homeKline 掛在 #viewChart 內，
-           導到 #/home 會被 showView 連父容器一起隱藏（見上方同段說明）。 */
-        SA.navigate('#/predict');
-        if (window.SA && SA.homeKline && typeof SA.homeKline.selectKey === 'function') {
-          SA.homeKline.selectKey(key);
+
+        /*
+         * ══════════════════════════════════════════════════════════
+         *  主圖合一（D20261209，回饋 #1 / #3 / #14）
+         * ══════════════════════════════════════════════════════════
+         * 使用者原話：
+         *   #3「之前也有提過股指不要用上下層圖表來做，請修正」
+         *   #1「右邊的股指點選後回主頁就不是顯示該指數的內容」
+         *
+         * ── 舊版錯在哪 ────────────────────────────────────────
+         * 舊版是 `SA.navigate('#/predict')` ＋ `homeKline.selectKey()`。
+         * 那讓「點了有反應」，但實測（1528×742）的結果是：
+         *
+         *     hash        → #/predict
+         *     #cockpitChart → y=136, 高 355   ← 個股主圖還在
+         *     #homeKline    → y=773, 高 541   ← 指數圖疊在下面
+         *
+         * 於是頁面上**同時掛著兩張獨立的 K 線圖**，一上一下。
+         * 使用者眼睛看到的仍是上面那張個股圖，所以「點股指看不到
+         * 指數內容」——導航其實成功了，是圖沒有讓位。
+         *
+         * ── 現在怎麼做 ────────────────────────────────────────
+         * 不再跳去另一個圖表，而是**在原本那個主圖位置直接換內容**：
+         * 走既有的 #/detail/<指數代碼> 路由。
+         *
+         * 為什麼是 detail 路由而不是新介面：
+         *   · `onDetail(sym)` 已經把該做的事全做完了——收起首頁指數圖、
+         *     設麵包屑、body.detail-mode、呼叫 analyze(sym)。
+         *   · `analyze()` 會用 replaceState 把 hash 對齊實際代碼，
+         *     所以網址、重新整理、上一頁全部自然正確。
+         *   · 主圖、圖層、框選、__geom 契約全部照舊運作，因為它們
+         *     本來就綁在同一個 #priceChart 上，只是換了資料。
+         *
+         * 換言之：**不新增圖表、不搬家、不動契約**，只是把「跳去
+         * 另一張圖」改成「在同一張圖換標的」。這才是使用者要的合一。
+         *
+         * ⚠ 代碼必須是現貨指數（^GSPC 等），不能是期貨（ES=F）：
+         *   ES=F 含 `=`，/api/analyze 會回 INVALID_FORMAT。
+         *   這是 INDICES 從期貨改成現貨的原因（見上方註解）。
+         */
+        var it = null;
+        for (var i = 0; i < INDICES.length; i += 1) {
+          if (INDICES[i].key === key) { it = INDICES[i]; break; }
         }
+        if (!it) return;
+
+        /* 已經在看這一檔就不重複查詢（onDetail 內部也會擋，這裡先擋
+           是為了避免多一次 navigate 造成的 hash 閃動）。 */
+        var cur = document.querySelector('.ck-quote-sym');
+        if (cur && String(cur.textContent).trim().toUpperCase() === String(it.sym).toUpperCase()) return;
+
+        SA.navigate('#/detail/' + encodeURIComponent(it.sym));
       });
     }
 
