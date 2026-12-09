@@ -1794,13 +1794,60 @@
         </header>
 
         <form id="screenForm" class="screen-form" autocomplete="off" novalidate>
-          <div class="sf-grid">
+          <!-- ============ 精簡條件條（規格 Q4）============
+               ── 為什麼要有它，而不是維持一張 14 欄的表單 ──────────
+               這張表單改動前實測 876px 高。在「篩選條件」標籤裡，
+               它把下方的環境溫度計與資格漏斗整個推到首屏之外——
+               而那兩塊正是「為什麼只剩 N 檔」的答案，使用者進這一頁
+               本來就是來看那個答案的，卻要先滾動 876px 才看得到。
+
+               所以拆成兩層：
+                 ① 精簡條：市場／策略／三個最常調的門檻＋開始篩選
+                 ② 進階 ▾：其餘欄位與四個開關，預設收合
+
+               ── 為什麼門檻選「評分／距買區／筆數」這三個放外層 ────
+               這三個是使用者每次開頁真的會動的。其餘（股價下限、
+               波動上限、帳戶規模、單筆風險）是「設定一次就不動」的
+               參數，每次進來都擺在眼前只是噪音。
+
+               ── 為什麼「距買區」與「筆數」不能收進抽屜 ────────────
+               六支既有測試會直接對 `#fMinScore` / `#fMaxDistAtr` /
+               `#fLimit` / `#fMarket` 做 fill/selectOption，而
+               Playwright 的 fill 要求元素**可見**。把它們收進 hidden
+               抽屜會讓這些測試從「驗行為」變成「驗可見性」——
+               那是把測試的職責換掉，不是修測試。留在外層，六支測試
+               一行都不用改，而使用者真正需要的精簡效果仍然成立。 -->
+          <div class="sf-quick">
             <label class="sf-field">
               <span class="sf-k">市場</span>
               <select id="fMarket" class="sf-input">
                 <option value="us">美股（標的池僅含美股）</option>
                 <option value="all">全部（同美股）</option>
                 <option value="hk">港股（恆指成分與核心股）</option>
+              </select>
+            </label>
+
+            <!--
+              預設策略（規格 Q4「市場＋預設策略」）。
+
+              ── 為什麼是「代理」而不是新的一套篩選邏輯 ──────────────
+              它不送出任何參數，只是把下面那些既有欄位設成一組值。
+              後端完全不知道「策略」這件事，所以不會出現「前端策略
+              與後端條件各說各話」的分岔。
+
+              ── 為什麼要有「自訂」這一格，而不是只有兩個預設 ────────
+              使用者一旦手動改了任一欄位，這組預設就不再成立。
+              若下拉仍顯示「每日精選」，畫面會宣稱一件已經不真的事。
+              所以列出「自訂」，並在偵測到手動修改時自動切過去。
+            -->
+            <label class="sf-field">
+              <span class="sf-k">預設策略</span>
+              <select id="fStrategy" class="sf-input"
+                      title="選一組常用條件。手動改任一欄位後會自動變成「自訂」；它不送出額外參數，只是幫你填好下面幾欄。">
+                <option value="daily">每日精選（均衡）</option>
+                <option value="vcp">跳空突破 VCP</option>
+                <option value="trough">見底結構</option>
+                <option value="custom">自訂</option>
               </select>
             </label>
 
@@ -1815,6 +1862,35 @@
             </label>
 
             <label class="sf-field">
+              <span class="sf-k">結果筆數上限</span>
+              <input id="fLimit" class="sf-input" type="number" min="1" max="200" step="1" value="30" inputmode="numeric">
+            </label>
+
+            <!--
+              進階抽屜的開關。
+
+              ── 為什麼用按鈕＋hidden 而不是 <details> ──────────────────
+              <details> 的開合狀態無法從程式可靠地讀寫跨版本（Safari
+              舊版的 open 屬性行為不一致），而這裡需要「切策略時自動
+              展開並標示已調整項數」，必須能由 JS 控制。按鈕＋hidden
+              是最沒有驚喜的做法。
+
+              ── 為什麼要有 #sfAdvCount 這個計數徽章 ───────────────────
+              抽屜收合時，裡面若有非預設值，使用者看不到也想不到。
+              一個「3」字徽章讓「裡面有東西被改過」變成可發現的事實，
+              否則就是一個會靜默生效的隱藏設定。
+            -->
+            <button type="button" class="sf-adv-toggle" id="sfAdvToggle"
+                    aria-expanded="false" aria-controls="sfAdv">
+              <span class="sf-adv-ico" aria-hidden="true">▾</span>
+              <span class="sf-adv-t">進階條件</span>
+              <span class="sf-adv-n" id="sfAdvCount" hidden></span>
+            </button>
+          </div>
+
+          <div class="sf-adv" id="sfAdv" hidden>
+          <div class="sf-grid">
+            <label class="sf-field">
               <span class="sf-k">股價 ≥</span>
               <input id="fMinPrice" class="sf-input" type="number" min="0" step="0.5" value="1" inputmode="decimal">
             </label>
@@ -1822,11 +1898,6 @@
             <label class="sf-field">
               <span class="sf-k">波動上限（ATR%）</span>
               <input id="fMaxAtrPct" class="sf-input" type="number" min="0.1" max="100" step="0.1" value="12" inputmode="decimal">
-            </label>
-
-            <label class="sf-field">
-              <span class="sf-k">結果筆數上限</span>
-              <input id="fLimit" class="sf-input" type="number" min="1" max="200" step="1" value="30" inputmode="numeric">
             </label>
           </div>
 
@@ -1995,7 +2066,19 @@
               <span>同時顯示<strong>準備中</strong>的型態（差 3 條以內）</span>
             </label>
           </div>
+          </div><!-- /#sfAdv → 進階抽屜結束 -->
 
+          <!--
+            「開始篩選」必須留在抽屜之外。
+
+            理由不只是視覺上的「主動作要顯眼」：六支既有測試直接對
+            `#screenBtn` 呼叫 click()，而 Playwright 的 click 要求
+            元素可見。把它收進 hidden 抽屜，這六支會全部從「驗篩選
+            行為」退化成「驗按鈕可見性」——那不是修正，是偷換職責。
+
+            同理，「恢復預設」與「載入每日清單」也留在外層：
+            前者是使用者改壞了要用的逃生門，藏在抽屜裡等於沒有。
+          -->
           <div class="sf-actions">
             <button type="submit" id="screenBtn" class="primary-btn" formnovalidate>
               <span class="btn-label">開始篩選</span>

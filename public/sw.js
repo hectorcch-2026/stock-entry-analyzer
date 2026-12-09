@@ -1019,8 +1019,27 @@
  *     不升版的話，已安裝使用者會繼續拿到「結果卡沒有遮罩、圖層列沒有
  *     推介標記」的舊殼，而 app.js 新程式碼又已在快取裡——兩者版本不對
  *     稱時，按了「推介標記」不會有任何反應，且 console 不會報錯。
+ * v1.0.81（WB-20261209-S03 · Phase 3 Q4：精簡條件條 ＋ 進階 ▾ 抽屜）
+ *   · index.html：篩選表單拆兩層——.sf-quick 精簡條（市場／預設策略／
+ *     技術評分／距買區／筆數上限／進階 ▾）與 #sfAdv 進階抽屜（股價下限、
+ *     波動上限、四個篩選開關），抽屜預設 hidden。
+ *   · styles.css：新增 .sf-quick / .sf-adv / .sf-adv-toggle / .sf-adv-ico /
+ *     .sf-adv-n（含 prefers-reduced-motion 降級）。
+ *   · screen.js：新增 STRATEGY_PRESETS / applyStrategy / syncStrategyFromForm
+ *     / advDirty / syncAdvBadge / setAdvOpen / bindQuickBar；resetForm 與
+ *     applyMeta 收尾都會重推策略下拉與徽章。
+ *   · 必須升版：index.html 與 screen.js 是**成對**改的。舊殼的 HTML 沒有
+ *     #fStrategy / #sfAdvToggle，而新 screen.js 的 bindQuickBar 對不存在
+ *     的元素是靜默跳過；反過來，新 HTML 配舊 screen.js 時，進階抽屜會有
+ *     hidden 但沒有展開鈕可點——使用者會看到「股價下限、波動上限」永久
+ *     消失，而且沒有任何訊息說它們去哪了。這正是最不會有人回報的故障。
+ *
+ *     ⚠ 這一版沒有把任何欄位「藏起來不給用」：五個被六支既有 e2e 直接
+ *       fill/click 的目標（#fMarket / #fMinScore / #fMaxDistAtr / #fLimit /
+ *       #screenBtn）全部留在抽屜外，所以那六支測試一行都不必改。
+ *       理由見 tests/quick-bar-unit.cjs 的 A5 段說明。
  * ============================================================ */
-const VERSION = 'v1.0.80';
+const VERSION = 'v1.0.81';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
