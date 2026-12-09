@@ -1796,10 +1796,21 @@
     /* --- 新聞與 AI 分析（獨立模組，載入失敗不影響本頁其他區塊）---
        為什麼延到這裡才觸發：這段請求要抓新聞（4 個來源並行）再跑 AI，
        正常 1–7 秒，比行情慢得多。若在 render 開頭就發，使用者會看到
-       「整頁都好了但新聞區一直在轉」。放在最後讓主要畫面先出來。 */
-    if (window.NewsAi) {
-      window.NewsAi.loadNewsAi(m.symbol, { name: m.name || m.shortName || null });
+       「整頁都好了但新聞區一直在轉」。放在最後讓主要畫面先出來。
+
+       ── 但「最後」還不夠（D20261208-02）────────────────────────
+       使用者停在決策／技術分頁時，新聞區根本不在畫面上，這個請求
+       純粹是替一個看不到的區塊付 1.7–10.5 秒與一份伺服器成本。
+       所以這裡只登記「這檔要載」，真正發送交給：
+         · 當前分頁就是 news（analyze 當下就載）
+         · 或 activateTab 第一次切到 news（見 loadPendingNews） */
+    pendingNewsSymbol = m.symbol;
+    pendingNewsName = m.name || m.shortName || null;
+    // 換股就重置「已載」狀態，否則下一檔會被上一檔擋掉
+    if (newsLoadedSymbol && String(newsLoadedSymbol).toUpperCase() !== String(m.symbol).toUpperCase()) {
+      newsLoadedSymbol = null;
     }
+    if (activeSubTab === 'news') loadPendingNews();
 
     /* --- 個股財報（原在宏觀模塊，已移至個股模塊）---
        與新聞區同理由此觸發：SEC EDGAR 抓取＋XBRL 解析通常 1–3 秒，
@@ -8163,6 +8174,38 @@
   var SUB_TABS = ['decision', 'tech', 'fund', 'news'];
   var SUB_TAB_KEY = 'sa.detailTab';
 
+  /*
+   * ── 個股新聞改為「點到新聞分頁才載」（D20261208-02）──────────
+   *
+   * 原本 analyze 完成後就無條件呼叫 NewsAi.loadNewsAi()，而後端那支
+   * 要先抓 4 個新聞來源再跑 AI（冷啟實測 10.5 秒、暖機 1.7 秒），
+   * 個股頁因此多出一條與主角（報價＋K 線）無關的長尾。
+   *
+   * 使用者进来通常停在「決策」或「技術」，新聞分頁根本沒打開 ——
+   * 也就是那個請求有很高的機率是白跑的。
+   *
+   * 現在改成：analyze 只記下「該載哪一檔」（pendingNews*），
+   * 真正發請求的時機有兩個：
+   *   ① 當前分頁本來就是「新聞」（使用者偏好停在那一頁）
+   *   ② 使用者第一次切到「新聞」分頁
+   * newsLoadedSymbol 用來保證「同一檔只自動載一次」；換股時歸 null，
+   * 所以換到下一檔不會被上一檔的狀態擋掉。
+   * 新聞面板內的「重新整理」按鈕走的是 news-ai.js 自己的 refresh:true
+   * 路徑，不受這裡影響。
+   */
+  var pendingNewsSymbol = null;
+  var pendingNewsName = null;
+  var newsLoadedSymbol = null;
+  var activeSubTab = 'decision';
+
+  /** 發一次「待載個股」的新聞請求（同檔只發一次） */
+  function loadPendingNews() {
+    if (!pendingNewsSymbol || !window.NewsAi) return;
+    if (newsLoadedSymbol === pendingNewsSymbol) return;
+    newsLoadedSymbol = pendingNewsSymbol;
+    window.NewsAi.loadNewsAi(pendingNewsSymbol, { name: pendingNewsName });
+  }
+
   function readSavedTab() {
     try {
       var v = window.localStorage.getItem(SUB_TAB_KEY);
@@ -8416,6 +8459,7 @@
   function activateTab(name, opts) {
     var o = opts || {};
     var target = SUB_TABS.indexOf(name) >= 0 ? name : 'decision';
+    activeSubTab = target;
 
     var i;
     for (i = 0; i < SUB_TABS.length; i++) {
@@ -8454,6 +8498,12 @@
         layoutFibLabels();
       });
     }
+
+    /* 第一次切到「新聞」才把先前登記的那檔載進來（D20261208-02）。
+       放在 hidden 切換之後：面板已可見，載入中的佔位文字不會閃在
+       隱藏容器裡；同檔只發一次，換股由 render 重置。 */
+    if (target === 'news') loadPendingNews();
+
     return target;
   }
 

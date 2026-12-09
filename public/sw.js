@@ -1002,6 +1002,23 @@
  *     115px 目標，狀態點與新鮮度晶片也被推離右上角。修後實測回到 103px。
  *   · 必須升版：styles.css 與 index.html 都改了；不升版已安裝使用者會
  *     繼續拿到「手機頂欄多一列、右上角看不到連線狀態」的舊殼。
+ * v1.0.80（D20261208-01/02 · 新聞按需載入 ＋ 行情日期範圍詞）
+ *   · app.js：analyze 完成後只登記 pendingNewsSymbol，不再無條件打
+ *     /api/stock-news-ai；真正發送時機是「當前子分頁就是 news」或
+ *     「首次切到 news」。換股時重置 newsLoadedSymbol，避免下一檔被
+ *     上一檔的狀態擋掉。
+ *     為什麼必須修：每分析一檔就抓一次新聞，使用者在決策／技術頁
+ *     根本沒看新聞，那筆請求與 AI 摘要費用全是白花的。
+ *   · pulse.js / index-kline.js：行情日期改印範圍詞（「現貨至 12/7
+ *     （期指 12/8）」），兩端 fallback 依 #51 分開實作（pulse 讀
+ *     data.items 排期指、kline 讀 data.assets）。
+ *     為什麼必須修：/api/pulse 既沒有 dataDateSpot、items 也沒有逐檔
+ *     日期，原本的 fallback 在這條路由拿不到東西，範圍詞從未出現過。
+ *     兩個現貨線索都沒有時，才向 /api/index-confluence 問一次（每頁
+ *     最多一次、模組內快取、取到後冪等重繪）。
+ *   · 必須升版：app.js／pulse.js／index-kline.js 三個都在 SHELL_ASSETS，
+ *     不升版已安裝使用者會繼續拿到「分析即抓新聞、日期只寫資料至 M/D
+ *     沒有範圍詞」的舊殼。
  * v1.0.80（WB-20261209-S03 · Phase 3：選股頁瘦身 ＋ 推介標記上互動圖）
  *   · index.html：漏斗標題補「各路徑可重疊」標籤與下方「不可相加」說明；
  *     結果卡新增載入遮罩 #screenMask；圖層列新增「推介標記」
