@@ -1203,8 +1203,26 @@
  *   · 未增刪任何 `<h2>/<h3>`（verify-blocks 維持 43/20 = 63）。
  *   · SA.watchlist / 四模組 items 形狀不變；本版只加一支唯讀 SA.apiCached。
  *
+ * v1.0.81（D20261209 · Demo 回饋四項修正）
+ *   · app.js：主圖圖層預設由 5 層降為 2 層（ma 均線 ＋ levels 支撐壓力），
+ *     vp 籌碼／fvg 缺口／trend 轉折改為按需開啟。
+ *     為什麼必須修：預設全開是第一眼最擠的狀態，而圖層面板預設收合，
+ *     要「精練」得先找到面板才關得掉 —— 使用者回饋原話是「圖層太亂」。
+ *   · pulse.js：上欄膠囊改由前端 DISPLAY_ORDER 排序（ES→NQ→YM→SOX→VIX）。
+ *     不動 lib/cross-market.js 的 ORDER —— 那是評分迭代與共振平均的
+ *     計算順序，為版面去改會把顯示偏好滲進計算語意。
+ *   · cockpit.js：點右欄股指改導向 #/predict。原本導向 #/home，而
+ *     #homeKline 住在 #viewChart 內，showView 會把它連父容器一起隱藏，
+ *     於是「點了有導航、圖卻不出現」，且 console 完全乾淨。
+ *   · index.html：分頁副標「指數與寬度」→「指數共振與環境」（該分頁
+ *     本來就只有共振與溫度計，沒有寬度）；圖層計數靜態初值 5 → 2。
+ *   · 必須升版：app.js／pulse.js／cockpit.js／index.html 四個都在
+ *     SHELL_ASSETS（cockpit.js 自 v1.0.64 起）。不升版的話，已安裝的
+ *     使用者會繼續拿到「5 層全開、VIX 排第一、點股指沒反應」的舊殼 ——
+ *     這正是「改了卻看不到變化」的原因：ASSET_CACHE 是 cache-first，
+ *     有快取就直接回，背景更新那一份要等下一次載入才生效。
  * ============================================================ */
-const VERSION = 'v1.0.85';
+const VERSION = 'v1.0.81';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
