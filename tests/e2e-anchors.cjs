@@ -195,7 +195,9 @@ function ok(cond, name, detail) {
       }, SYMBOL.toUpperCase());
 
       if (target) {
-        ok(/^#\/stock\//.test(target.href), '左欄連結指向 #/stock/{symbol}', target.href);
+        /* P2：站內連結統一輸出 #/detail/（#/stock/ 只保留為相容轉址）。
+           這裡驗的是「左欄可點進個股頁」，路徑格式跟著規格改。 */
+        ok(/^#\/detail\//.test(target.href), '左欄連結指向 #/detail/{symbol}', target.href);
         await page.click(`#railWtList .rail-item[data-symbol="${target.sym}"]`);
         await page.waitForTimeout(3200);
 

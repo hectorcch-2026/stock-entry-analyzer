@@ -437,7 +437,18 @@ function httpGetRaw(url, headers = {}, method = 'GET') {
       }
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+      /*
+       * 這一段測的是「看盤工作台（predict）」維持三欄 —— 見下面斷言
+       * 自己的訊息就寫著 `(predict)`。
+       *
+       * 原本用裸路徑 `/`，那是靠「空 hash 的預設路由＝predict」這個
+       * 巧合才成立的。P2 把預設路由改成 home 之後，裸路徑進的是主頁，
+       * 而主頁在 pulse.js 的 HIDE_RIGHT_RAIL_ROUTES 裡（右欄本來就該
+       * 收起來），waitForFunction 等不到 is-rail-right-on 就超時。
+       *
+       * 所以這裡要修的是位址、不是程式：把作者原本的意圖明寫出來。
+       */
+      await page.goto(`${BASE}/#/predict`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => {
         const wb = document.getElementById('workbench');
         return wb && wb.classList.contains('is-rail-right-on');
@@ -690,11 +701,17 @@ function httpGetRaw(url, headers = {}, method = 'GET') {
       });
       ok(dictActive, 'macro.js 離開再切回 #/macro 仍保留 dict 分頁');
 
-      /* F3. vcp.js 候選表含 .vcp-sym-link */
+      /* F3. vcp.js 候選表含 .vcp-sym-link
+       *
+       * 連結目標由 `#/stock/` 改為 `#/detail/`，是 P2 規格明定的收斂：
+       * funnel-consolidation-2026-12.md §Q2 寫「統一 `#/detail/<SYM>`
+       * 淘汰 `#/stock/<SYM>`」。這裡要守的是「候選代碼可點且指向該檔
+       * 的詳情頁」，而不是留戀某一個字串——舊路由仍由 parseHash 的
+       * stock 分支相容（別名到 detail），但新產出的連結不該再用它。 */
       await page.goto(`${BASE}/#/screen?tab=vcp`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#vcpRows a.vcp-sym-link', { timeout: 20000 });
       const vcpHref = await page.getAttribute('#vcpRows a.vcp-sym-link', 'href');
-      ok(vcpHref === '#/stock/NVDA', 'vcp.js 候選代碼含 .vcp-sym-link', vcpHref);
+      ok(/^#\/detail\/NVDA$/.test(vcpHref), 'vcp.js 候選代碼含 .vcp-sym-link（統一 #/detail）', vcpHref);
 
       /* F4. #/watch #wtAddForm 提交並新增標的 */
       await page.goto(`${BASE}/#/watch`, { waitUntil: 'domcontentloaded' });

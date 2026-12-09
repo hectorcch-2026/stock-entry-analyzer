@@ -103,12 +103,29 @@ function ok(name, cond, detail) {
     }
   }
 
-  // 導航列
-  const navOk = await desktop.isVisible('#mainNav [data-route="tracker"]');
-  ok('導航列有「推介追蹤」且可見', navOk);
-  const navActive = await desktop.$eval('#mainNav [data-route="tracker"]',
+  /*
+   * 導航列。
+   *
+   * ── 為什麼不是 `#mainNav [data-route="tracker"]` ──────────────
+   * P2 把頂欄收斂成 4 顆（市場總覽／宏觀與版塊／AI 選股／看盤工作台），
+   * 「推介追蹤」從第 4 顆降為「AI 選股」這條線的子頁，入口移到
+   * #viewTracker 頂端的 .seg-nav 子頁籤；母入口的高亮由 common.js
+   * 的 NAV_GROUP 承接（tracker → screen）。
+   *
+   * 這條斷言原本要守的兩件事仍然完整保留、只是換了選擇器：
+   *   ① 使用者在這一頁看得到「推介追蹤」這個入口並知道自己在哪
+   *   ② 頂欄有對應的高亮，不會四顆全暗
+   * 若日後有人把子頁籤拿掉、或忘了把 tracker 掛回 NAV_GROUP，
+   * 這兩條一樣會紅。
+   */
+  const navOk = await desktop.isVisible('#viewTracker .seg-nav [href="#/tracker"]');
+  ok('子頁籤有「推介追蹤」且可見', navOk);
+  const navActive = await desktop.$eval('#viewTracker .seg-nav [href="#/tracker"]',
+    (a) => a.classList.contains('is-current') || a.getAttribute('aria-current') === 'page');
+  ok('目前頁面在子頁籤為選中狀態', navActive);
+  const navParentActive = await desktop.$eval('#mainNav [data-route="screen"]',
     (a) => a.classList.contains('active'));
-  ok('目前頁面在導航列為選中狀態', navActive);
+  ok('頂欄母入口「AI 選股」隨子頁高亮', navParentActive);
 
   await desktop.screenshot({ path: path.join(SHOT_DIR, 'out-tracker-desktop.png'), fullPage: true });
 

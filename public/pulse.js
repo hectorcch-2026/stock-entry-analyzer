@@ -322,7 +322,7 @@
     var price = q
       ? '<span class="rail-item-px">' + fmtRailPrice(q.price) + '</span>'
       : '<span class="rail-item-px is-loading">…</span>';
-    return '<li><a class="rail-item" href="#/stock/' + encodeURIComponent(sym) + '" data-symbol="' + esc(sym) + '">'
+    return '<li><a class="rail-item" href="#/detail/' + encodeURIComponent(sym) + '" data-symbol="' + esc(sym) + '">'
       + '<span class="rail-item-main">'
       + '<span class="rail-item-sym">' + esc(sym) + '</span>'
       + (name ? '<span class="rail-item-name">' + esc(name) + '</span>' : '')
@@ -425,12 +425,22 @@
   function bindDrawer() {
     var toggle = $('railToggle');
     var backdrop = $('railBackdrop');
+    var closeBtn = $('railClose');
     if (toggle) {
       toggle.addEventListener('click', function () {
+        /* 桌機時左欄是常駐側欄，沒有「開抽屜」這回事——
+           這顆按鈕在那時被 CSS 隱藏，但鍵盤使用者仍可能 Tab 到，
+           所以給它一個合理的桌機行為：直接去管理頁。 */
+        if (!isMobile()) { SA.navigate('#/watch'); return; }
         var rail = $('railLeft');
         setDrawer(!(rail && rail.classList.contains('is-open')));
       });
     }
+    /* 抽屜內的 ✕。
+       為什麼需要它、而不是只靠點遮罩：手機上遮罩只剩左右兩側各約 45px
+       （300px 抽屜佔掉 390 螢幕的大部分），誤觸機率極高；而且使用者
+       「想把這個面板關掉」的第一直覺就是找右上角的叉。 */
+    if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
     if (backdrop) backdrop.addEventListener('click', closeDrawer);
     /* Esc 關閉抽屜（與放大 overlay 的手勢一致） */
     document.addEventListener('keydown', function (e) {
@@ -441,13 +451,19 @@
     window.addEventListener('resize', function () {
       if (!isMobile()) setDrawer(false);
     });
-    /* 點左欄任一列後自動收起抽屜（否則會蓋住剛切過去的內容） */
+    /* 點左欄任一列／「管理觀察清單 →」後自動收起抽屜
+       （否則 300px 的抽屜會蓋住剛切過去的內容）。
+
+       ── 為什麼要涵蓋 .rail-add ──────────────────────────────
+       它是抽屜 footer 的「管理觀察清單 →」（href="#/watch"）。
+       只處理 .rail-item 的話，手機上點它會：路由切到 #/watch、
+       但抽屜與遮罩還開著，使用者看到的是「抽屜裡的舊內容壓在
+       管理頁上」，得再點一次 ✕ 才看得到剛切過去的頁面。 */
     var rail = $('railLeft');
     if (rail) {
       rail.addEventListener('click', function (e) {
-        if (e.target && e.target.closest && e.target.closest('.rail-item') && isMobile()) {
-          closeDrawer();
-        }
+        if (!isMobile() || !e.target || !e.target.closest) return;
+        if (e.target.closest('.rail-item') || e.target.closest('.rail-add')) closeDrawer();
       });
     }
   }

@@ -95,7 +95,10 @@ function section(t) { console.log('\n' + t); }
     ok(info.exists, '#viewHome 容器存在');
     ok(info.hidden === false, '#/home 時 #viewHome 顯示', `hidden=${info.hidden}`);
     ok(info.chartHidden === true, '同時 #viewChart 隱藏（兩者互斥）');
-    ok(info.activeNav === '主頁', '導覽列高亮「主頁」', `實得「${info.activeNav}」`);
+    /* P2 把導覽第一顆由「主頁」改名「市場總覽」（並成為預設路由）。
+       這裡驗的意圖沒變：進 #/home 時，頂欄那顆對應的入口必須亮著——
+       亮錯或全不亮，使用者就分不出自己在哪一區。 */
+    ok(info.activeNav === '市場總覽', '導覽列高亮「市場總覽」', `實得「${info.activeNav}」`);
     ok(info.tabs === 3, '三個標籤', `實得 ${info.tabs}`);
 
     /*

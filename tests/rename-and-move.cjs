@@ -381,7 +381,18 @@ t('E3 每個導航都接到真實頁面，且不含已搬移的財報', () => {
   ok(visible.some((n) => /宏觀/.test(n.text)), '缺少宏觀導航');
   ok(!visible.some((n) => /財報/.test(n.text)),
     '導航仍把財報當獨立入口（財報屬於個股模塊，不該另立選單）');
-  ok(visible.some((n) => n.route === 'rrg'), '缺少版塊輪動導航（rrg）');
+
+  /* P2：頂欄收斂為 4 個主入口後，版塊輪動與推介追蹤不再各佔一顆。
+     覆蓋深度不能因此下降——改驗「它仍然可達，而且是從母入口那一頁
+     的子頁膠囊進去的」：① #viewRrg / #viewTracker 容器還在、
+     ② 母頁（#viewMacro / #viewScreen）有一組指向它的 .seg-nav 連結、
+     ③ 路由仍在 common.js 註冊。三條都成立才算「收斂但沒弄丟」。 */
+  ok(visible.length === 4, `頂欄應為 4 個主入口，實際 ${visible.length}`);
+  ok(html.includes('id="viewRrg"'), '版塊輪動容器 #viewRrg 不見了');
+  ok(/href="#\/rrg"/.test(html), '找不到任何指向 #/rrg 的入口（子頁膠囊掉了就真的走不到）');
+  ok(/href="#\/tracker"/.test(html), '找不到任何指向 #/tracker 的入口');
+  ok(/if \(head === 'rrg'\)/.test(common), 'common.js 不再註冊 rrg 路由');
+  ok(/if \(head === 'tracker'\)/.test(common), 'common.js 不再註冊 tracker 路由');
 });
 
 t('E4 宏觀導航指向 #/macro（不帶代碼）', () => {
@@ -390,9 +401,37 @@ t('E4 宏觀導航指向 #/macro（不帶代碼）', () => {
   eq(m[1], 'macro', `宏觀導航指向 #/${m[1]}，應為 #/macro`);
 });
 
-t('E5 個股詳情選單仍在（detail 路由的入口）', () => {
-  ok(/data-route="detail"/.test(html), '缺少 detail 導航項');
-  ok(/nav-detail/.test(html), '缺少 nav-detail 樣式掛鉤');
+/* P2 之前的 E5 驗「#mainNav 裡有一顆動態的個股詳情」，那顆正是頂欄在
+   個股頁寬度忽大忽小、造成 1440 裁切的來源，已依工單刪除。
+
+   直接拿掉這條會讓「個股頁到底還進不進得去」失去契約保護，所以改成驗
+   真正該成立的事：① 路由仍註冊（#/detail 與別名 #/stock）、② 正規化
+   轉址存在（否則站內會繼續產出舊格式）、③ 站內連結不再輸出 #/stock/、
+   ④ 導覽群組讓個股頁高亮「看盤工作台」。 */
+t('E5 個股詳情可達，且站內只輸出 #/detail/', () => {
+  const common = read('public/common.js');
+  ok(/if \(head === 'detail'\)/.test(common), 'common.js 不再註冊 detail 路由');
+  ok(/redirectStock/.test(common), '缺少 #/stock/ → #/detail/ 的正規化轉址');
+  ok(/fromStock/.test(common), 'parseHash 沒有標記 fromStock（dispatch 無從得知要轉址）');
+
+  /* 站內動態連結不得再產出舊格式。
+     只認「輸出」的兩種形式：`href="#/stock/` 與字串拼接的 `'#/stock/'`。
+     刻意不把 `indexOf('#/stock/')` 算進來——那是**讀取**（相容判斷：
+     轉址還沒完成時仍要知道自己在個股頁），不是產生連結。 */
+  const linkFiles = ['public/home.js', 'public/pulse.js', 'public/vcp.js', 'public/cockpit.js'];
+  const offenders = linkFiles.filter((f) => {
+    /* 逐行判斷，而且先剔除 indexOf／startsWith 這類「讀取」用法：
+       它們是在判斷「我現在是不是在個股頁」，不是在建連結。 */
+    const lines = read(f).split('\n').filter((ln) => !/indexOf|startsWith/.test(ln));
+    const src = lines.join('\n');
+    return /href="#\/stock\//.test(src) || /['"]#\/stock\/['"]/.test(src);
+  });
+  ok(offenders.length === 0, `仍有檔案輸出舊格式 #/stock/：${offenders.join(', ')}`);
+
+  /* 高亮：NAV_GROUP 要把 detail 歸到 predict（看盤工作台），
+     否則進個股頁時頂欄四顆全滅，使用者不知道自己在哪一區。 */
+  ok(/detail:\s*'predict'/.test(common), 'NAV_GROUP 未把 detail 歸到 predict 群組');
+  ok(/navGroup/.test(common), '缺少 navGroup 匯出（子頁高亮契約）');
 });
 
 /* ============================================================

@@ -172,7 +172,7 @@
      四塊：
        ① 今日主要新聞 3–5 則大卡    ← digest.topStories
        ② 當日敘事分析 300–400 字     ← digest.narrative（AI 或規則式）
-       ③ 影響標的膠囊 → #/stock/…   ← digest.tickers
+       ③ 影響標的膠囊 → #/detail/…   ← digest.tickers
        ④ 多空傾向                    ← 包含在 narrative 的 caveats/themes
 
      ── 為什麼不顯示「全部」新聞 ──────────────────────────────
@@ -183,7 +183,7 @@
 
   function storyCard(st, i) {
     var tickers = (st.tickers || []).map(function (s) {
-      return '<a class="hn-tick" href="#/stock/' + encodeURIComponent(s) + '">' + esc(s) + '</a>';
+      return '<a class="hn-tick" href="#/detail/' + encodeURIComponent(s) + '">' + esc(s) + '</a>';
     }).join('');
     return '<article class="hn-card' + (i === 0 ? ' is-lead' : '') + '">'
       + '<h3 class="hn-title">' + esc(st.title || '（無標題）') + '</h3>'
@@ -233,7 +233,7 @@
         var sym = (t && (t.symbol || (typeof t === 'string' ? t : ''))) || '';
         if (!sym) return '';
         var n = t.count ? '<span class="hn-pill-n">' + t.count + '</span>' : '';
-        return '<a class="hn-pill" href="#/stock/' + encodeURIComponent(sym) + '">'
+        return '<a class="hn-pill" href="#/detail/' + encodeURIComponent(sym) + '">'
           + esc(sym) + n + '</a>';
       }).join('')
       + '</div></section>';
@@ -595,7 +595,7 @@
     var chg = q ? '<span class="hw-chg ' + cls + '">' + fmtPct(q.changePct) + '</span>' : '<span class="hw-chg flat">—</span>';
     var px = q ? fmtPx(q.price) : '<span class="hw-px is-loading">…</span>';
     return '<li class="hw-row">'
-      + '<a class="hw-main" href="#/stock/' + encodeURIComponent(sym) + '">'
+      + '<a class="hw-main" href="#/detail/' + encodeURIComponent(sym) + '">'
       + '<span class="hw-sym">' + esc(sym) + '</span>'
       + '<span class="hw-name">' + esc(it.name || '') + '</span>'
       + '</a>'
@@ -807,7 +807,7 @@
     link.id = 'hcFullLink';
     link.className = 'hc-full-link';
     link.textContent = '完整技術分析 →';
-    link.href = '#/stock/' + encodeURIComponent(state.symbol || '');
+    link.href = '#/detail/' + encodeURIComponent(state.symbol || '');
     link.style.cssText = 'font-size:12.5px;font-weight:600;color:var(--brand,#1d4ed8);text-decoration:none;white-space:nowrap;';
     var expandBtn = $('hcExpand');
     if (expandBtn && expandBtn.parentNode === bar) {
@@ -822,7 +822,7 @@
     var link = ensureFullLink();
     if (!link) return;
     var target = sym || state.symbol || '';
-    link.href = target ? '#/stock/' + encodeURIComponent(target) : '#/predict';
+    link.href = target ? '#/detail/' + encodeURIComponent(target) : '#/predict';
   }
 
   function renderChartHead(an, kl) {
@@ -1223,7 +1223,7 @@
     ovEls.px.textContent = pxEl ? pxEl.textContent : '—';
     ovEls.chg.textContent = chgEl ? chgEl.textContent : '—';
     ovEls.chg.className = 'hc-ov-chg ' + (chgEl ? chgEl.className.replace(/\bhc-chg\b/g, '').trim() : '');
-    ovEls.link.href = state.symbol ? '#/stock/' + encodeURIComponent(state.symbol) : '#/predict';
+    ovEls.link.href = state.symbol ? '#/detail/' + encodeURIComponent(state.symbol) : '#/predict';
     syncOverlayTf();
 
     var body = ovEls.body;
@@ -1517,7 +1517,7 @@
       if (!sym) return;
       /*
        * 只有「已經在主頁」時才攔下來切 CHART 態。
-       * 在其他頁面時，連結照常走 #/stock/xxx —— 那才是使用者期待的
+       * 在其他頁面時，連結照常走 #/detail/xxx —— 那才是使用者期待的
        * 「點一檔股票就去看它的分析」。若在這裡無條件攔掉，
        * 從篩選頁點左欄就只會換一張小圖，反而更難用。
        */

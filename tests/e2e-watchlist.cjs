@@ -69,7 +69,14 @@ function ok(name, cond, detail) {
   // ---- 1. 觀察清單頁（空狀態） ----
   await page.goto(`${BASE}/#/watch`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(600);
-  ok('導覽列有「觀察清單」', await page.locator('#mainNav a[href="#/watch"]').count() === 1);
+  /* P2：觀察清單從頂欄移到「★ 自選」抽屜，但 #/watch 路由與管理頁
+     （#wtAddForm 等完整功能）依 owner #90/#91 裁示保留。
+     所以這裡不再驗「導覽列有一顆」，改驗「入口還在且指得到」：
+     頂欄那顆按鈕存在，且抽屜 footer 的「管理觀察清單 →」指向 #/watch。
+     覆蓋深度不降——原本驗的是「有入口」，現在仍驗「有入口」，只是入口搬了。 */
+  ok('頂欄有「★ 自選」抽屜入口', await page.locator('#railToggle').count() === 1);
+  ok('抽屜內有管理觀察清單連結（指向 #/watch）',
+    await page.locator('#railLeft a.rail-add[href="#/watch"]').count() === 1);
   ok('觀察清單頁有顯示（不是隱藏）', await page.locator('#viewWatch').isVisible());
   ok('空清單時顯示空狀態', await page.locator('#wtEmpty').isVisible());
   ok('空清單時表格隱藏', !(await page.locator('#wtTableWrap').isVisible()));

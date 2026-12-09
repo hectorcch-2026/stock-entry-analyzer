@@ -36,6 +36,21 @@ const { chromium } = require('playwright');
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:5301';
 
+/**
+ * 指數 K 線圖（#homeKline）所在的路由。
+ *
+ * ── 為什麼不能寫裸路徑 `/` ──────────────────────────────────
+ * 裸路徑的預設路由在 P2 由 `predict` 改成了 `home`（見 common.js
+ * 的 parseHash）。而 #homeKline 在 index.html 裡是**掛在 #viewChart
+ * 容器內**的，只跟著「看盤工作台」（#/predict）顯示；`#/home` 會把
+ * #viewChart 整個 hidden，圖因此從未 mount（實測 #hkGear 不存在、
+ * #hkIv 選項 0 顆）。
+ *
+ * 這不是回歸、而是 P2 之前測試一直靠「裸路徑＝predict」的巧合才過：
+ * 那時 H 段測的其實就是預測頁的圖。現在把意圖明寫出來。
+ */
+const INDEX_CHART_ROUTE = '/#/predict';
+
 let pass = 0;
 let fail = 0;
 const failures = [];
@@ -353,7 +368,7 @@ function medianGapH(ts) {
     /* ══════════ H. 首頁指數圖：小時選項 ══════════ */
     console.log('\nH. 首頁指數圖 — 小時選項');
 
-    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+    await page.goto(BASE + INDEX_CHART_ROUTE, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(7000);
 
     /* 打開圖表設定面板 */

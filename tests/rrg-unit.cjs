@@ -700,11 +700,24 @@ t('M2 index.html 載入了 rrg-client.js 且順序在 common.js 之後', () => {
   assert.ok(iRrg > iCommon, 'rrg-client.js 依賴 window.SA，必須在 common.js 之後載入');
 });
 
-t('M3 導航有 rrg 入口，且 common.js 註冊了 rrg 路由', () => {
+t('M3 版塊輪動可達（子頁膠囊），且 common.js 註冊了 rrg 路由', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const common = fs.readFileSync(path.join(__dirname, '..', 'public', 'common.js'), 'utf8');
-  assert.ok(html.indexOf('data-route="rrg"') >= 0, '導航需有 data-route="rrg"');
-  assert.ok(/rrg:\s*'rrg'/.test(common), 'ROUTES 需包含 rrg');
+  /*
+   * P2 之後版塊輪動不再是頂欄獨立入口（頂欄收斂為 4 主入口），
+   * 改由「宏觀與版塊」母頁頂部的 .seg-nav 子頁膠囊進入。
+   *
+   * 為什麼斷言改成驗「有沒有入口」而不是「有沒有那顆導航」：
+   * 真正會傷到使用者的是「走不到」，不是「不在頂欄」。所以驗
+   * ① 有指向 #/rrg 的連結、② 它在 #viewMacro 的子頁膠囊裡
+   * （表示是從母頁進去，而不是復活了第 5 顆頂欄項）、
+   * ③ 路由與 handler 仍註冊。
+   */
+  assert.ok(html.indexOf('href="#/rrg"') >= 0, '找不到任何指向 #/rrg 的入口');
+  assert.ok(/aria-label="宏觀與版塊子頁"/.test(html), '缺少「宏觀與版塊」子頁膠囊群組');
+  const macroBlock = html.slice(html.indexOf('id="viewMacro"'), html.indexOf('id="viewRrg"'));
+  assert.ok(macroBlock.indexOf('href="#/rrg"') >= 0, '子頁膠囊不在 #viewMacro 內（使用者無從切換）');
+  assert.ok(/rrg:\s*'rrg'/.test(common), 'NAV_GROUP 需包含 rrg → macro');
   assert.ok(/onRrg/.test(common), 'handlers 需包含 onRrg');
 });
 

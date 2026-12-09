@@ -965,8 +965,45 @@
  *     此檔經 LIB_STATIC_ALLOW  exposes 至瀏覽器，屬共用 lib 改動。
  *   · 必須升版：檔名沒變，不升版則已安裝使用者永遠拿到舊 screen.js，
  *     會繼續看到「母體不含，將回空」及列表／詳情股數矛盾的舊畫面。
+ *
+ * v1.0.77（WB-20261209-02 · 四層漏斗整合 Phase 2：4 主入口與共用層重構）
+ *   · common.js：空 hash 預設路由改 #/home（原 #/predict）；#/stock/:sym
+ *     以 location.replace 正規化為 #/detail/:sym；setActiveNav 改為群組
+ *     映射（NAV_GROUP），子頁沿用母入口高亮。
+ *   · index.html：頂欄導覽由 7+1 項收斂為 4 項、移除 nav-detail；「觀察
+ *     清單」改為頂欄「★ 自選」抽屜入口；#railLeft 補 ✕ 關閉鈕；宏觀／
+ *     版塊與選股／推介追蹤各補一組子頁膠囊。
+ *   · digest.js：顯示條件反轉——#daily-digest 僅於 #/home 顯示，其餘路由
+ *     hidden（原本是「主頁隱藏、其餘全顯示」）。
+ *   · styles.css：#offlineBar 與 .wake-banner 由 sticky 改文件流，不再覆蓋
+ *     .topbar 導覽列；移除左下角 .rail-toggle 懸浮鈕並把省下的底部留白
+ *     還給內容；新增 .topbar-rail-btn / .rail-close / .seg-nav。
+ *   · 站內連結（home.js / pulse.js / vcp.js / cockpit.js）一律輸出 #/detail/。
+ *   · 必須升版：styles.css 與 common.js 改了導覽結構與預設路由，不升版
+ *     使用者會繼續拿到「7 顆導覽 + 預設 K 線頁 + 每頁都有大盤摘要」的舊殼。
+ * v1.0.78（WB-20261209-S02 · Phase 2 收尾：查詢區回歸修正與 #/predict 路由補漏）
+ *   · index.html：查詢區由 #viewChart 內搬到 viewHome 之前，改為全站共用的
+ *     單一 DOM（#searchCard）。原因：預設落地頁改成 #/home 後，搜尋框跟著
+ *     #viewChart 一起隱藏，使用者一進站找不到任何輸入框——這是真回歸。
+ *   · common.js：補上 `head === 'predict'` 分支。#/predict 原本落到 default
+ *     變成 home，導致導覽列「看盤工作台」點了沒反應、#viewChart 永遠 hidden。
+ *     showView() 一併控制 #searchCard 只在 home／chart 露出。
+ *   · app.js：analyze() 在格式驗證通過後確保位於 chart 類路由（新增
+ *     ensureChartRoute），否則首頁送出的結果無處可顯示。
+ *   · 必須升版：index.html 的 DOM 結構與 common.js 的路由表都改了，不升版
+ *     已安裝使用者會繼續拿到「首頁沒有搜尋框、#/predict 空白」的舊殼。
+ * v1.0.79（WB-20261209-S02 · Phase 2 收尾：390px 頂欄高度回歸修正）
+ *   · index.html：「★ 自選」按鈕的文字包進 .rail-btn-txt，星號包進
+ *     .rail-btn-ico，為窄螢幕只留圖示做準備（aria-label 已在，語意不變）。
+ *   · styles.css：新增 @media (max-width:480px)，把 .topbar-rail-btn 由
+ *     63px 收斂為 30px 圖示、文字 visually-hidden。
+ *     為什麼必須修：390px 上品牌 182px ＋ 這顆 63px ＋ 間距超過視窗寬，
+ *     .topbar-meta 被擠到第二列，頂欄由 103px 長到 147px，衝破 B4 的
+ *     115px 目標，狀態點與新鮮度晶片也被推離右上角。修後實測回到 103px。
+ *   · 必須升版：styles.css 與 index.html 都改了；不升版已安裝使用者會
+ *     繼續拿到「手機頂欄多一列、右上角看不到連線狀態」的舊殼。
  * ============================================================ */
-const VERSION = 'v1.0.76';
+const VERSION = 'v1.0.79';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

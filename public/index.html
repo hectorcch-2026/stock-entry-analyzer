@@ -47,23 +47,29 @@
       </div>
     </div>
 
-    <!-- 導航：
-         主頁 / K 線預測 / AI 選股 / 跳空突破池 / 推介追蹤 / 觀察清單 / 宏觀與基本面 / 版塊輪動
-         ＋（詳情頁時才出現「詳情」）
+    <!-- 導航（P2 收斂為 4 個主入口）：
+         市場總覽 / 宏觀與版塊 / AI 選股 / 看盤工作台
 
-         ⚠ 主頁加在**最前面**但不設 active：預設路由（空 hash）仍是 predict
-           （見 common.js parseHash 的說明）。若把它設成 active，使用者一進站
-           就會看到「主頁」被選中、內容卻是 K 線預測頁 —— 導覽與內容互相矛盾，
-           而且沒有任何錯誤訊息可以排查。 -->
+         ── 為什麼從 7 項砍到 4 項 ─────────────────────────────
+         桌機 1440 進個股頁時，7 顆導覽 + 動態第 8 顆會擠爆頂欄並裁切；
+         手機 390 更是直接溢出。使用者真正在意的是「我要去哪一類工作」，
+         不是「站上有幾個頁面」——把子頁（版塊輪動、推介追蹤）收進母入口
+         的二級切換，是讓頂欄回到可預測寬度的唯一辦法。
+
+         ── 觀察清單為什麼不在這裡 ───────────────────────────
+         它是「隨時要打開的抽屜」，不是「切過去的頁面」。放進頂欄右側
+         「★ 自選」後，桌機是常駐側欄、手機是抽屜，兩種尺寸都隨手可得；
+         留在導覽列只會多佔一格，手機還多一顆左下角懸浮鈕去遮住表單。
+
+         ── nav-detail 為什麼刪掉 ─────────────────────────────
+         舊的第 8 顆「個股詳情」靠 JS 動態 hidden 切換，寬度忽有忽無，
+         正是裁切的來源。個股頁屬「看盤工作台」這條線，改由該入口維持
+         高亮即可（對應見 common.js 的 NAV_GROUP）。 -->
     <nav class="main-nav" id="mainNav" aria-label="主要頁面">
-      <a href="#/home" data-route="home" class="nav-item">主頁</a>
-      <a href="#/predict" data-route="predict" class="nav-item active">K 線預測</a>
+      <a href="#/home" data-route="home" class="nav-item active">市場總覽</a>
+      <a href="#/macro" data-route="macro" class="nav-item">宏觀與版塊</a>
       <a href="#/screen" data-route="screen" class="nav-item">AI 選股</a>
-      <a href="#/tracker" data-route="tracker" class="nav-item">推介追蹤</a>
-      <a href="#/watch" data-route="watch" class="nav-item">觀察清單</a>
-      <a href="#/macro" data-route="macro" class="nav-item">宏觀與基本面</a>
-      <a href="#/rrg" data-route="rrg" class="nav-item">版塊輪動</a>
-      <a href="#/predict" data-route="detail" class="nav-item nav-detail" hidden>個股詳情</a>
+      <a href="#/predict" data-route="predict" class="nav-item">看盤工作台</a>
     </nav>
 
     <div class="topbar-meta">
@@ -90,6 +96,9 @@
         <span class="freshness-short" id="freshnessShort" aria-hidden="true">—</span>
         <span class="freshness-caret" aria-hidden="true">▾</span>
       </button>
+      <button type="button" id="railToggle" class="topbar-rail-btn"
+              aria-controls="railLeft" aria-expanded="false"
+              aria-label="開啟觀察清單"><span class="rail-btn-ico" aria-hidden="true">★</span><span class="rail-btn-txt">自選</span></button>
       <span class="dot" id="statusDot"></span>
       <span id="statusText">就緒</span>
     </div>
@@ -196,6 +205,10 @@
       <div class="rail-head">
         <h2 class="rail-title">觀察清單</h2>
         <span class="badge badge-neutral" id="railWtCount">—</span>
+        <!-- 抽屜的關閉鈕。桌機時左欄是常駐側欄，這顆由 CSS 隱藏
+             （沒有「關掉」這回事，關掉反而讓版面留一個洞）。 -->
+        <button type="button" id="railClose" class="rail-close"
+                aria-label="關閉觀察清單">✕</button>
       </div>
       <div class="rail-body" id="railLeftBody">
         <div class="rail-empty" id="railWtEmpty">
@@ -212,8 +225,7 @@
           <button type="submit" id="railWtAddBtn" class="btn btn-ghost btn-sm">＋ 加入</button>
           <p id="railWtAddMsg" class="rail-wt-add-msg" role="status" aria-live="polite" hidden></p>
         </form>
-        <a class="rail-add" href="#/watch">管理觀察清單 →</a>
-      </div>
+        <a class="rail-add" href="#/watch">管理觀察清單 →</a>      </div>
     </aside>
 
     <!-- 中欄：主舞台。所有既有視圖都搬進這裡，內容完全不動。 -->
@@ -268,6 +280,65 @@
        ── 為什麼整塊預設 hidden ────────────────────────────────
        showView() 依路由逐一切換；主頁不在時若仍顯示，它會疊在所有
        既有頁面之上。由 common.js 統一控制，不靠 CSS。 -->
+  <!-- ============ 查詢區（全站共用） ============
+       ── P2 為什麼把它搬出 #viewChart ──────────────────────
+       P2 之前，這塊在 #viewChart 內。那時預設路由也是 #/predict，
+       所以「進站就能看到搜尋框」是理所當然的。
+       P2 把預設路由改成 #/home（市場總覽）之後，#viewChart 預設
+       hidden，搜尋框就跟著消失——使用者一進站找不到任何輸入框。
+       這不是測試寫錯，是真的回歸：查詢是這站的核心動作，
+       不能因為換了落地頁就藏起來。
+
+       ── 為什麼放在「viewHome 之前」而不是各自複製一份 ──────
+       #symbolInput / #suggestions / #searchBtn / .chips 的 id 都是
+       單例：app.js 用 $('symbolInput') 直接取，事件只綁一次，
+       而且 ?symbol= 深連結也要能回填同一個輸入框。複製兩份會出現
+       「填到甲框、查的是乙框」的典型分身 bug。
+       故只有**一份 DOM**，由 showView() 決定在哪個路由露出：
+         · #/home     → 顯示（落地即可查）
+         · #/predict  → 顯示（原本的家）
+         · 其餘路由   → 隱藏（選股／宏觀／觀察清單各自有工作流）
+
+       ── 送出後的行為 ──────────────────────────────────────
+       走 app.js 既有的 analyze()：#/home 上送出時先切到 #/predict
+       （analyze 的骨架、錯誤、結果都渲染在 #viewChart 內），
+       之後一切照舊；在 #/predict 上送出則完全不變。 -->
+  <section id="searchCard" class="search-card" aria-label="股票查詢" hidden>
+    <form id="searchForm" class="search-form" autocomplete="off" novalidate>
+      <div class="search-field">
+        <label class="sr-only" for="symbolInput">股票代碼或名稱</label>
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input
+          id="symbolInput"
+          type="text"
+          inputmode="search"
+          placeholder="輸入股票代碼或名稱，例如 AAPL、0700.HK、騰訊、Apple"
+          aria-describedby="searchHint"
+          spellcheck="false"
+        >
+        <button type="button" id="clearBtn" class="clear-btn" aria-label="清除輸入" hidden>✕</button>
+        <ul id="suggestions" class="suggestions" role="listbox" aria-label="搜尋建議" hidden></ul>
+      </div>
+      <button type="submit" id="searchBtn" class="primary-btn">
+        <span class="btn-label">查詢分析</span>
+        <span class="spinner" hidden></span>
+      </button>
+    </form>
+
+    <div class="chips" role="group" aria-label="快速範例">
+      <span class="chips-label">快速範例</span>
+      <button type="button" class="chip" data-symbol="0700.HK">騰訊 0700.HK</button>
+      <button type="button" class="chip" data-symbol="9988.HK">阿里巴巴 9988.HK</button>
+      <button type="button" class="chip" data-symbol="AAPL">Apple AAPL</button>
+      <button type="button" class="chip" data-symbol="NVDA">NVIDIA NVDA</button>
+      <button type="button" class="chip" data-symbol="TSLA">Tesla TSLA</button>
+    </div>
+
+    <p id="searchHint" class="hint-line">
+      支援美股代碼（AAPL）、港股代碼（0700 或 0700.HK）與中英文名稱搜尋。
+    </p>
+  </section>
+
   <div id="viewHome" hidden>
 
     <!-- NEWS 態 / CHART 態 的分界。兩者互斥，由 home.js 切 hidden。 -->
@@ -389,43 +460,6 @@
        今日擇要在最上面（一句話結論），這張圖緊接在後（把結論
        畫出來）。順序刻意：先給判斷，再給證據。 -->
   <section id="homeKline" class="home-kline" aria-label="指數互動 K 線圖" hidden></section>
-
-  <!-- ============ 查詢區 ============ -->
-  <section class="search-card" aria-label="股票查詢">
-    <form id="searchForm" class="search-form" autocomplete="off" novalidate>
-      <div class="search-field">
-        <label class="sr-only" for="symbolInput">股票代碼或名稱</label>
-        <span class="search-icon" aria-hidden="true">🔍</span>
-        <input
-          id="symbolInput"
-          type="text"
-          inputmode="search"
-          placeholder="輸入股票代碼或名稱，例如 AAPL、0700.HK、騰訊、Apple"
-          aria-describedby="searchHint"
-          spellcheck="false"
-        >
-        <button type="button" id="clearBtn" class="clear-btn" aria-label="清除輸入" hidden>✕</button>
-        <ul id="suggestions" class="suggestions" role="listbox" aria-label="搜尋建議" hidden></ul>
-      </div>
-      <button type="submit" id="searchBtn" class="primary-btn">
-        <span class="btn-label">查詢分析</span>
-        <span class="spinner" hidden></span>
-      </button>
-    </form>
-
-    <div class="chips" role="group" aria-label="快速範例">
-      <span class="chips-label">快速範例</span>
-      <button type="button" class="chip" data-symbol="0700.HK">騰訊 0700.HK</button>
-      <button type="button" class="chip" data-symbol="9988.HK">阿里巴巴 9988.HK</button>
-      <button type="button" class="chip" data-symbol="AAPL">Apple AAPL</button>
-      <button type="button" class="chip" data-symbol="NVDA">NVIDIA NVDA</button>
-      <button type="button" class="chip" data-symbol="TSLA">Tesla TSLA</button>
-    </div>
-
-    <p id="searchHint" class="hint-line">
-      支援美股代碼（AAPL）、港股代碼（0700 或 0700.HK）與中英文名稱搜尋。
-    </p>
-  </section>
 
   <!-- ============ 載入骨架 ============ -->
   <section id="loading" class="loading-card" hidden aria-live="polite">
@@ -1380,6 +1414,15 @@
   <!-- ============ 檢視二：AI 選股 ============ -->
   <div id="viewScreen" hidden>
 
+    <!-- 子頁互切：AI 選股 ⇄ 推介追蹤（同屬「AI 選股」這條線）。
+
+         ── 為什麼放在標籤列「之後」而不是最頂端 ─────────────────
+         這頁的第一個元素必須是 .sc-tabs（三個標籤），那是 P0 就立下的
+         版面契約：使用者開頁就要立刻看到「這裡有三個標籤」。
+         把切換列放在它上方，等於用 34px 換掉那個契約，而換來的東西
+         只是「去推介追蹤」——次要需求不該搶主標籤的位置。
+         放在標籤列下方、靠右縮排，視覺上就是「這一頁還有個隔壁鄰居」。 -->
+
     <!-- ==================== 三標籤列（規格 §5.1）====================
          為什麼標籤用 .sc-tab 而不是既有的 .sub-tab / .home-tab：
 
@@ -2004,11 +2047,29 @@
         </div>
     </div><!-- /#panel-sc-cond -->
 
+    <!-- 子頁互切：AI 選股 ⇄ 推介追蹤（同屬「AI 選股」這條線）。
+         放在全部面板之後：這頁的第一個元素必須仍是 .sc-tabs，
+         那是 P0 立下的版面契約（開頁要立刻看到三個標籤）。
+         放最下方、靠左縮排，視覺上就是「這一區還有個隔壁鄰居」。 -->
+    <nav class="seg-nav seg-nav-foot" aria-label="AI 選股子頁">
+      <span class="seg-nav-k">同區其他頁</span>
+      <a class="seg-item is-current" href="#/screen" aria-current="page">AI 選股</a>
+      <a class="seg-item" href="#/tracker">推介追蹤</a>
+    </nav>
+
   </div><!-- /#viewScreen -->
 
 
   <!-- ============ 檢視二之二：每日精選推介追蹤 ============ -->
   <div id="viewTracker" hidden>
+
+    <!-- 子頁互切：AI 選股 ⇄ 推介追蹤（兩頁同屬「AI 選股」這條線）。
+         推介追蹤原本是頂欄第 4 顆，P2 收進這裡。 -->
+    <nav class="seg-nav seg-nav-top" aria-label="AI 選股子頁">
+      <span class="seg-nav-k">同區其他頁</span>
+      <a class="seg-item" href="#/screen">AI 選股</a>
+      <a class="seg-item is-current" href="#/tracker" aria-current="page">推介追蹤</a>
+    </nav>
 
     <!-- 累計盈虧摘要 -->
     <section class="card tr-summary-card" aria-label="累計盈虧摘要">
@@ -2257,6 +2318,24 @@
   <!-- ============ 檢視三：宏觀與基本面 ============ -->
   <div id="viewMacro" hidden>
 
+    <!-- ==================== 子頁互切（P2）====================
+         頂欄收斂成 4 顆之後，「版塊輪動」不再有自己的入口。它與宏觀
+         同屬「宏觀與版塊」這條線，所以在兩個頁面頂部各放一組膠囊，
+         讓使用者在這一區裡換頁——而不是被迫回到頂欄再想一次。
+
+         ── 為什麼用 <a href> 而不是按鈕 ──────────────────────
+         它是導覽，不是動作：要能右鍵新分頁、要能被搜尋引擎與書籤
+         正確對待，也要在 JS 失效時還能用。aria-current 表達「當前」，
+         讓螢幕閱讀器唸得出「你在這一頁」。
+
+         ── 為什麼不重用 .sc-tab ──────────────────────────────
+         那是選股頁的三標籤專用鉤子（規格 §5.1），共用選擇器會讓
+         兩邊的測試互相誤抓。這裡另立 .seg-nav。 -->
+    <nav class="seg-nav" aria-label="宏觀與版塊子頁">
+      <a class="seg-item is-current" href="#/macro" aria-current="page">宏觀與基本面</a>
+      <a class="seg-item" href="#/rrg">版塊輪動</a>
+    </nav>
+
     <!-- 標題列 -->
     <section class="card macro-head-card">
       <div class="mh-row">
@@ -2447,6 +2526,12 @@
 
   <!-- ============ 檢視四：版塊輪動（RRG） ============ -->
   <div id="viewRrg" hidden>
+
+    <!-- 子頁互切（同 viewMacro 頂部那組，兩頁共用同一組樣式） -->
+    <nav class="seg-nav" aria-label="宏觀與版塊子頁">
+      <a class="seg-item" href="#/macro">宏觀與基本面</a>
+      <a class="seg-item is-current" href="#/rrg" aria-current="page">版塊輪動</a>
+    </nav>
 
     <section class="card rrg-head-card">
       <div class="mh-row">
@@ -2757,10 +2842,7 @@
 
 </main>
 
-<!-- 手機版左欄抽屜的開關與遮罩（僅 820px 以下顯示） -->
-<button type="button" class="rail-toggle" id="railToggle" aria-controls="railLeft" aria-expanded="false">
-  觀察清單
-</button>
+<!-- 手機版左欄抽屜的遮罩（開關鈕已移至頂欄 .topbar-meta 的「★ 自選」，見上方） -->
 <div class="rail-backdrop" id="railBackdrop" hidden></div>
 
 <!-- 浮動面板：定位在選取區旁，不遮擋選取範圍。

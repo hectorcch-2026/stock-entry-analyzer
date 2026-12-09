@@ -709,6 +709,25 @@
     if (el) el.hidden = true;
   }
 
+  /*
+   * 查詢是這站的核心動作，而它的輸出（骨架／錯誤／結果）全部掛在
+   * #viewChart 裡。P2 把預設落地頁改成 #/home 之後，查詢區雖然也跟著
+   * 在首頁露出，但 analyze() 若只在首頁原地跑，使用者會看到「按了查詢
+   * 卻什麼都沒發生」——因為結果區所在的 #viewChart 此時是 hidden。
+   *
+   * 所以在真正送出前先確保自己在 #/predict（#viewChart 的家）。
+   * 只有「當前不在 chart 類路由」時才切一次，在 #/predict 與
+   * #/detail/ 上送出時行為完全不變，不會多一次 hash 變動。
+   * 用 SA.navigate 而非直接改 location.hash，是為了沿用 common.js
+   * 既有的 dispatch 去重與 onPredict 派發。
+   */
+  function ensureChartRoute() {
+    var r = (typeof SA.currentRoute === 'function') ? SA.currentRoute() : null;
+    if (r && (r.name === 'predict' || r.name === 'detail')) return false;
+    if (typeof SA.navigate === 'function') SA.navigate('#/predict');
+    return true;
+  }
+
   function analyze(rawSymbol) {
     var raw = (rawSymbol || $('symbolInput').value || '').trim();
     var v = validateInput(raw);
@@ -720,6 +739,9 @@
       setStatus('等待輸入', 'err');
       return;
     }
+    /* 格式正確才切路由：錯誤訊息要留在使用者眼前的那一頁，
+       輸入有誤時把人丟到別頁只會讓他以為當機。 */
+    if (v.valid) ensureChartRoute();
     if (!v.valid) {
       $('symbolInput').classList.add('invalid');
       $('symbolInput').focus();
@@ -7302,9 +7324,10 @@
    * @returns {string} 大寫代碼，或 ''
    */
   function currentDetailSymbol() {
-    /* #/stock/ 是規格 §2 的目標路由，#/detail/ 是相容路徑（見 common.js 的說明）。
-       兩者語意相同，這裡一併接受，否則從左欄（連到 #/stock/）點進來時
-       「研究」按鈕會不出現——而畫面其實已經在這一檔的詳情頁上。 */
+    /* P2 之後站內只輸出一條個股路由 #/detail/（#/stock/ 會被 common.js
+       的 redirectStock 正規化掉）。這裡仍接受 #/stock/ 作為後備：轉址是
+       一次非同步的 replace，在那之前畫面已經可能是該檔詳情頁，
+       少這一段「研究」按鈕會閃一下不見。 */
     var m = /^#\/(?:detail|stock)\/([^/?]+)/.exec(location.hash || '');
     if (m) {
       try {

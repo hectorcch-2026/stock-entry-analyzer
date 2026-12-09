@@ -94,8 +94,16 @@
   var currentConfluence = null;
 
   /**
-   * 主頁（#/home）不顯示頂部 #daily-digest，以免首屏新聞被推到視口之外；
-   * #/（predict）、#/screen、#/detail、#/tracker 等路由維持完整顯示。
+   * 是否為主頁（#/home）。
+   *
+   * ── P2 的語意反轉 ──────────────────────────────────────
+   * 這裡原本叫「主頁不顯示」：主頁要留首屏給新聞，所以 #/home 收起來、
+   * 其餘頁面全開。P2 把規則反過來：#daily-digest 是「市場總覽」的內容，
+   * **只在主頁顯示**，其他頁（選股／個股／宏觀／看盤）一律收起。
+   *
+   * 為什麼要反轉：它是 200px 高的整塊（五格 + 擇要），貼在每頁最上方，
+   * 等於把每頁的主角（表單、K 線、報價卡）往下推。使用者到了選股頁
+   * 想看的是篩選結果，不是再一次的大盤摘要——那是他剛在主頁看過的。
    */
   function isHomeRoute() {
     if (window.SA && typeof SA.currentRoute === 'function') {
@@ -106,18 +114,15 @@
   }
 
   /**
-   * 個股頁（#/detail/:sym 與別名 #/stock/:sym）。
+   * 個股頁（#/detail/:sym；#/stock/:sym 已由 common.js 轉址正規化）。
    *
    * ── 為什麼要三個條件而不是只看 hash ────────────────────────
-   * ① `SA.currentRoute()` —— #/detail/ 與 #/stock/ 解析後都是 name:'detail'
-   *    （common.js 的別名設計），所以這一個判斷同時涵蓋兩條路徑。
+   * ① `SA.currentRoute()` —— 解析後 name:'detail'。
    * ② `body.detail-mode` —— app.js 在個股模式下會用
-   *    history.replaceState 改寫 hash（app.js:676-678），**不會觸發
-   *    hashchange**。只靠 ① 在「先分析、後改網址」那一刻會慢一拍，
-   *    使用者會看到完整版擇要閃一下再收起來。
+   *    history.replaceState 改寫 hash，**不會觸發 hashchange**。
+   *    只靠 ① 在「先分析、後改網址」那一刻會慢一拍。
    * ③ hash 正則 —— 初始載入時 SA 尚未就緒的保險（例如 digest.js 先跑）。
-   * 三者取或集：任一條成立就當個股頁，寧可多收一次也不要漏收
-   * （漏收的代價是報價卡被推到首屏之外，那正是這張工單要修的事）。
+   * 三者取或集：任一條成立就當個股頁，寧可多收一次也不要漏收。
    */
   function isDetailRoute() {
     if (window.SA && typeof SA.currentRoute === 'function') {
@@ -182,10 +187,24 @@
     });
   }
 
+  /**
+   * 依路由決定 #daily-digest 的顯隱（P2：只在主頁顯示）。
+   *
+   * ── 為什麼「非主頁」就直接 hidden，不看 current ──────────────
+   * 舊版是「非主頁 → 有資料就顯示」，那正是重複佔位的來源：使用者在
+   * 選股頁、個股頁、宏觀頁都會再看到同一塊大盤摘要。現在只有主頁是
+   * 它的家；其他頁面即使資料已載入也一律收起（資料留著，切回主頁即可
+   * 立刻畫，不用重抓）。
+   *
+   * ── 為什麼收起的判斷要放在「有沒有 current」之前 ────────────
+   * 若反過來（先判斷沒有 current 就 return），從主頁切到選股頁時，
+   * 因為 current 一定存在（主頁剛載完），還是會走到顯示分支——
+   * 等於沒修。路由是唯一真相，資料狀態只決定「有沒有東西可畫」。
+   */
   function syncRouteVisibility() {
     var box = $('daily-digest');
     if (!box) return;
-    if (isHomeRoute()) {
+    if (!isHomeRoute()) {
       box.hidden = true;
       return;
     }
@@ -391,7 +410,8 @@
     html.push('</div>');
 
     box.innerHTML = html.join('');
-    box.hidden = isHomeRoute();
+    /* P2：只在主頁顯示（見 syncRouteVisibility 的說明）。 */
+    box.hidden = !isHomeRoute();
 
     bindRefresh(box);
     bindDetailToggle(box);

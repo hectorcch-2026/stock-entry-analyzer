@@ -658,7 +658,7 @@
       }
       return;
     }
-    SA.navigate('#/stock/' + encodeURIComponent(hit.sym));
+    SA.navigate('#/detail/' + encodeURIComponent(hit.sym));
   }
 
   function bindAll() {

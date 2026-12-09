@@ -311,7 +311,7 @@
 
       return '<tr>'
         + '<td class="vcp-c-rank">' + (idx + 1) + '</td>'
-        + '<td class="vcp-c-sym"><a class="vcp-sym-link" href="#/stock/' + encodeURIComponent(c.symbol) + '">' + esc(c.symbol) + '</a></td>'
+        + '<td class="vcp-c-sym"><a class="vcp-sym-link" href="#/detail/' + encodeURIComponent(c.symbol) + '">' + esc(c.symbol) + '</a></td>'
         + '<td class="vcp-c-num">' + num(c.close) + '</td>'
         + '<td class="vcp-c-num v-pos">' + pct(gap) + '</td>'
         + '<td class="vcp-c-num">' + (rvol != null ? num(rvol, 2) + 'x' : '—') + '</td>'

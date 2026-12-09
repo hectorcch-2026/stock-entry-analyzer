@@ -330,23 +330,27 @@
 
   function parseHash() {
     var h = String(location.hash || '').replace(/^#\/?/, '');
-    if (!h) return { name: 'predict', symbol: null, query: {} };
+    /*
+     * 空 hash 的預設路由＝主頁（#/home）。
+     *
+     * ── 為什麼在 P2 才切換 ────────────────────────────────
+     * 空 hash 的舊行為是「K 線預測頁」，但導覽列第一顆一直是「主頁」。
+     * 兩者不一致造成的實際症狀：使用者從書籤／首頁網址進來，看到的是
+     * K 線預測頁，而「主頁」那顆從沒被選中過——他會以為主頁壞了。
+     * P2 把「市場總覽」確立為主入口，預設路由就跟著它。
+     *
+     * ── `?symbol=` 分享連結不受影響 ─────────────────────────
+     * 帶 `?symbol=` 的舊連結由 app.js 的深連結分支接手（它自己
+     * location.replace 到 #/detail/<sym>），**不會**走到這裡的預設分支，
+     * 所以 Power BI／訊息分享的連結仍然直達個股頁。
+     */
+    if (!h) return { name: 'home', symbol: null, query: {} };
     var parts = h.split('/').filter(Boolean);
     var head = parts[0];
     /* query 掛在第一段尾巴上：`screen?tab=vcp` → head 會是 'screen?tab=vcp' */
     var query = parseQuery(head);
     var qm = head.indexOf('?');
     if (qm >= 0) head = head.slice(0, qm);
-    /*
-     * #/home ── 規格 §2 的主頁。
-     *
-     * 為什麼它不是預設路由（空 hash 仍回 predict）：
-     *   空 hash 的舊行為是「K 線預測頁」。改成 home 會讓
-     *     · 11 個以 `/` 為起點的既有測試全部要改
-     *     · 以 `/?symbol=` 分享進來的舊連結要多繞一層
-     *   而這些都不是本階段要處理的事（P3/P4 之後再評估切換預設）。
-     *   #/home 現在是**明確可達**的路由：導覽列與主頁內互鏈都指向它。
-     */
     if (head === 'home') return { name: 'home', symbol: null, query: query };
     if (head === 'screen') return { name: 'screen', symbol: null, query: query };
     /*
@@ -371,6 +375,17 @@
     }
     if (head === 'detail') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null, query: query };
     /*
+     * #/predict ── 看盤工作台（#viewChart）。
+     *
+     * ── 這條為什麼不能漏 ────────────────────────────────────
+     * P2 把預設路由改成 home 時，若沒有把 predict 明確列出來，
+     * #/predict 就會落到下面的 default 分支變成 home —— 也就是
+     * 「導覽列『看盤工作台』按了沒反應、頂欄高亮也對不上」，
+     * 而且 #viewChart 永遠維持 hidden，個股結果無處可顯示。
+     * 這是漏寫分支就會靜默失效的那種錯，故在此明文列出。
+     */
+    if (head === 'predict') return { name: 'predict', symbol: null, query: query };
+    /*
      * #/stock/:symbol —— 規格 §2 指定的個股分析路由。
      *
      * 為什麼不直接改掉 detail、而是並存：
@@ -382,19 +397,40 @@
      * 對 showView 而言兩者共用同一個 #viewChart 容器（見 dispatch 的
      *   fallback），所以符合 tests 對「每個路由都要對應到既有容器」的要求。
      */
-    if (head === 'stock') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null, query: query };
-    return { name: 'predict', symbol: null, query: query };
+    if (head === 'stock') return { name: 'detail', symbol: parts[1] ? decodeURIComponent(parts[1]) : null, query: query, fromStock: true };
+    /* 未知路由一律回主頁：不要讓使用者停在一個空白容器上。 */
+    return { name: 'home', symbol: null, query: {} };
   }
 
   SA.currentRoute = parseHash;
 
+  /**
+   * 路由 → 頂欄主入口（4 項）的群組對應。
+   *
+   * ── 為什麼要「群組」而不是「一對一」─────────────────────
+   * P2 把頂欄收斂成 4 顆（市場總覽 / 宏觀與版塊 / AI 選股 / 看盤工作台），
+   * 但底下的頁面數量沒有變少（版塊輪動、推介追蹤、觀察清單都還在）。
+   * 若不群組，這些頁面會變成「有內容、但頂欄沒有任何一顆亮著」——
+   * 使用者會以為自己點進了不存在的頁面。所以子頁要沿用母入口的高亮。
+   *
+   * watch 刻意不列入任何群組：它已從主導覽移除（入口改為頂欄「★ 自選」
+   * 抽屜），沒有母入口可高亮，寧可全不亮也不要錯亮成「看盤工作台」。
+   */
+  var NAV_GROUP = {
+    home: 'home',
+    macro: 'macro', rrg: 'macro',
+    screen: 'screen', tracker: 'screen', vcp: 'screen',
+    predict: 'predict', detail: 'predict'
+  };
+
+  SA.navGroup = function (name) { return NAV_GROUP[name] || null; };
+
   function setActiveNav(name) {
+    var group = NAV_GROUP[name] || null;
     var items = document.querySelectorAll('#mainNav [data-route]');
     Array.prototype.forEach.call(items, function (a) {
       var r = a.getAttribute('data-route');
-      var on = (name === 'detail' ? 'detail' : name) === r;
-      a.classList.toggle('active', on);
-      if (r === 'detail') a.hidden = name !== 'detail';
+      a.classList.toggle('active', !!group && group === r);
     });
     centerActiveNav();
   }
@@ -509,6 +545,13 @@
     if (macro) macro.hidden = name !== 'macro';
     if (rrgView) rrgView.hidden = name !== 'rrg';
     if (watch) watch.hidden = name !== 'watch';
+
+    /* 查詢區是全站共用的一份 DOM（見 index.html 的註解）。
+       只在「需要輸入標的」的兩個入口露出：主頁與看盤工作台。
+       選股／宏觀／版塊／觀察清單各有自己的操作流，硬塞搜尋框
+       只會把主內容往下推。 */
+    var searchCard = document.getElementById('searchCard');
+    if (searchCard) searchCard.hidden = (name !== 'home' && name !== 'chart');
   }
 
   /**
@@ -534,6 +577,28 @@
     return true;
   }
 
+  /**
+   * #/stock/:sym → #/detail/:sym（規格 §2：站內只用一條個股路由）
+   *
+   * ── 為什麼要真的改寫網址，不能只在 parseHash 別名 ──────────
+   * 別名只讓「畫面」正確，網址還是 #/stock/AAPL。使用者複製後分享出去，
+   * 下一個人點進來又是舊格式——舊格式於是永遠消不掉。改寫（replace，
+   * 不留歷史紀錄）才能把站內連結逐步收斂成一條。
+   *
+   * ── 為什麼判斷要看 incoming 旗標而不是再看一次 hash ────────
+   * parseHash 把 #/stock/ 解析成 name:'detail'，dispatch 之後已經分不出
+   * 「這是舊格式」還是「這本來就是 #/detail/」。所以由 parseHash 帶一個
+   * fromStock 旗標出來，這裡只認旗標，避免對 #/detail/ 多做一次無謂轉址。
+   */
+  function redirectStock(sym) {
+    if (!sym) return false;
+    var target = '#/detail/' + encodeURIComponent(sym);
+    if (String(location.hash) === target) return false;
+    if (location.replace) location.replace(String(location.pathname) + String(location.search) + target);
+    else location.hash = target;
+    return true;
+  }
+
   var lastDispatched = '';
 
   function dispatch() {
@@ -547,6 +612,9 @@
          不要停在一個不存在的容器上。 */
       r = { name: 'screen', symbol: null, query: { tab: 'vcp' } };
     }
+
+    /* #/stock/ → #/detail/ 同上：轉址後這一輪結束，下一輪由 hashchange 接手。 */
+    if (r.fromStock && redirectStock(r.symbol)) return;
 
     var wb = document.getElementById('workbench');
     if (wb) wb.setAttribute('data-route', r.name);

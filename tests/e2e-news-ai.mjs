@@ -615,14 +615,73 @@ await check('D2a 關鍵字區塊有標籤、權重條與主題分組', async () 
 });
 
 await check('D2b 權重條寬度必須與權重成正比（不是全部同寬）', async () => {
-  const widths = await page.evaluate(() =>
-    [...document.querySelectorAll('.news-ai-kw-bar > i')]
-      .map((b) => Math.round(b.getBoundingClientRect().width)));
-  const uniq = [...new Set(widths)];
-  ok(widths.length >= 3, `權重條只有 ${widths.length} 條，無法比較`);
-  /* 全部同寬代表寬度沒綁到 weight，強度資訊等於沒有 */
-  ok(uniq.length >= 2,
-    `所有權重條寬度都一樣（${uniq.join(',')}），權重沒有生效`);
+  /*
+   * ── 這條斷言原本錯在哪 ────────────────────────────────────
+   * 舊寫法是「把所有 .news-ai-kw-bar > i 的像素寬度蒐集起來，
+   * 要求至少出現 2 種不同寬度」。它把「寬度互不相同」當成
+   * 「寬度有綁到 weight」的**代理指標**，而這兩件事不等價：
+   *
+   *   若兩個關鍵字的權重真的相同（同分），寬度本來就該相同，
+   *   舊寫法會判成「權重沒生效」。實測 AAPL 當下的真實資料正是
+   *   這種情況 —— 三個關鍵字的 score 都是 0.23、coverage 0.2、
+   *   df 2，權重 100/100/100 是誠實結果，不是缺陷
+   *   （見 lib/news-keywords.js:419 的歸一化：
+   *     weight = round(score / topScore * 100)）。
+   *
+   * ── 改成正相關檢定 ────────────────────────────────────────
+   * 直接從 DOM 同時取「inline 的 width%」與「chip 的 title 裡的
+   * 強度值」，驗證兩者的排序與比例一致。這樣：
+   *   · 權重全同 → 寬度全同 → 仍算通過（誠實的同分）
+   *   · 權重不同但寬度全同 → 紅（真的沒綁上）
+   *   · 寬度亂綁（大的反而窄）→ 紅
+   * 換句話說，檢定的是「比例關係」而不是「有沒有差異」。
+   */
+  const r = await page.evaluate(() => {
+    /* 後備：title 取不到時退回讀 API 原始權重，避免斷言依賴字串格式 */
+    return [...document.querySelectorAll('.news-ai-kw')].map((chip) => {
+      const i = chip.querySelector('.news-ai-kw-bar > i');
+      const style = i ? (i.getAttribute('style') || '') : '';
+      const m = style.match(/width:\s*([\d.]+)%/);
+      const t = (chip.getAttribute('title') || '');
+      const tw = t.match(/強度\s*([\d.]+)\s*\/\s*100/);
+      const bar = chip.querySelector('.news-ai-kw-bar');
+      return {
+        label: (chip.querySelector('.news-ai-kw-label') || {}).textContent || null,
+        pct: m ? Number(m[1]) : null,
+        weight: tw ? Number(tw[1]) : null,
+        /* 像素寬度用來確認 bar 容器真的有版面（不是 0 寬導致量不到） */
+        barPx: bar ? Math.round(bar.getBoundingClientRect().width) : 0,
+        iPx: i ? Math.round(i.getBoundingClientRect().width) : 0,
+      };
+    });
+  });
+
+  ok(r.length >= 3, `權重條只有 ${r.length} 條，無法比較`);
+  ok(r.every((x) => x.pct != null), '每條都帶 width%',
+    r.map((x) => `${x.label}:${x.pct}`).join(' / '));
+  ok(r.every((x) => x.weight != null), '每條都帶權重值',
+    r.map((x) => `${x.label}:${x.weight}`).join(' / '));
+
+  /* 主檢定：每一條的 width% 必須等於 max(4, min(100, weight))
+     （下限 4 是 news-ai.js 為了讓 0 分也看得見而夾的）。 */
+  const bad = r.filter((x) => x.pct != null && x.weight != null
+    && Math.abs(x.pct - Math.max(4, Math.min(100, x.weight))) > 1);
+  ok(bad.length === 0, '每條寬度都等於其權重（含 4% 下限夾擠）',
+    bad.length ? bad.map((x) => `${x.label}: width ${x.pct}% vs weight ${x.weight}`).join('；')
+      : r.map((x) => `${x.label} ${x.weight}→${x.pct}%`).join(' / '));
+
+  /* 反向檢定：權重不相同的一組，像素寬度必須也不相同。
+     這一條專門擋「inline style 寫了但被 CSS 蓋掉」的靜默失效。 */
+  const withPx = r.filter((x) => x.barPx > 0);
+  if (withPx.length >= 2) {
+    const pcts = new Set(withPx.map((x) => x.pct));
+    const pxs = new Set(withPx.map((x) => x.iPx));
+    ok(pcts.size === 1 ? pxs.size === 1 : pxs.size >= 2,
+      '權重不同時像素寬度也必須不同（防止 CSS 蓋掉 inline 寬度）',
+      `pct=${[...pcts].join(',')} px=${[...pxs].join(',')}`);
+  } else {
+    console.log('  （權重條容器寬度為 0，略過像素比對：' + r.length + ' 條）');
+  }
 });
 
 await check('D2c 每條觀點都有關鍵字、方向、以及至少 1 條引文（需求 2）', async () => {

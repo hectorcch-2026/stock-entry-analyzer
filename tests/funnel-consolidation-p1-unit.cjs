@@ -172,8 +172,30 @@ console.log('\n=== A 風控否決 → 不提供建議股數 ===\n');
   });
 
   await t('D5 sw.js VERSION 已遞增且改動範圍有記錄', () => {
-    assert.ok(/const VERSION = 'v1\.0\.76'/.test(swSrc), 'sw.js 應升到 v1.0.76');
-    assert.ok(/WB-20261209-01/.test(swSrc), '版本註記應含本單編號');
+    /*
+     * 斷言「下限」而不是「等於 v1.0.76」。
+     *
+     * 原本寫死等於：P2（WB-20261209-02）把版本升到 v1.0.77 之後，
+     * 這條就紅了——但那是**正確的升版**，不是回歸。寫死版本等於
+     * 讓「每次升版」都得回來改測試，久了大家只會反射性地改數字，
+     * 反而失去檢查意義。
+     *
+     * 真正該守的是：① 版本不低於本單要求的 v1.0.76（改動仍在線上）；
+     * ② 版本註記仍留著 P1 的紀錄（歷史不能被後來的人覆蓋掉）。
+     */
+    const m = swSrc.match(/const VERSION = '(v[\d.]+)'/);
+    assert.ok(m, '找不到 VERSION 常數');
+    const num = (v) => (v.match(/\d+/g) || []).map(Number);
+    const cmp = (a, b) => {
+      const x = num(a), y = num(b);
+      for (let i = 0; i < Math.max(x.length, y.length); i++) {
+        const d = (x[i] || 0) - (y[i] || 0);
+        if (d) return d;
+      }
+      return 0;
+    };
+    assert.ok(cmp(m[1], 'v1.0.76') >= 0, `sw.js 版本應 >= v1.0.76，實際 ${m[1]}`);
+    assert.ok(/WB-20261209-01/.test(swSrc), '版本註記應保留本單（P1）的紀錄');
   });
 
   console.log('\n' + '─'.repeat(58));

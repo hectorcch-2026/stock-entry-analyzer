@@ -458,23 +458,35 @@ const nav = await pr.evaluate(() => ({
     const n = document.querySelector('.main-nav');
     return n ? n.scrollWidth > n.clientWidth + 1 : null;
   })(),
-  // 首頁應只顯示 chart view
+  /* P2：預設路由由 #/predict 改為 #/home（市場總覽）。
+     所以「首頁」現在指的是 #viewHome，而 #viewChart 在首頁應是 hidden。
+     routeName 一併抓回來，讓失敗訊息能直接指出「你停在錯的頁」。 */
+  routeName: (window.SA && SA.currentRoute && SA.currentRoute().name) || null,
+  homeVisible: !document.getElementById('viewHome')?.hidden,
   chartVisible: !document.getElementById('chartView')?.hidden && !document.getElementById('viewChart')?.hidden,
   macroHidden: document.getElementById('viewMacro')?.hidden,
   screenHidden: document.getElementById('viewScreen')?.hidden,
   pageOverflowX: document.documentElement.scrollWidth - window.innerWidth,
+  /* 被移出頂欄的頁面入口：子頁膠囊（.seg-nav）與抽屜 footer 連結。
+     分開計數才能指出「哪一個入口消失了」，而不是只说「少一個連結」。 */
+  segLinks: {
+    rrg: document.querySelectorAll('a[href="#/rrg"]').length,
+    tracker: document.querySelectorAll('a[href="#/tracker"]').length,
+    watch: document.querySelectorAll('#railLeft a[href="#/watch"]').length,
+  },
 }));
 
 const navVisible = nav.items.filter((n) => !n.hidden);
-/* 原本這裡寫死 === 4，那是導航只有 4 項的年代的數字。
-   導航陸續加入跳空突破池／推介追蹤／觀察清單／版塊輪動／宏觀後已成 7 項，
-   寫死數字每加一個模組就得改測試，卻沒有測到任何真正的風險。
+/* 原本這裡寫死 === 4，那是導航只有 4 項的年代的數字；後來一路加到 7+1。
+   P2 又收斂回 4 個主入口，但**不能**順手把斷言改回「等於 4」——
+   那會讓下一次收斂或擴充時再度誤報。
 
-   真正的不變式有兩條：
+   真正的不變式有三條：
    ① 凡「標記上沒寫 hidden」的導航項，都必須真的顯示出來
       （若被 CSS 或版面意外藏住，就是 regression）。
    ② 可見項至少 4 個，模組沒有被悄悄合併或移除。
-   刻意預留的 nav-detail（#/stock 的「個股詳情」）本來就帶 hidden，不算失敗。 */
+   ③ 收斂後被移出頂欄的頁面（版塊輪動／推介追蹤／觀察清單）必須
+   仍可達：子頁膠囊或抽屜連結指得到，否則就是「功能被砍掉」而非「收斂」。 */
 const shouldShow = nav.items.filter((n) => !n.attrHidden);
 const renderedHidden = shouldShow.filter((n) => n.hidden);
 check('導航項目皆可見（無被隱藏者）', renderedHidden.length === 0,
@@ -482,8 +494,16 @@ check('導航項目皆可見（無被隱藏者）', renderedHidden.length === 0,
 check('導航至少 4 項（模組未倒退合併）', navVisible.length >= 4,
   JSON.stringify(navVisible.map((n) => n.text)));
 check('導航含「宏觀基本面」', navVisible.some((n) => /宏觀/.test(n.text)), JSON.stringify(navVisible.map((n) => n.text)));
+check('導覽列寬度不溢出（收斂後不該再裁切）', nav.navOverflow !== true, `overflow=${nav.navOverflow}`);
+check('版塊輪動仍有入口（子頁膠囊）', nav.segLinks.rrg >= 1, `rrg 連結 ${nav.segLinks.rrg} 個`);
+check('推介追蹤仍有入口（子頁膠囊）', nav.segLinks.tracker >= 1, `tracker 連結 ${nav.segLinks.tracker} 個`);
+check('觀察清單仍有入口（★ 自選抽屜）', nav.segLinks.watch >= 1, `watch 連結 ${nav.segLinks.watch} 個`);
 check('首頁宏觀 view 保持隱藏', nav.macroHidden === true);
 check('首頁螢幕選股 view 保持隱藏', nav.screenHidden === true);
+check('空 hash 落在市場總覽（#/home）', nav.routeName === 'home', `實際 ${nav.routeName}`);
+check('首頁 #viewHome 顯示、#viewChart 收起',
+  nav.homeVisible === true && nav.chartVisible === false,
+  `home=${nav.homeVisible} chart=${nav.chartVisible}`);
 check('首頁無水平溢出', nav.pageOverflowX <= 1, `溢出 ${nav.pageOverflowX}px`);
 check('首頁無 JS 錯誤', errsR.length === 0, errsR.join(' | '));
 
@@ -492,19 +512,24 @@ await pr.click('.nav-item[href="#/macro"]');
 await pr.waitForTimeout(3000);
 const afterSwitch = await pr.evaluate(() => ({
   macroVisible: !document.getElementById('viewMacro')?.hidden,
+  homeHidden: document.getElementById('viewHome')?.hidden,
   chartHidden: document.getElementById('chartView')?.hidden || document.getElementById('viewChart')?.hidden,
 }));
 check('點導航可進入宏觀頁', afterSwitch.macroVisible === true);
-check('切入宏觀頁後首頁隱藏', afterSwitch.chartHidden === true);
+check('切入宏觀頁後首頁隱藏', afterSwitch.homeHidden === true && afterSwitch.chartHidden === true);
 
-// 首頁的導航項目是 data-route="predict"（href="#/predict"），不是 "#/"
-await pr.click('.nav-item[data-route="predict"]');
-await pr.waitForTimeout(1500);
+/* 回到「市場總覽」那顆。P2 之後它的 data-route 仍是 home（href="#/home"），
+   而 #/predict 那顆改名「看盤工作台」。所以要回的是 #/home。 */
+await pr.click('.nav-item[data-route="home"]');
+await pr.waitForTimeout(1800);
 const backHome = await pr.evaluate(() => ({
-  chartVisible: !(document.getElementById('chartView')?.hidden && document.getElementById('viewChart')?.hidden),
+  routeName: (window.SA && SA.currentRoute && SA.currentRoute().name) || null,
+  homeVisible: !document.getElementById('viewHome')?.hidden,
   macroHidden: document.getElementById('viewMacro')?.hidden,
 }));
-check('可從宏觀頁切回首頁', backHome.chartVisible === true && backHome.macroHidden === true);
+check('可從宏觀頁切回市場總覽',
+  backHome.routeName === 'home' && backHome.homeVisible === true && backHome.macroHidden === true,
+  `route=${backHome.routeName} home=${backHome.homeVisible} macroHidden=${backHome.macroHidden}`);
 check('導航切換過程無錯誤', errsR.length === 0, errsR.join(' | '));
 
 await ctxR.close();

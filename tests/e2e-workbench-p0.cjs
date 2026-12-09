@@ -36,6 +36,21 @@ const { chromium } = require('playwright');
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:5301';
 
+/*
+ * 量測目標路由 ── 為什麼不再用裸路徑 '/'
+ *
+ * 這支測試量的是「看盤工作台」的三欄骨架（左欄／中欄／右欄、#pulseInner）。
+ * 裸路徑 '/' 在 P2 之前解析為 predict（工作台），但 P2 把預設落地頁改成
+ * #/home（市場總覽）之後，'/' 變成首頁 —— 而首頁**刻意**隱藏右欄
+ * （pulse.js 的 HIDE_RIGHT_RAIL_ROUTES 含 home：首頁是新聞流，
+ * 右欄的環境脈動會把它擠成窄縫）。於是同一組斷言從此量不到右欄，
+ * 六項全紅，但功能本身沒壞。
+ *
+ * 所以明寫路由，不依賴「裸路徑剛好等於哪一頁」這種隱含假設。
+ * 這是測試該修、不是程式該改：首頁藏右欄是設計，不是回歸。
+ */
+const WORKBENCH_ROUTE = '/#/predict';
+
 let pass = 0;
 let fail = 0;
 const failures = [];
@@ -63,7 +78,7 @@ async function measure(browser, width, height) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
-  await page.goto(BASE + '/', { waitUntil: 'networkidle', timeout: 60000 });
+  await page.goto(BASE + WORKBENCH_ROUTE, { waitUntil: 'networkidle', timeout: 60000 });
   // 給 pulse（一次 API 往返）與左欄（讀 SA.watchlist）時間就位
   await page.waitForTimeout(2000);
   /* 桌機（≥1181px）會進「看盤工作台」：左欄由 300px 觀察清單換成 56px
@@ -194,7 +209,7 @@ async function measure(browser, width, height) {
     const missOk = await (async () => {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
       const pg = await ctx.newPage();
-      await pg.goto(BASE + '/', { waitUntil: 'networkidle', timeout: 60000 });
+      await pg.goto(BASE + WORKBENCH_ROUTE, { waitUntil: 'networkidle', timeout: 60000 });
       await pg.waitForTimeout(1500);
       const r = await pg.evaluate(() => {
         const miss = document.querySelectorAll('#pulseInner .pulse-miss');

@@ -120,7 +120,18 @@ function section(t) { console.log('\n' + t); }
 
   /* ============ 2. 瀏覽器渲染 ============ */
   section('2. 前端渲染（真實 DOM）');
-  await page.goto(BASE + '/#/screen', { waitUntil: 'domcontentloaded' });
+  /*
+   * P2：改在 #/home 驗渲染。
+   *
+   * 為什麼不能留在 #/screen：P2 把顯示條件反轉了——#daily-digest 只在
+   * 主頁（#/home）顯示，其餘路由一律 hidden（它 200px 高，貼在每頁最上方
+   * 會把該頁主角推到首屏之外）。若仍在 #/screen 等「出現」，會永遠等不到，
+   * 而那不是產品壞了。
+   *
+   * 覆蓋深度不變：這裡驗的仍是「整塊擇要有沒有正確畫出來」，只是換到
+   * 它現在的家。另外在最後補一條「非主頁必須收起」的斷言，把新規則也鎖住。
+   */
+  await page.goto(BASE + '/#/home', { waitUntil: 'domcontentloaded' });
 
   /* 等 digest 區塊真的出現（不是等固定秒數） */
   let rendered = true;
@@ -237,6 +248,46 @@ function section(t) { console.log('\n' + t); }
     ok(aboveCls.length > 0 && aboveCls.every((cs) => cs.length === 1),
       '每張卡的距底距離都有恰好一個色階 class',
       JSON.stringify(aboveCls.slice(0, 3)));
+  }
+
+  /* ============ 2b. P2 新規則：只在主頁顯示 ============ */
+  section('2b 共用層減法：非主頁必須收起');
+  {
+    /*
+     * 這是 P2 的核心契約：@daily-digest 只屬於 #/home。
+     *
+     * 為什麼要逐路由驗而不是只驗一支：#daily-digest 是靜態 HTML，
+     * 它「在哪一頁被看見」完全由 digest.js 的 syncRouteVisibility 決定。
+     * 只要 hashchange 那條路徑漏接（例如切到 #/detail 時 body 的 class
+     * 變了、卻沒重跑 syncRouteVisibility），它就會留在畫面上——而畫面
+     * 上看起來只是「多一塊摘要」，不會有任何錯誤訊息。
+     */
+    const probes = ['#/screen', '#/macro', '#/detail/AAPL', '#/tracker'];
+    for (const h of probes) {
+      await page.goto(BASE + '/' + h, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.SA && typeof SA.currentRoute === 'function', null, { timeout: 30000 }).catch(() => {});
+      await page.waitForTimeout(1200);
+      const st = await page.evaluate(() => {
+        const box = document.getElementById('daily-digest');
+        const cf = box.querySelector('.cf-wrap');
+        return {
+          hidden: box.hidden,
+          cfFirst: cf ? box.firstElementChild === cf : null,
+          digestExists: document.querySelectorAll('#daily-digest').length,
+        };
+      });
+      ok(st.hidden === true, `${h} 下 #daily-digest 收起`, `hidden=${st.hidden}`);
+      /* .cf-wrap 必須仍是首子節點：verify-live-confluence 與多支版面測試
+         都以它當結構契約，換路由時不能被搬動或包一層 wrapper。 */
+      ok(st.cfFirst === true, `${h} 下 .cf-wrap 仍是首子節點`, String(st.cfFirst));
+      ok(st.digestExists === 1, `${h} 下沒有重複掛載（仍只有一個 #daily-digest）`, String(st.digestExists));
+    }
+
+    /* 回到主頁必須恢復顯示：否則「收起」就成了單向的破壞。 */
+    await page.goto(BASE + '/#/home', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1800);
+    const back = await page.evaluate(() => document.getElementById('daily-digest').hidden);
+    ok(back === false, '切回 #/home 後 #daily-digest 恢復顯示', `hidden=${back}`);
   }
 
   /* ============ 3. SWR 秒開快取 ============ */
