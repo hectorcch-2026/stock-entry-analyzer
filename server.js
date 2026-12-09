@@ -915,6 +915,128 @@ function buildServerChart(symbol, d) {
   }
 }
 
+/**
+ * Demo 留言板儲存（僅本機 Demo 用）
+ *
+ * 設計取捨：
+ *   · 同步寫入 + tmp→rename，避免半截 JSON 造成下次讀取整個壞掉。
+ *   · 上限 500 條，超過就丟最舊的；這是評論收集不是資料庫，
+ *     無限長大會讓每次 GET 都回一份巨大的回應。
+ *   · 讀檔失敗（第一次執行、檔案壞掉）一律回空陣列，不讓留言板
+ *     的狀態去影響服務啟動。
+ */
+const DEMO_FEEDBACK_FILE = path.join(__dirname, 'data', 'demo-feedback.json');
+const DEMO_FEEDBACK_MAX = 500;
+
+const demoFeedback = (() => {
+  let items = null;
+  let seq = 0;
+
+  function load() {
+    if (items) return items;
+    try {
+      const raw = fs.readFileSync(DEMO_FEEDBACK_FILE, 'utf8');
+      const arr = JSON.parse(raw);
+      items = Array.isArray(arr) ? arr : [];
+    } catch {
+      items = [];
+    }
+    // seq 取現有最大值，重啟後不會撞號
+    for (const it of items) if (it && it.id > seq) seq = it.id;
+    return items;
+  }
+
+  function persist() {
+    try {
+      fs.mkdirSync(path.dirname(DEMO_FEEDBACK_FILE), { recursive: true });
+      const tmp = DEMO_FEEDBACK_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(items, null, 2), 'utf8');
+      fs.renameSync(tmp, DEMO_FEEDBACK_FILE);
+    } catch (e) {
+      console.error('[demo-feedback] 寫檔失敗：', e.message);
+    }
+  }
+
+  function clip(v, n) {
+    return typeof v === 'string' ? v.slice(0, n) : '';
+  }
+
+  const RATINGS = new Set(['good', 'ok', 'bad']);
+
+  /**
+   * 正規化單筆留言。
+   *
+   * 兩種模式（可同時）：
+   *   ① 評分模式：comp = 元件 id、rating = good|ok|bad。文字可留空。
+   *   ② 自由模式：只有 text。
+   *
+   * 為什麼要分兩種：使用者最常說的是「這個東西不好」，而「這個東西」
+   * 需要我先準備好清單他才能點。純文字則用來補「為什麼不好」。
+   * 只有兩者都沒有時才算空。
+   */
+  function normalize(body) {
+    const text = clip(body.text, 2000).trim();
+    const comp = clip(body.comp, 60).trim();
+    const rawRating = clip(body.rating, 10).trim();
+    const rating = RATINGS.has(rawRating) ? rawRating : null;
+
+    if (!text && !rating) return null;
+
+    return {
+      id: ++seq,
+      at: new Date().toISOString(),
+      text,
+      comp: comp || null,
+      compLabel: clip(body.compLabel, 80) || null,
+      rating,
+      page: clip(body.page, 300),
+      viewport: clip(body.viewport, 40),
+      coords: (body.coords && typeof body.coords === 'object')
+        ? { x: Number(body.coords.x) || 0, y: Number(body.coords.y) || 0 }
+        : null,
+      version: clip(body.version, 20),
+    };
+  }
+
+  return {
+    list() {
+      return load().slice().reverse();   // 新的在前
+    },
+    add(body) {
+      load();
+      const item = normalize(body);
+      if (!item) {
+        return { ok: false, code: 'EMPTY', message: '請選一個評分，或寫下內容' };
+      }
+      items.push(item);
+      if (items.length > DEMO_FEEDBACK_MAX) items = items.slice(-DEMO_FEEDBACK_MAX);
+      persist();
+      return { ok: true, item };
+    },
+    /** 批次：一次送出多個元件的評分，只寫一次檔 */
+    addMany(list) {
+      load();
+      const out = [];
+      (Array.isArray(list) ? list : []).forEach((b) => {
+        const item = normalize(b || {});
+        if (item) { items.push(item); out.push(item); }
+      });
+      if (!out.length) {
+        return { ok: false, code: 'EMPTY', message: '沒有可送出的內容' };
+      }
+      if (items.length > DEMO_FEEDBACK_MAX) items = items.slice(-DEMO_FEEDBACK_MAX);
+      persist();
+      return { ok: true, items: out };
+    },
+    clear() {
+      load();
+      items = [];
+      seq = 0;          // 清空後從 #1 重來，Demo 重新開始才不會看到 #7 這種沒頭沒尾的號
+      persist();
+    },
+  };
+})();
+
 async function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
     let data = '';
@@ -972,6 +1094,51 @@ const server = http.createServer(async (req, res) => {
         aiMode: llm.isConfigured() ? 'llm' : 'rule',
         weights: analyzer.WEIGHTS,
       });
+    }
+
+    /*
+     * ══════════════════════════════════════════════════════════
+     *  Demo 留言板  GET /api/demo-feedback   POST /api/demo-feedback
+     * ══════════════════════════════════════════════════════════
+     *
+     * 用途：本機 Demo 讓使用者邊點邊寫「哪裡怪／哪裡好」。
+     * 刻意做得極簡：一條留言 = 時間 + 頁面 + 視窗寬 + 文字 + 可選座標。
+     *
+     * 為什麼存檔案而不是只存記憶體：
+     *   使用者按 F5 或我重啟服務後留言要還在，否則測到一半就沒了。
+     *   落在 data/demo-feedback.json —— data/ 已在 .gitignore 內，
+     *   不會被 commit，也不會污染版控。
+     *
+     * 為什麼帶 page / viewport：
+     *   「右邊那欄太窄」這種話，沒有頁面與寬度就無法重現。
+     *   前端自動附上，使用者不必自己描述。
+     */
+    if (pathname === '/api/demo-feedback') {
+      if (req.method === 'GET') {
+        return sendJSON(res, 200, { ok: true, items: demoFeedback.list() });
+      }
+      if (req.method === 'POST') {
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || '{}');
+        } catch {
+          return sendError(res, 400, 'BAD_JSON', '請求內容不是合法的 JSON');
+        }
+        // 批次模式：{ items: [...] }；單筆模式：{ text, comp, rating, ... }
+        if (Array.isArray(body.items)) {
+          const r = demoFeedback.addMany(body.items);
+          if (!r.ok) return sendError(res, 400, r.code, r.message);
+          return sendJSON(res, 200, { ok: true, added: r.items.length, count: demoFeedback.list().length });
+        }
+        const r = demoFeedback.add(body);
+        if (!r.ok) return sendError(res, 400, r.code, r.message);
+        return sendJSON(res, 200, { ok: true, item: r.item, count: demoFeedback.list().length });
+      }
+      if (req.method === 'DELETE') {
+        demoFeedback.clear();
+        return sendJSON(res, 200, { ok: true, cleared: true });
+      }
+      return sendError(res, 405, 'METHOD_NOT_ALLOWED', '只接受 GET / POST / DELETE');
     }
 
     // 資料來源連線診斷：部署環境若封鎖對外網路，可由此確認
