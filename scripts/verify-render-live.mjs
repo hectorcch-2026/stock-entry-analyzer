@@ -42,7 +42,10 @@ const navItems = await page.$$eval('#mainNav [data-route]', (els) =>
     .filter((e) => !e.hidden && getComputedStyle(e).display !== 'none')
     .map((e) => e.getAttribute('data-route'))
 );
-const EXPECTED_ROUTES = ['predict', 'screen', 'macro', 'rrg'];
+// P2（v1.0.79）起主導覽收斂為 4 項：市場總覽 / 宏觀與版塊 / AI 選股 / 看盤工作台。
+// 「版塊輪動」（rrg）已依 #90/#91 裁示降為「AI 選股」子頁籤，不再是一級入口；
+// 原本的 ['predict','screen','macro','rrg'] 會在此永久 FAIL，且紅的原因與站台無關。
+const EXPECTED_ROUTES = ['home', 'macro', 'screen', 'predict'];
 rec(
   '四個主要導航項存在（K線預測 / AI選股 / 宏觀基本面 / 版塊輪動）',
   EXPECTED_ROUTES.every((r) => navItems.includes(r)),
