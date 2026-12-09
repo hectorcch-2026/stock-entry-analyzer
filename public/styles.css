@@ -2294,6 +2294,42 @@ select.sf-input { cursor: pointer; }
   cursor: help;
 }
 
+/*
+ * ── 固定首欄（規格 Q4：候選結果固定「代碼/名稱」首欄）──────────
+ *
+ * 為什麼要固定：這張表 11 欄、min-width 720px，1440px 桌機仍要水平捲動。
+ * 一捲動，「代碼/名稱」就滑出視野，於是右手邊的「盈虧比 0.72」看不出
+ * 是哪一檔的——11 欄的數字全部失去歸屬。
+ *
+ * ── 為什麼用 td::before 疊底而不是直接給 td 背景 ──────────────
+ * `.st-sym` 是 `display:flex; flex-direction:column` 的容器，直接給它
+ * 背景會在 hover 時與列高亮打架（td 背景蓋掉 tr:hover 的底色，
+ * 造成「整列變色但首欄不變」的割裂）。這裡改用一個絕對定位的
+ * 偽元素當「底板」，z-index 壓在內容之下、列底色之上，
+ * hover 時只要同步換底板顏色即可，不必動 flex 佈局。
+ *
+ * ── z-index 分層 ─────────────────────────────────────────────
+ *   表頭（thead th）      z-index: 1   ← 既有
+ *   首欄底板（::before）  z-index: 0   ← 在單元格內，不與表頭競爭
+ *   首欄內容              自然堆疊
+ * 首欄與表頭交會的左上角由下面的 `th.st-sym` 單獨拉高，否則
+ * 水平捲動時左上角會被首欄底板蓋住。
+ */
+.screen-table td.st-sym {
+  position: sticky; left: 0; z-index: 2;
+  isolation: isolate;
+}
+.screen-table td.st-sym::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.screen-table tbody tr:hover td.st-sym::before { background: var(--brand-soft); }
+.screen-table thead th.st-sym {
+  position: sticky; left: 0; z-index: 3;
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+}
+
 .st-sym { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
 .st-code { font-weight: 700; font-size: 13px; font-family: var(--mono); }
 .st-name {
@@ -2373,6 +2409,24 @@ select.sf-input { cursor: pointer; }
   margin: 0 0 9px; font-size: 13.5px; font-weight: 700; color: var(--text);
 }
 .sf-block-sub { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+/*
+ * 非互斥提示（規格 Q4）。
+ *
+ * 為什麼用「灰底小標籤」而不是紅色警示：
+ *   它描述的是**資料的性質**（各路徑可重疊），不是錯誤狀態。
+ *   用警示色會讓使用者以為漏斗算錯了，反而製造疑慮。
+ *   中性灰 + hover title 說明，是「需要時查得到、不需要時不吵」的分寸。
+ */
+.sf-block-tag {
+  font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  color: var(--text-3); background: var(--surface-2, #f2f4f7);
+  border: 1px solid var(--border, #e4e7ec); border-radius: 999px;
+  padding: 1px 8px; cursor: help; white-space: nowrap;
+}
+.sf-foot-note {
+  margin: 8px 0 0; font-size: 11.5px; color: var(--text-3); line-height: 1.65;
+}
+.sf-foot-note b { color: var(--text-2); font-weight: 700; }
 .sf-verdict-line {
   margin: 0 0 10px; font-size: 12.5px; color: var(--text-2); line-height: 1.75;
 }

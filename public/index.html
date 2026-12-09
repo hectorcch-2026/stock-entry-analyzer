@@ -2040,9 +2040,23 @@
             <h3 class="sf-block-title">
               資格漏斗
               <span class="sf-block-sub" id="screenFunnelMeta"></span>
+              <!--
+                非互斥多重計數標示（規格 Q4）。
+
+                為什麼非標不可：每一關的數字是「有幾檔被這一關擋掉」，
+                而**一檔可以同時被多關擋**（例如同時股價 <$5 且均額不足）。
+                所以各關相加會大於「被擋總數」，也不等於母體。
+
+                沒有這句話時，使用者會拿計算機把五個數字加起來，
+                發現不等於上面的母體，然後判斷「這頁算錯了」——
+                實際上算得對，是加總這個動作本身沒有意義。
+                這是純粹的誤讀成本，一句話就能消掉。
+              -->
+              <span class="sf-block-tag" title="每一關顯示的是「被這一關擋掉幾檔」；同一檔可能同時不符多條門檻，因此各關數字相加會大於被擋總數，不可相加比對。">各路徑可重疊</span>
             </h3>
             <div class="funnel" id="screenFunnel"></div>
             <p class="sf-coverage" id="screenFunnelNote"></p>
+            <p class="sf-foot-note">同一檔可能同時不符多條門檻，故上列各關數字<b>不可相加</b>（相加會大於被擋總數）。</p>
           </div>
         </div>
     </div><!-- /#panel-sc-cond -->
