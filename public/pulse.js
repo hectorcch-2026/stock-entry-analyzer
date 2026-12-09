@@ -134,6 +134,62 @@
   var HIDE_RIGHT_RAIL_ROUTES = { screen: true, tracker: true, rrg: true, home: true, detail: true, macro: true };
   var lastPulseData = null;
 
+  /*
+   * ── 現貨口徑的第二備援（D20261208-01）────────────────────────
+   *
+   * 為什麼需要第二層：`/api/pulse` 的 payload **兩個現貨線索都沒有**。
+   *   1. 沒有 `dataDateSpot`（後端只把 `dataDate` 放進來，見 server.js
+   *      的 `/api/pulse` 分支；`dataDateSpot` 目前只出現在
+   *      `/api/confluence/ohlc`）。
+   *   2. `items` 也只有 price/change，**沒有逐檔日期**，所以
+   *      `maxNonFuturesDate(items)` 一定回 null。
+   * 實測（線上 v1.0.75 與本分支皆同）：`pulse` 的 keys 只有
+   * ok/generatedAt/items/avgScore/scoredCount/grade/dataDate。
+   *
+   * 所以在「後端補欄位」之前，前端退一步去問 `/api/index-confluence`
+   * ——那份 payload 的 `assets[k].asOf` 有逐檔日期（VIX 12/07、
+   * ES/NQ/YM 12/08），排除期指後取最大值就是現貨口徑。
+   *
+   * 成本：一個頁面最多一次。`home.js` / `digest.js` 本來就會抓同一支
+   * （伺服器端命中快取約 16ms），車道 B 的 `SA.api` in-flight 去重
+   * 上線後這兩次會合併成一次；在此之前也只是多一支便宜的快取請求，
+   * 換掉的是「頁首與報價卡日期打架」這個每天都會看到的不一致。
+   */
+  var spotExtraIso = null;
+  var spotExtraTried = false;
+
+  /** 逐檔日期排除期指後取最新日（與 pulseDateBit 同一口徑） */
+  function spotDateFromAssets(assets) {
+    var best = null;
+    for (var k in assets) {
+      if (!Object.prototype.hasOwnProperty.call(assets, k)) continue;
+      if (FUTURES.indexOf(String(k).toUpperCase()) >= 0) continue;
+      var a = assets[k] || {};
+      var day = a.asOf || a.date || null;
+      if (day && (!best || String(day) > String(best))) best = String(day);
+    }
+    return best;
+  }
+
+  /** 只在「兩條路都拿不到現貨日期」時補一次，成功後就地重繪時間語意 */
+  function ensureSpotExtra() {
+    if (spotExtraTried || spotExtraIso) return;
+    if (!window.SA || typeof SA.api !== 'function') return;
+    spotExtraTried = true;
+    SA.api('/api/index-confluence').then(function (body) {
+      var d = (body && body.data) ? body.data : body;
+      var best = spotDateFromAssets((d && d.assets) || {});
+      if (!best) return;
+      spotExtraIso = best;
+      /* renderPulse 是幂等的（重建 items、右欄、meta），直接重跑一次
+         比另外寫一段「只換 meta」的程式碼更不容易走鐘。 */
+      if (lastPulseData) renderPulse(lastPulseData);
+    }).catch(function () {
+      /* 拿不到就維持舊文案「資料至 M/D」——寧可少一個範圍詞，
+         也不要出現「現貨至 —」。 */
+    });
+  }
+
   function getActiveRouteName() {
     var wb = $('workbench');
     if (wb && wb.getAttribute('data-route')) return wb.getAttribute('data-route');
@@ -179,6 +235,63 @@
     syncRightRail();
   }
 
+  /* ── 現貨／期指日期口徑（D20261208-01）───────────────────────
+   *
+   * 期指（CME 的 ES/NQ/YM）交易時段比現貨長，盤後仍會產生「隔天」
+   * 那根 K；現貨（VIX/SOX）要等收盤。所以「五檔取最新」的 dataDate
+   * 常常比個股報價卡的現貨日快一天，兩個日期在同一畫面打架。
+   *
+   * 為什麼要在前端也做一次 fallback：
+   *   後端 /api/pulse 的 dataDateSpot 是車道 A 的產物，而前端是車道 C
+   *   的產物，兩端可能分開上線。任何一端先到時，另一端都必須畫得出
+   *   正確日期；最壞情況退回舊文案，但**不能**印出「現貨至 —」。
+   */
+  var FUTURES = ['ES', 'NQ', 'YM'];
+
+  /** '2026-12-07' → '12/7'（不補零，與個股報價卡 #qAsOf 一致） */
+  function mdOf(iso) {
+    var m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    if (!m) return '';
+    return Number(m[1]) + '/' + Number(m[2]);
+  }
+
+  /** 從 items（陣列）取非期指的最新資料日；取不到回 null */
+  function maxNonFuturesDate(items) {
+    var best = null;
+    for (var i = 0; i < (items || []).length; i++) {
+      var it = items[i];
+      if (!it || !it.ok) continue;
+      if (FUTURES.indexOf(String(it.key || '').toUpperCase()) >= 0) continue;
+      var day = it.date || it.lastDate || (it.window && it.window[1]) || null;
+      if (day && (!best || String(day) > String(best))) best = String(day);
+    }
+    return best;
+  }
+
+  /** 組出「行情 · 現貨至 M/D（期指 M/D）」這一段；沒有日期回 null */
+  function pulseDateBit(data, items, extraSpot) {
+    var allIso = (data && data.dataDate) ? String(data.dataDate) : null;
+    var spotIso = (data && data.dataDateSpot)
+      ? String(data.dataDateSpot)
+      : (maxNonFuturesDate(items) || extraSpot || null);
+    if (!allIso && !spotIso) return null;
+
+    if (!spotIso) {
+      // 後端與 items 都沒有現貨口徑 → 退回既有文案（不要硬掰）
+      return '行情 · 資料至 ' + mdOf(allIso);
+    }
+
+    var text = '行情 · 現貨至 ' + mdOf(spotIso);
+    var title = '';
+    if (allIso && spotIso && allIso > spotIso) {
+      text += '（期指 ' + mdOf(allIso) + '）';
+      title = '頁首日期取五檔最新；現貨收盤 ' + mdOf(spotIso) + '、期指最新 ' + mdOf(allIso);
+    } else {
+      title = '現貨收盤 ' + mdOf(spotIso) + '（與個股報價卡同一口徑）';
+    }
+    return { html: '<span title="' + esc(title) + '">' + esc(text) + '</span>' };
+  }
+
   function renderPulse(data) {
     var inner = $('pulseInner');
     var bar = $('pulseBar');
@@ -201,14 +314,35 @@
         bits.push('共振 ' + data.avgScore.toFixed(1) + '/10');
       }
       if (data && data.grade) bits.push(data.grade);
-      /* 三種時間語意之一：這裡講的是**行情**的資料日。
-         加「行情 · 」前綴，是為了和首頁的「新聞 · 3 小時前」、
-         「AI · 生成於 08:12」區隔 —— 三者混用時，使用者會把
-         「3 小時前的報導」讀成「3 小時前的報價」。
-         「資料至 M/D」字樣刻意保留（既有測試與使用者習慣都認這個詞）。 */
-      if (data && data.dataDate) bits.push('行情 · 資料至 ' + String(data.dataDate).slice(5).replace('-', '/'));
-      meta.innerHTML = bits.map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('');
+      /*
+       * ── 三種時間語意之一：這裡講的是**行情**的資料日 ─────────
+       *
+       * 「行情 · 」前綴是為了和首頁的「新聞 · 3 小時前」、
+       * 「AI · 生成於 08:12」區隔 —— 三者混用時，使用者會把
+       * 「3 小時前的報導」讀成「3 小時前的報價」。
+       *
+       * ── 為什麼要加「現貨至」（D20261208-01）─────────────────
+       * /api/pulse 的 dataDate 取五檔最新值，而期指（ES/NQ/YM）
+       * 盤後仍在產生「隔天」那根，於是頁首寫「資料至 12/08」、
+       * 同一畫面的個股報價卡寫「資料至 12/7」—— 兩個日期打架，
+       * 使用者會誤以為美股現貨已收盤。
+       *
+       * 現在優先用現貨口徑（dataDateSpot，或自行從 items 排除
+       * 期指取最大值），並在 title 註明期指最新日；期指與現貨同日
+       * 時只寫「現貨至 12/7」，不製造多餘雜訊。
+       * 兩端獨立部署時 dataDateSpot 可能還不存在 → 自動回退成舊的
+       * 「資料至 M/D」，不會出現「現貨至 —」。
+       */
+      var dateBit = pulseDateBit(data, items, spotExtraIso);
+      if (dateBit) bits.push(dateBit);
+      meta.innerHTML = bits.map(function (b) {
+        if (b && typeof b === 'object' && b.html) return b.html;
+        return '<span>' + esc(b) + '</span>';
+      }).join('');
       meta.hidden = bits.length === 0;
+      /* dateBit 是物件＝真的拿到現貨口徑；是字串＝走了舊文案。
+         後者才需要去補一次（見 ensureSpotExtra 的說明）。 */
+      if (!dateBit || typeof dateBit !== 'object') ensureSpotExtra();
     }
 
     /* 點膠囊 → 切到 K 線頁（該指數走勢）並選定該標的。
