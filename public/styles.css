@@ -2126,6 +2126,76 @@ body.detail-mode .chips { display: none; }
 
 /* ---------------- AI 選股：篩選表單 ---------------- */
 .screen-form-card { margin-top: 14px; }
+
+/* ===== 精簡條件條（規格 Q4）=====
+ *
+ * ── 為什麼市場與策略要跟三個門檻同一列 ──────────────────────
+ * 「市場 + 策略」是使用者最先做的兩個決定（在哪裡找、用什麼找），
+ * 門檻是第三個層次（找多嚴格）。三者同一列，讀起來就是一個句子：
+ * 「在美股，用每日精選，評分 55 以上、距買區 3 以內、最多 30 筆」。
+ * 拆成兩列會讓那句話斷掉，而斷掉之後使用者就會開始找「確定」在哪。
+ *
+ * ── 為什麼用 auto-fit 而不是固定欄數 ────────────────────────
+ * 這一列有五個控制項＋一顆進階鈕。1440px 一列排得下，820px 排不下，
+ * 390px 更不用說。auto-fit + minmax 讓它自己決定換行，不必寫三段
+ * media query，也不會出現「某個中斷點忘了調」的縫隙。
+ */
+.sf-quick {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px; margin-bottom: 12px;
+  align-items: end;   /* 進階鈕與輸入框底緣對齊，不與標籤對齊 */
+}
+
+/* ===== 進階 ▾ 抽屜 =====
+ *
+ * ── 為什麼要給它一條左側細線與內縮 ──────────────────────────
+ * 展開後裡面的欄位與外層長得一樣（同為 .sf-field）。只靠上下留白，
+ * 使用者分不出「這是抽屜裡的」與「這是主列的」——尤其捲動到一半時。
+ * 左側一條 2px 淡線＋左內距，是最低成本的從屬關係提示，
+ * 而且不會像「整塊灰底」那樣在淺色主題下顯得髒。
+ */
+.sf-adv {
+  padding: 4px 0 4px 12px;
+  margin-bottom: 12px;
+  border-left: 2px solid var(--border);
+}
+.sf-adv .sf-grid { margin-bottom: 8px; }
+
+/* 抽屜開關：外觀上是一顆 ghost 按鈕，但高度與輸入框一致（36px），
+   否則它會在主列裡矮一截，看起來像「這個格子壞了」。 */
+.sf-adv-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 38px; padding: 0 11px;
+  font-size: 13px; font-family: inherit; font-weight: 600;
+  color: var(--text-2); background: var(--surface-2);
+  border: 1.5px solid var(--border-strong); border-radius: var(--radius-sm);
+  cursor: pointer; white-space: nowrap;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.sf-adv-toggle:hover { color: var(--text); border-color: var(--brand); }
+.sf-adv-toggle:focus-visible {
+  outline: none; border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(29,78,216,.13);
+}
+.sf-adv-toggle[aria-expanded="true"] { color: var(--text); border-color: var(--brand); }
+/* 箭頭旋轉代表展開狀態。用 transform 而非換字元，
+   因為換字元會讓按鈕寬度跳動 1–2px。 */
+.sf-adv-ico { display: inline-block; transition: transform .18s; font-size: 11px; }
+.sf-adv-toggle[aria-expanded="true"] .sf-adv-ico { transform: rotate(180deg); }
+
+/* 已調整項數徽章：抽屜收合時唯一的「裡面有東西被改過」線索。
+   用品牌色而非警示色——它描述的是「你設定過」，不是錯誤。 */
+.sf-adv-n {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  font-size: 11px; font-weight: 700; line-height: 1;
+  color: #fff; background: var(--brand); border-radius: 999px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-adv-ico { transition: none; }
+}
+
 .sf-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 12px; margin-bottom: 12px;
@@ -2179,6 +2249,54 @@ select.sf-input { cursor: pointer; }
   font-weight: 700; font-family: var(--mono); color: var(--warn);
   background: #fff; border-radius: 999px; padding: 0 5px; min-width: 18px; text-align: center;
 }
+
+/*
+ * ── 篩選載入遮罩（規格 Q4：候選結果加載入遮罩）───────────────
+ *
+ * 為什麼從「骨架條」升級成「遮罩」：
+ *   骨架條只是「有東西在跑」的暗示，但它出現在表格**上方**，
+ *   而使用者的視線停在表格。舊版載入時先把 `#screenTableWrap` 設
+ *   hidden，於是畫面從「一整張表」瞬間塌成「三條灰線」——
+ *   版面大幅跳動，使用者會以為自己按錯或頁面壞了。
+ *
+ *   遮罩的做法相反：**保留上一次的表格在原地**，在上面蓋一層
+ *   半透明膜 ＋ 中央轉圈。使用者看到的是「同一張表正在更新」，
+ *   而不是「表消失了」。
+ *
+ * ── 為什麼用 backdrop-filter 而不是純半透明白 ─────────────────
+ *   純半透明白在深色表格文字上會讓底下文字變成一片灰糊，
+ *   看起來像渲染失敗。加一點模糊，底下內容明確「退為背景」，
+ *   語意是「暫時不可讀」而不是「壞掉了」。
+ *   `-webkit-` 前綴是給舊 Safari 的；不支援時退化為半透明白，
+ *   仍可讀、仍可見轉圈，功能不依賴它。
+ *
+ * ── 為什麼要 pointer-events ──────────────────────────────────
+ *   遮罩若不吃事件，使用者可以在載入中點到舊表格的列而跳頁，
+ *   於是「載入中」與「已跳頁」兩個狀態並存，回來時資料已過期。
+ */
+.screen-mask {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, .72);
+  -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px);
+  cursor: progress;
+}
+.screen-mask[hidden] { display: none; }
+.screen-mask-spin {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2.5px solid var(--border-strong); border-top-color: var(--brand);
+  animation: screen-mask-spin .8s linear infinite;
+}
+@keyframes screen-mask-spin { to { transform: rotate(360deg); } }
+.screen-mask-text { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+/* 尊重系統「減少動態」偏好：轉圈停下來，但文字仍在，狀態不靠動畫傳達 */
+@media (prefers-reduced-motion: reduce) {
+  .screen-mask-spin { animation: none; border-top-color: var(--border-strong); }
+}
+
+/* 遮罩的定位母體：結果卡（遮住表格，不遮整個面板） */
+.screen-result-card { position: relative; }
 
 .screen-loading { padding: 8px 0 4px; }
 
@@ -2294,6 +2412,42 @@ select.sf-input { cursor: pointer; }
   cursor: help;
 }
 
+/*
+ * ── 固定首欄（規格 Q4：候選結果固定「代碼/名稱」首欄）──────────
+ *
+ * 為什麼要固定：這張表 11 欄、min-width 720px，1440px 桌機仍要水平捲動。
+ * 一捲動，「代碼/名稱」就滑出視野，於是右手邊的「盈虧比 0.72」看不出
+ * 是哪一檔的——11 欄的數字全部失去歸屬。
+ *
+ * ── 為什麼用 td::before 疊底而不是直接給 td 背景 ──────────────
+ * `.st-sym` 是 `display:flex; flex-direction:column` 的容器，直接給它
+ * 背景會在 hover 時與列高亮打架（td 背景蓋掉 tr:hover 的底色，
+ * 造成「整列變色但首欄不變」的割裂）。這裡改用一個絕對定位的
+ * 偽元素當「底板」，z-index 壓在內容之下、列底色之上，
+ * hover 時只要同步換底板顏色即可，不必動 flex 佈局。
+ *
+ * ── z-index 分層 ─────────────────────────────────────────────
+ *   表頭（thead th）      z-index: 1   ← 既有
+ *   首欄底板（::before）  z-index: 0   ← 在單元格內，不與表頭競爭
+ *   首欄內容              自然堆疊
+ * 首欄與表頭交會的左上角由下面的 `th.st-sym` 單獨拉高，否則
+ * 水平捲動時左上角會被首欄底板蓋住。
+ */
+.screen-table td.st-sym {
+  position: sticky; left: 0; z-index: 2;
+  isolation: isolate;
+}
+.screen-table td.st-sym::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.screen-table tbody tr:hover td.st-sym::before { background: var(--brand-soft); }
+.screen-table thead th.st-sym {
+  position: sticky; left: 0; z-index: 3;
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+}
+
 .st-sym { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
 .st-code { font-weight: 700; font-size: 13px; font-family: var(--mono); }
 .st-name {
@@ -2373,6 +2527,24 @@ select.sf-input { cursor: pointer; }
   margin: 0 0 9px; font-size: 13.5px; font-weight: 700; color: var(--text);
 }
 .sf-block-sub { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+/*
+ * 非互斥提示（規格 Q4）。
+ *
+ * 為什麼用「灰底小標籤」而不是紅色警示：
+ *   它描述的是**資料的性質**（各路徑可重疊），不是錯誤狀態。
+ *   用警示色會讓使用者以為漏斗算錯了，反而製造疑慮。
+ *   中性灰 + hover title 說明，是「需要時查得到、不需要時不吵」的分寸。
+ */
+.sf-block-tag {
+  font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  color: var(--text-3); background: var(--surface-2, #f2f4f7);
+  border: 1px solid var(--border, #e4e7ec); border-radius: 999px;
+  padding: 1px 8px; cursor: help; white-space: nowrap;
+}
+.sf-foot-note {
+  margin: 8px 0 0; font-size: 11.5px; color: var(--text-3); line-height: 1.65;
+}
+.sf-foot-note b { color: var(--text-2); font-weight: 700; }
 .sf-verdict-line {
   margin: 0 0 10px; font-size: 12.5px; color: var(--text-2); line-height: 1.75;
 }
@@ -6178,6 +6350,196 @@ div.fomc-next {
 /* 代碼本身就是連結（在觀察清單裡，最常見的動作就是點進去看） */
 .wt-link { text-decoration: none; }
 .wt-link:hover { text-decoration: underline; color: var(--brand); }
+
+/* ---------- 觀察清單 · 組別（v2） ---------- */
+.wt-groups {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.wt-groups-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 10px;
+}
+.wt-groups-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.wt-groups-hint {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.wt-group-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.wt-group-form .wt-add-input { flex: 1 1 220px; }
+.wt-group-form .wt-add-msg { flex-basis: 100%; }
+
+.wt-group-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wt-group-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.wt-group-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wt-group-n {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+/* 行內改名：輸入框與按鈕同高，避免編輯時整列跳動 */
+.wt-group-edit {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1.5px solid var(--brand);
+  border-radius: var(--radius-sm);
+}
+.wt-group-ops { display: flex; flex: 0 0 auto; gap: 6px; }
+.wt-group-ops .tr-op { height: 30px; padding: 0 9px; font-size: 12.5px; }
+
+.wt-group-empty {
+  margin: 0;
+  padding: 6px 2px 2px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+.wt-group-empty strong { color: var(--text-2); }
+
+/* 表格裡的組別欄：用 select 就地改，改完立刻生效 */
+.wt-table thead th.tr-group { text-align: left; }
+.tr-group { min-width: 130px; }
+.wt-group-select {
+  max-width: 150px;
+  height: 30px;
+  padding: 0 6px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.wt-group-select:disabled { opacity: .6; cursor: default; }
+/* 未分組的選項用虛線框暗示「這不是一個真組別」 */
+.wt-group-select.is-ungrouped { border-style: dashed; color: var(--text-3); }
+
+/* 依組別分段顯示時的分隔標題 */
+.wt-sec-row td {
+  padding: 10px 10px 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+}
+.wt-sec-row:first-child td { border-top: none; }
+.wt-sec-n {
+  margin-left: 6px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+/* ---------- 刪除確認對話框 ---------- */
+.wt-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, .45);
+}
+.wt-confirm-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 18px 18px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 10px);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, .22);
+}
+.wt-confirm-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.wt-confirm-body {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.wt-confirm-body strong { color: var(--text); }
+.wt-confirm-extra {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-left: 3px solid var(--brand);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.wt-confirm-ops {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.wt-confirm-danger {
+  color: #fff;
+  background: #d92b2b;
+  border-color: #d92b2b;
+}
+.wt-confirm-danger:hover { background: #b31b1b; border-color: #b31b1b; color: #fff; }
 
 .wt-loading {
   display: flex;

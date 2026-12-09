@@ -2812,6 +2812,89 @@ const server = http.createServer(async (req, res) => {
          第一次有人開頁會更新，30 分鐘內再開就直接讀檔。
        ========================================================== */
 
+    /*
+     * ── 單檔推介事件（給互動 K 線圖用）──────────────────────────
+     *
+     * GET /api/tracker/events?symbol=AAPL
+     *
+     * ── 為什麼需要這個端點，而不是讓前端讀 /api/tracker ──────────
+     * /api/tracker 回的是**整本帳本**（所有推介過的股票、所有欄位、
+     * 含 reasons 全文與 newsAi）。個股頁只為了一檔去拉全部，
+     * 在帳本變大之後會變成明顯的延遲，而其中 99% 的內容會被丟掉。
+     *
+     * 這裡只回「這一檔的關鍵日期與價位」——四個欄位乘上幾筆，
+     * 通常不到 1KB。
+     *
+     * ── 為什麼不併進 /api/analyze ───────────────────────────────
+     * /api/analyze 的輸出有一份手寫的白名單（tests/analyzer-snapshot-contract
+     * 在守它），任何新欄位沒列進去就會被靜默丟掉；而列進去又要動
+     * 那份契約測試。推介事件與「這檔股票的技術分析」是兩種壽命的資料：
+     * 分析每次重算，推介是歷史事實、不會變。混在一起會讓快取語意
+     * 變得混亂（分析可快取 10 分鐘，推介可以快取一天）。
+     *
+     * 分成獨立端點後，兩邊都能各自快取，互不干擾。
+     *
+     * ── 回傳格式 ────────────────────────────────────────────────
+     * 刻意貼近 lib/candle-chart.js 的 normalizeEvents 輸入格式，
+     * 讓同一個 events 陣列可以同時餵給伺服器端 PNG 與前端 canvas：
+     *   { ok:true, symbol, events:[{type,date,price}], records:[…] }
+     * 沒有推介記錄時回 ok:true + 空陣列（不是 404）——「這檔沒被推介過」
+     * 是正常狀態，不是錯誤；前端不該為此顯示紅字。
+     */
+    if (pathname === '/api/tracker/events') {
+      const sym = String(q.symbol || '').trim().toUpperCase();
+      if (!sym) {
+        return sendError(res, 400, 'BAD_SYMBOL', '缺少 symbol 參數',
+          '例如 /api/tracker/events?symbol=AAPL');
+      }
+      let recs = [];
+      try {
+        recs = trackerStore.list({ symbol: sym }) || [];
+      } catch (e) {
+        return sendError(res, 500, 'TRACKER_READ_FAILED', '讀取推介帳本失敗', e.message);
+      }
+
+      /*
+       * 一檔可能被推介多次（不同日期）。每一次都產生一組事件，
+       * 但**同一種類同日只留一個**交由前端的 normalizeEvents 去重，
+       * 這裡不做——後端若先去掉，前端就無法還原「當天真的推了兩次」。
+       */
+      const events = [];
+      for (const rec of recs) {
+        if (rec.pickDate) {
+          events.push({ type: 'pick', date: rec.pickDate, price: rec.refPrice });
+        }
+        if (rec.entry && rec.entry.date) {
+          events.push({ type: 'entry', date: rec.entry.date, price: rec.entry.price });
+        }
+        if (rec.exit && rec.exit.date) {
+          events.push({ type: 'exit', date: rec.exit.date, price: rec.exit.price });
+        }
+      }
+
+      return sendJSON(res, 200, {
+        ok: true,
+        symbol: sym,
+        /* 給圖例用的精簡摘要。刻意不帶 reasons / newsAi：
+           那些是「為什麼推」的長文，屬於推介追蹤頁的內容，
+           個股圖上只需要「哪一天、什麼價位」。 */
+        records: recs.map((r) => ({
+          id: r.id,
+          pickDate: r.pickDate,
+          refPrice: r.refPrice,
+          score: r.score,
+          status: r.status,
+          buyLow: r.buyLow,
+          buyHigh: r.buyHigh,
+          stopPrice: r.stopPrice,
+          targetPrice: r.targetPrice,
+          entry: r.entry || null,
+          exit: r.exit || null,
+        })),
+        events,
+      });
+    }
+
     if (pathname === '/api/tracker' || pathname === '/api/tracker/status'
         || pathname === '/api/tracker/chart.png') {
       const force = q.run === '1' || q.force === '1';
@@ -3005,13 +3088,140 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      /*
+       * PATCH /api/watchlist?symbol=XXX  { groupId: "g…" | null }
+       *
+       * 只改「這一檔屬於哪一組」，不動任何其他欄位。
+       * 放在同一個 path 而不是 /watchlist/move，是因為它的主體
+       * 就是「一筆 watchlist 項目」，與 DELETE 同一組資源。
+       *
+       * groupId = null 或空字串 → 移出組別（回到未分組）。
+       * 這是必要的：使用者要能「取消分組」而不必刪掉股票。
+       */
+      if (req.method === 'PATCH') {
+        const sym = q.symbol || '';
+        if (!sym) return sendError(res, 400, 'EMPTY', '請提供股票代碼', '例如 /api/watchlist?symbol=AAPL');
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || '{}');
+        } catch (e) {
+          return sendError(res, 400, 'BAD_JSON', '請求內容不是合法的 JSON');
+        }
+        const r = watchStore.moveToGroup(sym, body.groupId);
+        if (!r.moved) {
+          if (r.unchanged) {
+            // 已經在那一組：回 200，前端不必特判（與重複加入同一個道理）
+            return sendJSON(res, 200, {
+              ok: true, moved: false, unchanged: true, item: r.item,
+              groups: watchStore.groups(), grouped: watchStore.grouped(),
+            });
+          }
+          const isNoGroup = /找不到這個組別/.test(r.reason || '');
+          return sendError(res, isNoGroup ? 404 : 404,
+            isNoGroup ? 'NO_SUCH_GROUP' : 'NOT_IN_WATCHLIST',
+            r.reason || '移動失敗', '請重新載入觀察清單後再試');
+        }
+        watchStore.save();
+        return sendJSON(res, 200, {
+          ok: true, moved: true, item: r.item, from: r.from,
+          count: watchStore.stats().count,
+          groups: watchStore.groups(),
+          grouped: watchStore.grouped(),
+        });
+      }
+
       const items = watchStore.list();
+      /*
+       * GET 的回應只**新增**欄位，不改既有欄位。
+       *
+       * 為什麼這樣很重要：SA.watchlist.items() 是 pulse.js、cockpit.js、
+       * home.js、tracker.js 四個模組的唯一真相來源，它們都只讀 items。
+       * 若為了分組去改 items 的形狀（例如包成 groups[].items），
+       * 四個模組會同時壞掉，而且症狀各異——左欄空白、首頁清單消失、
+       * 推介頁按鈕狀態錯亂。
+       *
+       * 所以 items 保持扁平（每筆多一個 groupId 而已），
+       * 分組結果另外用 groups / grouped 給需要的人。
+       */
       return sendJSON(res, 200, {
         ok: true,
         count: items.length,
         items,
+        // 組別清單（含空組），讓前端能畫出「還沒有股票的組」
+        groups: watchStore.groups(),
+        // 分好組的視圖（含未分組），前端可直接渲染
+        grouped: watchStore.grouped(),
         stats: watchStore.stats(),
       });
+    }
+
+    /* ==========================================================
+       觀察清單 · 組別
+       ----------------------------------------------------------
+         POST   /api/watchlist/groups            建立 { name }
+         PATCH  /api/watchlist/groups            改名 { id, name }
+         DELETE /api/watchlist/groups?id=XXX     刪除（項目降級為未分組）
+
+       為什麼組別用 query/body 而不是 /groups/:id 路徑：
+         本專案的端點全部是「path + query」的扁平風格
+         （/api/tracker?symbol=、/api/watchlist?symbol=），
+         沒有用過路徑參數。跟著既有風格走，前端的 SA.api()
+         不必為這一組另外長出一套 URL 拼裝邏輯。
+       ========================================================== */
+    if (pathname === '/api/watchlist/groups') {
+      if (req.method === 'POST') {
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || '{}');
+        } catch (e) {
+          return sendError(res, 400, 'BAD_JSON', '請求內容不是合法的 JSON');
+        }
+        const r = watchStore.createGroup(body.name);
+        if (!r.created) return sendError(res, 400, 'BAD_GROUP', r.reason, '組別名稱請填 1–40 個字');
+        watchStore.save();
+        return sendJSON(res, 200, {
+          ok: true, created: true, group: r.group, groups: watchStore.groups(),
+        });
+      }
+
+      if (req.method === 'PATCH') {
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || '{}');
+        } catch (e) {
+          return sendError(res, 400, 'BAD_JSON', '請求內容不是合法的 JSON');
+        }
+        const r = watchStore.renameGroup(body.id, body.name);
+        /* 「名稱沒變」不算錯誤：使用者可能只是打開編輯又按了確定。
+           回 200 + unchanged，前端就不必特判。 */
+        if (!r.renamed && !r.unchanged) {
+          return sendError(res, 404, 'NO_SUCH_GROUP', r.reason, '請重新載入觀察清單後再試');
+        }
+        if (r.renamed) watchStore.save();
+        return sendJSON(res, 200, {
+          ok: true, renamed: !!r.renamed, unchanged: !!r.unchanged,
+          group: r.group, groups: watchStore.groups(),
+        });
+      }
+
+      if (req.method === 'DELETE') {
+        const r = watchStore.removeGroup(q.id || '');
+        if (!r.removed) {
+          return sendError(res, 404, 'NO_SUCH_GROUP', r.reason, '請重新載入觀察清單後再試');
+        }
+        watchStore.save();
+        /* movedToUngrouped 一定要回：前端要用它告訴使用者
+           「N 檔已移至未分組」。沒有這個數字，使用者會以為
+           刪組別把裡面的股票一起刪了——而那是不可逆的恐慌。 */
+        return sendJSON(res, 200, {
+          ok: true, removed: true, group: r.group,
+          movedToUngrouped: r.movedToUngrouped,
+          groups: watchStore.groups(),
+          items: watchStore.list(),
+        });
+      }
+
+      return sendError(res, 405, 'METHOD_NOT_ALLOWED', '組別端點只接受 POST / PATCH / DELETE');
     }
 
 

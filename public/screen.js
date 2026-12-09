@@ -1162,11 +1162,31 @@
     if (ld) ld.hidden = !on;
     var lt = $('screenLoadingText');
     if (lt && text) lt.textContent = text;
+
+    /*
+     * ── 遮罩：蓋在結果卡上，而不是把表格抽掉 ──────────────────
+     *
+     * 舊版這裡是 `$('screenTableWrap').hidden = true`，於是載入時
+     * 整張 11 欄的表瞬間消失、版面高度塌掉一半，使用者看到的是
+     * 「我的表不見了」。改成遮罩後，上一次的表格留在原地，
+     * 只是被半透明膜蓋住——語意變成「同一張表正在更新」。
+     *
+     * 但第一次篩選（還沒有任何表）時沒有東西可蓋。那時遮罩仍要出，
+     * 因為使用者需要知道「有在跑」；只是底下是 `#screenEmpty` 或空白，
+     * 視覺上就是「一大塊正在算」。所以不需要判斷有沒有表。
+     */
+    var mask = $('screenMask');
+    if (mask) mask.hidden = !on;
+    var mt = $('screenMaskText');
+    if (mt && text) mt.textContent = text;
+
     if (on) {
       SA.setStatus('篩選中', 'busy');
       $('screenResult').hidden = false;
       $('screenEmpty').hidden = true;
-      $('screenTableWrap').hidden = true;
+      /* 骨架條與遮罩同時出現是重複的兩套「載入中」語言。
+         遮罩已經是主要訊號，骨架條退場。 */
+      if (ld) ld.hidden = true;
       /* 載入中就不該再喊「還沒有結果」——兩塊同時出現等於自相矛盾。 */
       hideIdle();
       clearScreenError();
@@ -2532,7 +2552,218 @@
     clearScreenError();
     $('screenResult').hidden = true;
     $('screenEmpty').hidden = true;
+    /* 重置後策略下拉與「已調整 N 項」徽章都必須跟著回推。
+       不做的話，使用者按下「恢復預設」，欄位回到預設值，
+       但下拉仍顯示「跳空突破 VCP」——畫面自己打自己。 */
+    syncStrategyFromForm();
+    syncAdvBadge();
     SA.setStatus('就緒');
+  }
+
+  /* ==================== 精簡條件條（規格 Q4）====================
+   *
+   * ── 這一整段在做什麼 ────────────────────────────────────────
+   * ① 進階 ▾ 抽屜的開合（純 DOM，不影響任何送出邏輯）
+   * ② 「預設策略」下拉＝一組既有欄位值的**代理**，不送新參數
+   * ③ 「已調整 N 項」徽章：把「抽屜裡有非預設值」變成可發現的
+   *
+   * ── 為什麼策略只改前端欄位，不在後端加 strategy 參數 ────────
+   * 後端一旦認識 strategy，就必須維護「策略 → 條件」的第二份
+   * 映射，而前端也得知道那份映射才能顯示目前是哪個策略。
+   * 兩份映射必然漂移（P1 的雙市場 meta 就是為此才改成 API 回傳）。
+   * 這裡的做法是：策略只是幫使用者按下「鍵盤上的那幾格」，
+   * 送出的一律是既有的具體參數——後端完全不需要知道「策略」存在。
+   *
+   * 代價：使用者手改任一欄位後，策略必須退回「自訂」，否則畫面
+   * 會宣稱一件已不成立的事。這個回落由 syncStrategyFromForm() 負責。
+   */
+
+  /** 策略預設值。key 必須與 #fStrategy 的 option value 一致。 */
+  var STRATEGY_PRESETS = {
+    /* 每日精選：原始預設值，不開任何開關。 */
+    daily: {
+      minScore: 55, maxDistAtr: 3, limit: 30,
+      minPrice: 1, maxAtrPct: 12,
+      vcp: false, trough: false, troughMin: 0, pattern: false, patternNear: false,
+    },
+    /*
+     * 跳空突破 VCP：勾 #fVcp。
+     *
+     * 為什麼距買區要放到 50：跳空突破當日價格必然遠離下方買區，
+     * 實測 50% 的突破日 distAtr > 3.0（見 index.html 那段說明）。
+     * 後端雖有「跳空突破豁免距買區」的規則，但把上限放開是讓
+     * 「畫面上看到的條件」與「實際被套用的條件」一致——
+     * 否則使用者會看到 3，卻得到距離 8 的標的，然後開始懷疑。
+     */
+    vcp: {
+      minScore: 50, maxDistAtr: 50, limit: 30,
+      minPrice: 1, maxAtrPct: 12,
+      vcp: true, trough: false, troughMin: 0, pattern: false, patternNear: false,
+    },
+    /*
+     * 見底結構：勾 #fTrough。
+     *
+     * 為什麼評分降到 45：見底結構自己已有一套三條件硬篩（新鮮見底／
+     * 趨勢階梯／波動收斂），實測 500 檔只剩 83 檔。若再疊 55 分門檻，
+     * 常見結果是 0 檔——那不是「挑得準」，是使用者會以為壞了。
+     */
+    trough: {
+      minScore: 45, maxDistAtr: 4, limit: 30,
+      minPrice: 1, maxAtrPct: 12,
+      vcp: false, trough: true, troughMin: 0, pattern: false, patternNear: false,
+    },
+  };
+
+  function setVal(id, v) {
+    var el = $(id);
+    if (el) el.value = v;
+  }
+  function setChecked(id, v) {
+    var el = $(id);
+    if (el) el.checked = !!v;
+  }
+
+  /** 把某組策略值寫進表單（不送出、不重新篩選）。 */
+  function applyStrategy(name) {
+    var p = STRATEGY_PRESETS[name];
+    if (!p) return;   /* 'custom' 或未知值：只切下拉，不動欄位 */
+    setVal('fMinScore', p.minScore);
+    setVal('fMaxDistAtr', p.maxDistAtr);
+    setVal('fLimit', p.limit);
+    setVal('fMinPrice', p.minPrice);
+    setVal('fMaxAtrPct', p.maxAtrPct);
+    setChecked('fVcp', p.vcp);
+    setChecked('fTrough', p.trough);
+    setVal('fTroughMin', p.troughMin);
+    setChecked('fPattern', p.pattern);
+    setChecked('fPatternNear', p.patternNear);
+  }
+
+  /**
+   * 依目前表單內容回推「目前是哪個策略」，回不到就回 'custom'。
+   *
+   * ── 為什麼要「回推」而不是「記住上次選了什麼」────────────
+   * 使用者可能按「恢復預設」、可能被 applyMeta 的 defaults 洗掉、
+   * 也可能自己手動改了一格。這三種情況都會讓「上次選的策略」
+   * 變成一句謊話。每次從實際欄位值回推，是唯一不會說謊的做法。
+   */
+  function syncStrategyFromForm() {
+    var sel = $('fStrategy');
+    if (!sel) return;
+    var found = null;
+    Object.keys(STRATEGY_PRESETS).forEach(function (name) {
+      if (found) return;
+      var p = STRATEGY_PRESETS[name];
+      var same = Number($('fMinScore') && $('fMinScore').value) === p.minScore
+        && Number($('fMaxDistAtr') && $('fMaxDistAtr').value) === p.maxDistAtr
+        && Number($('fLimit') && $('fLimit').value) === p.limit
+        && Number($('fMinPrice') && $('fMinPrice').value) === p.minPrice
+        && Number($('fMaxAtrPct') && $('fMaxAtrPct').value) === p.maxAtrPct
+        && !!($('fVcp') && $('fVcp').checked) === p.vcp
+        && !!($('fTrough') && $('fTrough').checked) === p.trough
+        && Number($('fTroughMin') && $('fTroughMin').value) === p.troughMin
+        && !!($('fPattern') && $('fPattern').checked) === p.pattern;
+      if (same) found = name;
+    });
+    sel.value = found || 'custom';
+  }
+
+  /**
+   * 更新「已調整 N 項」徽章。
+   *
+   * 只數**抽屜裡**的欄位（股價下限、波動上限、四個開關），
+   * 因為外層那五格本來就看得見，數進去只是把一個常數顯示出來。
+   *
+   * ── 為什麼清單要寫死而不是自動掃 DOM ────────────────────────
+   * 自動掃描會把 #fStrategy 自己也算進去（它在抽屜外但會變動），
+   * 以及一些與篩選無關的欄位。明確列出，語意才確定；
+   * 日後新增欄位時忘記加進來，代價只是「徽章少算一項」，
+   * 遠小於「自動掃描把不相干的東西算進去」。
+   */
+  function advDirty() {
+    var d = 0;
+    if (Number($('fMinPrice') && $('fMinPrice').value) !== 1) d++;
+    if (Number($('fMaxAtrPct') && $('fMaxAtrPct').value) !== 12) d++;
+    if ($('fVcp') && $('fVcp').checked) d++;
+    if ($('fTrough') && $('fTrough').checked) d++;
+    if (Number($('fTroughMin') && $('fTroughMin').value) !== 0) d++;
+    if ($('fPattern') && $('fPattern').checked) d++;
+    if ($('fPatternNear') && $('fPatternNear').checked) d++;
+    if ($('fRequirePred') && $('fRequirePred').checked) d++;
+    return d;
+  }
+
+  function syncAdvBadge() {
+    var n = advDirty();
+    var badge = $('sfAdvCount');
+    if (!badge) return;
+    if (n > 0) { badge.textContent = String(n); badge.hidden = false; }
+    else { badge.hidden = true; badge.textContent = ''; }
+  }
+
+  function setAdvOpen(open) {
+    var box = $('sfAdv');
+    var btn = $('sfAdvToggle');
+    var on = !!open;
+    if (box) box.hidden = !on;
+    if (btn) btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+
+  function bindQuickBar() {
+    var btn = $('sfAdvToggle');
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var box = $('sfAdv');
+        setAdvOpen(box ? box.hidden : false);
+      });
+    }
+
+    var sel = $('fStrategy');
+    if (sel) {
+      sel.addEventListener('change', function () {
+        applyStrategy(sel.value);
+        /* 套完策略要立刻回推一次：若某組預設值恰好與另一組相同，
+           回推會把它正規化成實際成立的那個名字，避免下拉顯示
+           「跳空突破 VCP」而畫面其實等於「每日精選」。 */
+        syncStrategyFromForm();
+        syncAdvBadge();
+        /*
+         * 策略若動到抽屜裡的欄位，就自動展開抽屜。
+         * 否則使用者選了「跳空突破 VCP」，卻看不到「標記跳空突破」
+         * 被勾起來——那會讓他以為策略沒有生效。
+         */
+        if (advDirty() > 0) setAdvOpen(true);
+      });
+    }
+
+    /*
+     * 手動改任一受策略管的欄位 → 策略退回「自訂」。
+     *
+     * 用 input 與 change 兩個事件：input 涵蓋打字（每鍵），
+     * change 涵蓋勾選框與下拉。只綁 change 的話，使用者打完數字
+     * 還沒離開欄位時下拉仍顯示舊策略，看起來像「我改了但它沒反應」。
+     */
+    var WATCH = ['fMinScore', 'fMaxDistAtr', 'fLimit', 'fMinPrice', 'fMaxAtrPct',
+      'fTroughMin'];
+    WATCH.forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      var h = function () { syncStrategyFromForm(); syncAdvBadge(); };
+      el.addEventListener('input', h);
+      el.addEventListener('change', h);
+    });
+    var BOXES = ['fVcp', 'fTrough', 'fPattern', 'fPatternNear', 'fRequirePred'];
+    BOXES.forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        syncStrategyFromForm();
+        syncAdvBadge();
+      });
+    });
+
+    syncAdvBadge();
+    syncStrategyFromForm();
   }
 
   function bindEvents() {
@@ -2559,6 +2790,7 @@
 
     bindSort();
     bindScreenTabs();
+    bindQuickBar();
 
     /*
      * 市場切換聯動（2026-12-09）：切換 #fMarket 時重抓該市場的
@@ -2588,6 +2820,14 @@
      * 讓下拉、meta、溫度計三者保持一致。
      */
     if ($('fMarket')) $('fMarket').value = activeMarket;
+    /*
+     * writeForm(defaults) 也會改動策略所管的欄位，所以策略下拉必須重推。
+     * 不重推的後果：進頁時 defaults 送來 minScore=55，而下拉的 HTML 預設
+     * 就是第一個 option「每日精選」——看起來對，但那是巧合。若日後
+     * defaults 改成 60，畫面就會顯示「每日精選」而實際是 60。
+     */
+    syncStrategyFromForm();
+    syncAdvBadge();
     var total = Number.isFinite(m.activePoolTotal) ? m.activePoolTotal
       : (m.pool ? m.pool.total : 0);
     if ($('poolBadge')) $('poolBadge').textContent = '標的池 ' + total + ' 檔';

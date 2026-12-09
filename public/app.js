@@ -209,7 +209,18 @@
      *
      * 預設 true：需求要求「疊加三條線」是這張圖的預設樣貌。
      */
-    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false },
+    overlays: { ma: true, levels: true, vp: true, fvg: true, boll: false, vol: false, trend: true, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false, picks: false },
+    /**
+     * 推介事件（P／B／X）快取。
+     *
+     * 為什麼快取在 state 而不是每次重繪都打 API：
+     * drawChart 一次 hover 就會被呼叫（20+ 個呼叫點），若每次都打
+     * /api/tracker/events，滑鼠移動會變成每秒數十個請求。
+     *
+     * 失效時機由 symbols 決定：換標的時清空（見 loadSymbol）。
+     * 不依時間過期——推介是歷史事實，同一交易日內不會變。
+     */
+    pickEvents: [],
     hoverIndex: null,
     chartGeom: null,
     /**
@@ -458,6 +469,85 @@
   }
 
   /* ==================== API ==================== */
+  /**
+   * 取得某檔的推介事件（P／B／X）並更新圖層提示。
+   * ==================================================================
+   *
+   * ── 為什麼是「附加資料」，失敗必須靜默 ──────────────────────────
+   * 這個請求回答的是「這檔之前被推介過嗎」，屬於**加分資訊**。
+   * 它失敗（離線、伺服器忙、帳本檔損壞）時，個股頁該有的
+   * 分析、K 線、買區全都不受影響。
+   *
+   * 所以這裡刻意**不**走 `api()`：那支在 `ok:false` 時會拋錯，
+   * 而拋錯若沒接好，會在 console 留下一則紅字——使用者看到紅字
+   * 就以為「頁面壞了」，但其實只是「這檔沒被推介過」。
+   * 這正是 `ok:true + 空陣列` 的設計理由（見 server.js 該端點註解）。
+   *
+   * 用 try/catch 包住整個流程，最壞情況是 state.pickEvents = []，
+   * 圖上沒有徽章、按鈕提示「查無推介記錄」，其餘一切照常。
+   *
+   * ── 為什麼要記錄 loadedSymbol ──────────────────────────────────
+   * 使用者在 A 股請求還沒回來時就切到 B 股，A 的回應會晚到。
+   * 若直接寫入 state.pickEvents，B 股圖上會出現 A 的推介徽章。
+   * 用符號比對擋掉遲到的回應，這是唯一可靠的做法
+   * （AbortController 也可以，但 Safari 舊版支援不一，而這裡
+   * 只是一次輕量 GET，讓它跑完再丟棄更簡單也更相容）。
+   */
+  function loadPickEvents(symbol) {
+    var sym = String(symbol || '').trim().toUpperCase();
+    if (!sym) return;
+    var token = sym;
+    fetch('/api/tracker/events?symbol=' + encodeURIComponent(sym))
+      .then(function (res) { return res.json().catch(function () { return null; }); })
+      .then(function (body) {
+        /* 遲到的回應：期間使用者已換標的，直接丟棄。 */
+        var nowSym = String((state.data && state.data.meta && state.data.meta.symbol) || '').toUpperCase();
+        if (nowSym && nowSym !== token) return;
+
+        var events = (body && body.ok && Array.isArray(body.events)) ? body.events : [];
+        state.pickEvents = events;
+        syncPickLayerButton(events.length);
+        /* 只有圖層開著才需要重繪。關著的時候資料已就位，
+           使用者一開啟圖層，下一幀就會畫出來。 */
+        if (state.overlays.picks) drawChart();
+      })
+      .catch(function () {
+        /* 靜默：附加資料失敗不該在 console 留下紅字。 */
+        state.pickEvents = [];
+        syncPickLayerButton(0);
+      });
+  }
+
+  /**
+   * 依「這檔有沒有推介記錄」調整圖層按鈕的可點性與說明。
+   *
+   * ── 為什麼要 disable 而不是讓它空著 ────────────────────────────
+   * 使用者按了「推介標記」卻什麼都沒出現時，無法分辨兩種情況：
+   *   (a) 這檔沒被推介過 → 預期行為
+   *   (b) 功能壞了 → 該回報
+   * 把按鈕標成 disabled 並在 title 寫明原因，就把 (a) 講清楚，
+   * 剩下的 (b) 才是真的該查的問題。
+   *
+   * ── 為什麼只改 title 不換文案 ──────────────────────────────────
+   * 文案一改（「推介標記」→「無推介」），圖層列的文字寬度會跳動，
+   * 相鄰按鈕跟著位移，看起來像在閃。title 是懸停才出現的，
+   * 不影響版面。
+   */
+  function syncPickLayerButton(count) {
+    var btn = document.querySelector('[data-overlay="picks"]');
+    if (!btn) return;
+    var n = count || 0;
+    if (n > 0) {
+      btn.disabled = false;
+      btn.title = '推介標記：P 推介日／B 進場日／X 出場日（此檔有 ' + n + ' 筆記錄）';
+    } else {
+      /* 沒資料時仍允許點（使用者可能想看「真的沒有」），
+         但明確說明原因，避免誤判成故障。 */
+      btn.disabled = false;
+      btn.title = '此檔在推介帳本中沒有記錄（只有被推介過的股票才有標記）';
+    }
+  }
+
   function api(path, opts) {
     var startedOnline = navigator.onLine;
     return fetch(path, opts).then(function (res) {
@@ -492,24 +582,33 @@
   var HKFULL_RE = /^\d{3,5}\.HK$/i;
   var CN_RE = /[\u4e00-\u9fff]/;
 
-  /** 即時驗證：回傳 {valid, level, message} */
+  /**
+   * 即時驗證：回傳 {valid, level, message, symbol}
+   *
+   * `symbol` 是「可以直接拿去查帳本的代碼」，只在輸入本身就是代碼時才有值；
+   * 名稱（騰訊 / Apple）要等後端 resolve 完才知道是哪一檔，所以是 null。
+   *
+   * 為什麼要多這一個欄位：loadRecBasis 的快取鍵必須跟
+   * applyAnalyzeData 用的 meta.symbol 對得上，否則「0700」與
+   * 「0700.HK」會被當成兩檔，同一檔股票查兩次帳本。
+   */
   function validateInput(raw) {
     var v = (raw || '').trim();
-    if (!v) return { valid: false, level: 'empty', message: '' };
-    if (v.length > 24) return { valid: false, level: 'error', message: '輸入過長，請輸入 24 個字元以內' };
+    if (!v) return { valid: false, level: 'empty', message: '', symbol: null };
+    if (v.length > 24) return { valid: false, level: 'error', message: '輸入過長，請輸入 24 個字元以內', symbol: null };
     if (CN_RE.test(v)) {
       return v.length >= 2
-        ? { valid: true, level: 'ok', message: '將以名稱搜尋' }
-        : { valid: false, level: 'warn', message: '名稱至少需要 2 個字' };
+        ? { valid: true, level: 'ok', message: '將以名稱搜尋', symbol: null }
+        : { valid: false, level: 'warn', message: '名稱至少需要 2 個字', symbol: null };
     }
     if (HK_RE.test(v)) {
-      if (v.length > 5) return { valid: false, level: 'error', message: '港股代碼為 1-5 位數字' };
+      if (v.length > 5) return { valid: false, level: 'error', message: '港股代碼為 1-5 位數字', symbol: null };
       var pad = v.length <= 4 ? v.padStart(4, '0') : v;
-      return { valid: true, level: 'ok', message: '識別為港股，將查詢 ' + pad + '.HK' };
+      return { valid: true, level: 'ok', message: '識別為港股，將查詢 ' + pad + '.HK', symbol: pad + '.HK' };
     }
-    if (HKFULL_RE.test(v)) return { valid: true, level: 'ok', message: '識別為港股代碼' };
-    if (US_RE.test(v)) return { valid: true, level: 'ok', message: '識別為美股代碼' };
-    return { valid: false, level: 'error', message: '格式無法辨識，請輸入代碼（AAPL / 0700）或名稱' };
+    if (HKFULL_RE.test(v)) return { valid: true, level: 'ok', message: '識別為港股代碼', symbol: v.toUpperCase() };
+    if (US_RE.test(v)) return { valid: true, level: 'ok', message: '識別為美股代碼', symbol: v.toUpperCase() };
+    return { valid: false, level: 'error', message: '格式無法辨識，請輸入代碼（AAPL / 0700）或名稱', symbol: null };
   }
 
   /* ==================== 自動完成 ==================== */
@@ -649,6 +748,16 @@
     state.klineRange = null;
     state.klineLoading = false;
     state.view = { start: 0, count: null };
+    /*
+     * 推介事件快取也要清，然後重抓。
+     *
+     * 為什麼不能只靠「載入後覆寫」：載入是**非同步**的，而 drawChart
+     * 在下一個 rAF 就會跑。若不清，換到 B 股的頭幾幀會拿 A 股的推介
+     * 日期去對 B 股的 K 線——日期若剛好對得上就會畫在錯的股票上，
+     * 而且畫面看起來完全正常（就是幾個徽章），不會有任何錯誤訊息。
+     */
+    state.pickEvents = [];
+    loadPickEvents(data.meta.symbol);
     /* 趨勢信號快取一併清掉。理由見下方成功分支的原註解：
        不清不會「算錯」（快取鍵含序列指紋），但會「留錯」。 */
     state.trend = null;
@@ -687,6 +796,10 @@
     if (window.SA && SA.rangeAnalysis) {
       SA.rangeAnalysis.setSymbol(data.meta.symbol);
     }
+    /* 名稱型輸入（騰訊 → 0700.HK）只有在這裡才知道真正是哪一檔。
+       把意圖補正，否則 activeSymbol 會一直是 null，之後從別處
+       再點同一檔時會多發一次請求。 */
+    if (data.meta.symbol) activeSymbol = String(data.meta.symbol).toUpperCase();
     // 這一檔被推介過就補上「推薦依據」（含標記過的 K 線圖）
     loadRecBasis(data.meta && data.meta.symbol);
   }
@@ -728,6 +841,40 @@
     return true;
   }
 
+  /*
+   * ══════════════════════════════════════════════════════════════
+   *  請求序號：遲到的回應不能蓋掉新的
+   * ══════════════════════════════════════════════════════════════
+   *
+   * /api/analyze 要 3–10 秒。使用者在這段時間內換標的是常態
+   * （點搜尋建議、按「改查 AAPL」、從清單進詳情頁都會），而每個請求
+   * 都是獨立的 fetch，既沒有 abort，也沒有「先送出先回來」的保證。
+   *
+   * 沒有這道守衛時的實測症狀（連續切 5 檔，最後停在 AAPL）：
+   *     state.data.meta.symbol 停在 META
+   * 也就是標題、K 線、買入區間全部變成中途那一檔的，而且
+   * **沒有任何錯誤訊息**——畫面看起來就是一份正常的分析結果。
+   * 這比報錯嚴重得多：使用者會拿錯的股票去做決定。
+   *
+   * 為什麼用序號而不是 AbortController：
+   *   · 這裡只需要「丟棄結果」，不需要省下那點流量
+   *   · 舊版 Safari 對 AbortController 支援不一，而序號只要比大小
+   * 同樣的模式在 loadRecBasis 與 loadPickEvents 已經在用，
+   * 這裡只是把它補到最後一個漏掉的地方。
+   */
+  var analyzeSeq = 0;
+  /*
+   * 使用者最後一次「指定要看」的標的（已大寫）。
+   *
+   * 與 state.data.meta.symbol 的分工：
+   *   activeSymbol  = 我們正在處理哪一檔（請求還沒回來也算）
+   *   state.data    = 畫面上目前是哪一檔（請求回來才更新）
+   *
+   * 需要前者，是因為「要不要再發一次請求」問的是意圖，不是畫面。
+   * 見 onDetail 裡那段被它修掉的註解。
+   */
+  var activeSymbol = null;
+
   function analyze(rawSymbol) {
     var raw = (rawSymbol || $('symbolInput').value || '').trim();
     var v = validateInput(raw);
@@ -757,7 +904,24 @@
        後者要打上游。若等 analyze 成功才載入，一旦上游掛掉（或代碼
        不存在），使用者連「當初為什麼推薦這檔」都看不到——
        而那正是他最需要的時候（行情查不到，更想知道當初的依據）。 */
-    loadRecBasis(raw);
+    /* 搶到新的序號：從這裡開始，只有這一個請求有資格寫畫面。 */
+    var mySeq = ++analyzeSeq;
+    /* 意圖也要記下來。名稱輸入（騰訊）解析前不知道是哪一檔，
+       先記 null —— 寧可讓下一次 onDetail 重查，也不要誤判成「已在處理」。 */
+    activeSymbol = v.symbol;
+    /*
+     * 傳 v.symbol 而不是 raw。
+     *
+     * 帳本裡的 symbol 一定是已解析的形式（0700.HK、AAPL），而使用者
+     * 可能輸入「0700」「aapl」或中文名稱。若傳 raw，loadRecBasis 的
+     * 快取鍵就與 applyAnalyzeData 用的 meta.symbol 對不上，同一檔
+     * 股票會被當成兩檔、查兩次帳本——那正是這次要修掉的重複。
+     *
+     * 名稱類輸入（騰訊）在解析前不知道是哪一檔，v.symbol 為 null，
+     * loadRecBasis 會靜靜跳過；等 /api/analyze 回來，applyAnalyzeData
+     * 再用 meta.symbol 查一次。那時才是唯一有正確代碼的時機。
+     */
+    loadRecBasis(v.symbol);
     setLoading(true, '正在取得 ' + raw + ' 的行情並計算技術位…');
 
     // 載入文案輪播，避免使用者誤以為卡住
@@ -800,6 +964,9 @@
 
     if (cached && cached.data && cached.data.meta) {
       try {
+        /* 快取命中是同步的，mySeq 剛拿到、必然等於 analyzeSeq，
+           所以這裡不需要守衛。真正的風險在下一個請求回來時，
+           那時才比序號（見下面的 .then）。 */
         applyAnalyzeData(cached.data);
         /* 標明資料年齡——這是整個機制誠實的關鍵。
            不標的話，使用者會把 5 分鐘前的價格當成即時價。 */
@@ -816,6 +983,14 @@
 
     api('/api/analyze?symbol=' + encodeURIComponent(raw))
       .then(function (data) {
+        /* 遲到的回應：使用者已經換到別的標的了。
+           兩件事要分清楚：
+             · timer 是「這一次呼叫」自己的閉包變數，必須收掉，
+               否則它會每 1.1 秒繼續改 loadingText，把最新那一個
+               請求的載入文案蓋成舊的（看起來像卡住）。
+             · endLoading 與 applyAnalyzeData 是全域狀態，
+               絕對不能碰——那會把還在做的新請求的畫面拆掉。 */
+        if (mySeq !== analyzeSeq) { clearInterval(timer); return; }
         clearInterval(timer);
         endLoading();
         hideCacheHint();
@@ -836,6 +1011,10 @@
         setStatus('已更新', 'ok');
       })
       .catch(function (err) {
+        /* 遲到失敗的回應同樣不能碰畫面：把 state.data 設成 null
+           會清掉使用者正在看的那一檔（最新的請求還沒回來，
+           畫面上是上一檔的快取或結果）。timer 仍要收掉。 */
+        if (mySeq !== analyzeSeq) { clearInterval(timer); return; }
         clearInterval(timer);
         endLoading();
         state.data = null;
@@ -916,10 +1095,51 @@
        前者是系統出問題（要說出來），後者是正常狀態（靜靜隱藏）。
        把兩者都當成「沒有」會讓真正的故障永遠沒人發現。 */
   var recBasisSeq = 0;
+  /*
+   * ══════════════════════════════════════════════════════════════
+   *  為什麼要記住「這檔查過了」
+   * ══════════════════════════════════════════════════════════════
+   *
+   * 這個函式有兩個呼叫點：
+   *   · analyze() 送出前（860 行）—— 上游掛掉時仍要看得到推介依據
+   *   · applyAnalyzeData()（791 行）—— 而它自己也被呼叫兩次
+   *     （快取命中一次、網路回來一次）
+   *
+   * 所以一次開頁會把同一檔查 2～4 次。原本每次都抓 `limit=200` 的
+   * 整本帳本再在前端線性掃描找一筆——用 200 筆的流量找 1 筆資料。
+   * 帳本長到兩百筆時，這個浪費還會隨筆數線性放大。
+   *
+   * 兩處一起修：
+   *   1. 後端早就支援 `?symbol=`（server.js 的 listOpts，且
+   *      picks-tracker 的 list() 是精確比對後才裁 limit），
+   *      所以改成只問自己那一檔、只取一筆。
+   *   2. 同一檔只查一次。用 `hasOwnProperty` 而不是 truthy 判斷，
+   *      是因為「查過但沒被推介過」也要記住（值是 null）——
+   *      否則沒被推介的股票每呼叫一次就要重打一次 API，
+   *      而那正好是最常見的情況。
+   *
+   * 快取不設過期：帳本在同一分頁生命週期內幾乎不會變（它每日更新），
+   * 而使用者切換標的的節奏遠快於那個更新頻率。
+   */
+  var recBasisCache = {};
+  /* 有請求在路上的代碼。與 recBasisCache 分開，因為「查過」與
+     「正在查」是兩種不同的狀態：前者可以重用結果，後者只能等待。 */
+  var recBasisInflight = {};
   function loadRecBasis(symbol) {
     var card = $('recBasisCard');
     if (!card) return;
-    if (!symbol) { card.hidden = true; return; }
+    var want = String(symbol || '').trim().toUpperCase();
+    if (!want) { card.hidden = true; return; }
+
+    if (Object.prototype.hasOwnProperty.call(recBasisCache, want)) {
+      /* 先 ++ 再回傳：快取命中是同步的，但先前那一檔的請求可能還在路上，
+         若不推進序號，它的遲到回應會蓋掉這次剛渲染好的卡片。 */
+      ++recBasisSeq;
+      var hit = recBasisCache[want];
+      if (hit) { renderRecBasis(hit); }
+      else { card.hidden = true; }
+      return;
+    }
 
     var seq = ++recBasisSeq;
     card.hidden = true;
@@ -927,21 +1147,34 @@
     $('recBasisLegend').textContent = '';
     $('recBasisImg').hidden = true;
 
-    api('/api/tracker?preview=1&limit=200')
+    /* 同一檔正在路上就不再發一次。
+       為什麼會重複：analyze() 送出前先查一次（上游掛掉時也要看得到依據），
+       request 回來後 applyAnalyzeData 又查一次。兩次幾乎同時發生，
+       第一次還沒回來，所以上面那個「查過了」的快取還不會命中。
+       不是靠時間差，是靠「這一檔有請求在跑」這個明確狀態。 */
+    if (recBasisInflight[want]) return;
+    recBasisInflight[want] = true;
+
+    api('/api/tracker?symbol=' + encodeURIComponent(want) + '&preview=1&limit=1')
       .then(function (res) {
+        recBasisInflight[want] = false;
         // 使用者可能已經換到別檔了，舊回應必須丟掉
         if (seq !== recBasisSeq) return;
-        var want = String(symbol).toUpperCase();
-        var rec = null;
         var rows = (res && res.records) || [];
-        for (var i = 0; i < rows.length; i += 1) {
-          if (String(rows[i].symbol || '').toUpperCase() === want) { rec = rows[i]; break; }
-        }
+        var rec = rows.length ? rows[0] : null;
+        /* 後端已按代碼精確過濾，這裡只再確認一次大小寫。
+           不符就當作「沒被推介過」——寫進快取，免得下次重問。 */
+        if (rec && String(rec.symbol || '').toUpperCase() !== want) rec = null;
+        recBasisCache[want] = rec;
         if (!rec) { card.hidden = true; return; }
         renderRecBasis(rec);
       })
       .catch(function () {
+        recBasisInflight[want] = false;
         if (seq !== recBasisSeq) return;
+        /* 失敗**不寫快取**：這是暫時性的取不到（伺服器忙、離線），
+           跟「這檔沒被推介過」是兩件事。寫進去會讓一次網路抖動
+           變成整個分頁都看不到推介依據，而且沒有任何提示。 */
         card.hidden = true;   // 取不到就安靜隱藏，不要干擾主要分析頁
       });
   }
@@ -2672,6 +2905,12 @@
        */
       patterns: [],
       /**
+       * 本幀實際畫出的推介事件標記（P／B／X）。必須每幀重置，
+       * 理由與 patterns 相同：圖層預設關閉，若沿用上一幀的值，
+       * 關閉後 geom 裡仍留著舊標記，測試會誤判成「還開著」。
+       */
+      picks: [],
+      /**
        * 本幀的四工具結果（五均線／Fib／通道／缺口）。
        *
        * 掛在 geom 上而不是另外開一個全域，理由與 trend/peaks 相同：
@@ -2979,6 +3218,27 @@
         padL: padL, padT: padT, plotW: plotW, plotH: plotH,
         viewStart: viewStart, viewCount: viewCount,
         lo: lo, hi: hi,
+      });
+    }
+
+    /*
+     * 推介事件標記（P／B／X）。
+     *
+     * 資料來自 /api/tracker/events?symbol=…，快取在 state.pickEvents。
+     * 圖層關閉或該檔沒被推介過時，state.pickEvents 為空陣列，
+     * drawPickMarkers 直接 return，不畫任何東西。
+     *
+     * 為什麼放在型態之後：兩者可能落在同一天（推介日剛好也是突破日）。
+     * 型態往上畫、事件往下畫，先畫的在下層——事件要壓在型態之上，
+     * 因為「這天是推介日」比「這天是什麼型態」更接近使用者的問題。
+     */
+    if (state.overlays.picks && state.pickEvents && state.pickEvents.length) {
+      drawPickMarkers(ctx, state.pickEvents, {
+        xOf: xOf, yOf: yOf,
+        padL: padL, padT: padT, plotW: plotW, plotH: plotH,
+        viewStart: viewStart, viewCount: viewCount,
+        lo: lo, hi: hi,
+        series: full,
       });
     }
 
@@ -5734,6 +5994,216 @@
   }
 
   /**
+   * 畫「推介／進場／出場」事件標記在 K 線圖上。
+   * ==================================================================
+   *
+   * ── 為什麼要有這支（使用者需求）────────────────────────────────
+   * 推介追蹤頁原本用 `/api/tracker/chart.png` 產生一張**伺服器端 PNG**，
+   * 上面已經有 P／B／X 標記。但那是靜態圖：不能縮放、不能平移、
+   * 不能把游標移到某天看數值。使用者要對照「推介之後走了多久、
+   * 在哪一天觸發」時，靜態圖只能靠眼睛在兩張圖之間來回比對。
+   *
+   * 這支把同一份事件資料畫到主圖的 canvas 上，於是：
+   *   · 可以縮放／平移到推介那一段
+   *   · 游標移到標記上時，既有 tooltip 會顯示該根的 OHLC
+   *   · 與其他圖層（買區、均線、型態）疊在同一張圖上對照
+   *
+   * ── 座標系與去重：沿用 lib/candle-chart.js 的規則，但不共用程式 ──
+   * 後端 PNG 用 `normalizeEvents`（日期→最近一根，含週末停牌降級）。
+   * 這裡不能直接 require 它——`public/*.js` 是原生 ES5，沒有模組系統，
+   * 而 `lib/` 在伺服器端。所以在前端重寫一份等價邏輯。
+   *
+   * 「重寫」而不是「共用」的風險是兩邊分岔，所以規則寫死在這裡並對齊：
+   *   ① 日期不在可見區間 → 不畫（畫在錯的位置比不畫更糟）
+   *   ② 同日同種類只留一個（重複畫只會讓圖更亂）
+   *   ③ 週末／停牌 → 對到「該日或之前最近」的一根
+   *
+   * ②③ 在 `mapEventsToIndex` 完成，與 normalizeEvents 的規則一致。
+   *
+   * ── 視覺：方形徽章 + 字母，刻意與型態的菱形區分 ──────────────
+   * 型態是菱形（◆），見頂是箭頭（▼），趨勢是三角（▲▼）。
+   * 事件用**方形**，形狀本身就是分類線索——使用者不必先讀字母
+   * 就知道「這是事件，不是型態」。
+   */
+  function drawPickMarkers(ctx, events, opts) {
+    if (!events || !events.length) return;
+
+    var xOf = opts.xOf, yOf = opts.yOf;
+    var padL = opts.padL, plotW = opts.plotW, padT = opts.padT, plotH = opts.plotH;
+
+    /* 與 lib/candle-chart.js EVENT_STYLE 對齊（同色同字母）。
+       兩邊若分岔，網頁與手機推播會看到不同的顏色語彙。 */
+    var STYLE = {
+      pick: { tag: 'P', color: '#1866cc', label: '推介' },
+      entry: { tag: 'B', color: '#d07814', label: '進場' },
+      exit: { tag: 'X', color: '#7848a8', label: '出場' },
+    };
+
+    var mapped = mapEventsToIndex(events, opts.series, opts.viewStart, opts.viewCount);
+    if (!mapped.length) return;
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+
+    var drawn = [];
+    /* 標籤避讓：記錄「已經佔用到的右緣」。
+       事件常與型態標記同一天，兩者若都往上畫會疊在一起；
+       事件一律往下畫（見下），因此只需在事件之間避讓。 */
+    var lastLabelRight = -Infinity;
+
+    for (var i = 0; i < mapped.length; i++) {
+      var ev = mapped[i];
+      var st = STYLE[ev.type] || { tag: 'E', color: '#64748b', label: ev.type };
+
+      var vi = ev.idx - opts.viewStart;
+      if (vi < 0 || vi >= opts.viewCount) continue;
+
+      var x = xOf(vi);
+      /* 價位：事件有 price 就用它（進場／出場的真實成交價），
+         沒有就用該根收盤（推介日只有 refPrice 時已由後端帶入）。
+         兩者都沒有 → 退回該根收盤，仍然標得出「哪一天」。 */
+      var bar = opts.series[ev.idx] || {};
+      var price = isFinite(ev.price) ? ev.price : bar.c;
+      var y = yOf(price);
+      if (!isFinite(y) || y < padT - 2 || y > padT + plotH + 2) continue;
+
+      /* --- 方形徽章（14×14，圓角 2）--- */
+      var s = 7;
+      ctx.beginPath();
+      roundRect(ctx, x - s, y - s, s * 2, s * 2, 2.5);
+      ctx.fillStyle = hexToRgba(st.color, 0.20);
+      ctx.fill();
+      ctx.strokeStyle = st.color;
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+
+      /* 字母：13px 粗體白字。用 fillText 而非路徑，
+         因為 10px 以下的路徑字在小螢幕上會糊掉。 */
+      ctx.fillStyle = st.color;
+      ctx.font = '700 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      ctx.fillText(st.tag, x, y + 0.5);
+
+      /* --- 文字膠囊：日期（MM-DD）---
+         為什麼只放日期不放專有名詞：圖上已有字母，再寫「推介」
+         會讓膠囊寬到 60px，在 1250 根日線的視野裡互相重疊。 */
+      var text = String(ev.date || '').slice(5) || '';
+      var labeled = false;
+      if (text) {
+        ctx.font = '600 9.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
+        var tw = ctx.measureText(text).width;
+        var pillW = tw + 9;
+        var pillLeft = x - pillW / 2;
+        var pillRight = x + pillW / 2;
+        /* 往下放：型態／見頂一律往上，事件往下，兩類自然分層。 */
+        var py = y + s + 9;
+
+        var fitsX = pillLeft > padL && pillRight < padL + plotW;
+        var fitsY = py + 7 < padT + plotH;
+        var noOverlap = pillLeft >= lastLabelRight + 5;
+
+        if (fitsX && fitsY && noOverlap) {
+          ctx.fillStyle = 'rgba(255,255,255,.94)';
+          roundRect(ctx, pillLeft, py - 7, pillW, 14, 4);
+          ctx.fill();
+          ctx.strokeStyle = hexToRgba(st.color, 0.55);
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = st.color;
+          ctx.fillText(text, x, py);
+          lastLabelRight = pillRight;
+          labeled = true;
+        }
+      }
+
+      drawn.push({
+        type: ev.type,
+        tag: st.tag,
+        idx: ev.idx,
+        date: ev.date,
+        price: price,
+        x: Math.round(x),
+        y: Math.round(y),
+        labeled: labeled,
+      });
+    }
+
+    ctx.restore();
+
+    /* 掛回 geom，理由與 patterns 完全相同：測試要能斷言
+       「圖層真的畫了什麼」，而關閉圖層後必須歸零，
+       否則「關閉」這個行為在測試眼裡永遠有效、實際可能已壞。 */
+    if (state.chartGeom) state.chartGeom.picks = drawn;
+  }
+
+  /**
+   * 事件日期 → K 線索引（前端版，規則與 lib/candle-chart.js 一致）。
+   *
+   * ── 為什麼不能只做 `series.findIndex(b => b.date === ev.date)` ──
+   * 那會在兩種真實情況下漏掉事件：
+   *   ① 週末／停牌：推介日是週六，圖上沒有那根 → findIndex 回 -1，
+   *      事件消失。使用者會以為「這檔沒被推介過」。
+   *   ② 日期格式：後端可能是 `2026-12-03T00:00:00Z`，而 bar.date
+   *      是 `2026-12-03`。嚴格相等比不到。
+   *
+   * 正確語意是「該日**或之前最近**的一根」——當天沒交易時，
+   * 狀態只可能停在最後一個有交易的交易日。
+   *
+   * @returns {Array<{type,date,price,idx}>} 已去重、依 idx 排序
+   */
+  function mapEventsToIndex(events, series, viewStart, viewCount) {
+    if (!events || !events.length || !series || !series.length) return [];
+
+    /* 建日期 → 索引表。同一天多根時取**最後**一根
+       （日線不該重複，但小時線聚合時可能出現同一天多根）。 */
+    var byDay = {};
+    for (var i = 0; i < series.length; i++) {
+      var k = String((series[i] || {}).date || '').slice(0, 10);
+      if (k) byDay[k] = i;
+    }
+    var days = Object.keys(byDay).sort();
+    if (!days.length) return [];
+
+    function idxFor(dateStr) {
+      var key = String(dateStr || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return -1;
+      if (byDay[key] != null) return byDay[key];
+      /* 往前找最近的一根 */
+      var best = -1;
+      for (var d = 0; d < days.length; d++) {
+        if (days[d] <= key) best = byDay[days[d]];
+        else break;
+      }
+      return best;
+    }
+
+    var seen = {};
+    var out = [];
+    for (var e = 0; e < events.length; e++) {
+      var ev = events[e] || {};
+      if (!ev.date) continue;
+      var idx = idxFor(ev.date);
+      if (idx < 0) continue;
+
+      var type = String(ev.type || '').trim();
+      var dk = type + '@' + idx;
+      if (seen[dk]) continue;          // 同日同種類只留一個
+      seen[dk] = 1;
+
+      out.push({
+        type: type,
+        date: String(ev.date).slice(0, 10),
+        price: Number(ev.price),
+        idx: idx,
+      });
+    }
+
+    out.sort(function (a, b) { return a.idx - b.idx; });
+    return out;
+  }
+
+  /**
    * 把 #rrggbb 轉成 rgba() 字串。
    *
    * 為什麼需要：型態的填充色要「同一個色相的半透明版」。
@@ -6134,22 +6604,34 @@
   };
 
   /**
-   * 模式**刻意不控制**的圖層：`peak` / `trough`。
+   * 模式**刻意不控制**的圖層：`peak` / `trough` / `picks`。
    *
    * 理由：模式回答的是「我現在在做哪一層的決策」（日線結構／小時確認／
    * 分鐘進場），而見頂／見底信號回答的是「這檔股票目前的頭部或底部風險」——
    * 後者跟你在哪個週期操作無關。把一個三週前形成的結構破壞頂
    * 因為切到 5 分鐘模式就隱藏起來，會讓人在最需要警覺的時候看不到它。
    *
+   * ── 為什麼 picks（推介標記）也屬於這一類 ────────────────────
+   * 它標記的是「這檔股票曾在某日被推介、某日進場、某日出場」，
+   * 那是**已發生的歷史事實**，不是當前週期上的技術訊號。
+   * 若讓模式管它，切到 5 分鐘模式就會把「你在兩週前被推介買過這檔」
+   * 這件事藏起來——那正好是最該被記得的資訊（決定要不要再加碼、
+   * 或是否已經出場了）。所以與 peak／trough 同樣豁免。
+   *
+   * ⚠ 注意這與「圖層按鈕預設關閉」是兩件事：picks 在 state.overlays
+   *   的初始值仍是 false（見 state 定義），使用者要自己開。豁免說的是
+   *   「切換模式時不要去動它」，不是「預設幫他打開」。
+   *   兩者混在一起會導致「切一次模式，推介標記就自己跳出來」。
+   *
    * ⚠ 為什麼要寫成一份清單，而不是「preset 裡剛好沒寫到」：
    *   兩者在執行結果上一樣，在可維護性上完全相反。
    *   沒有這份清單時，讀 code 的人無法分辨某個鍵是「設計上不管」
    *   還是「改版時漏掉了」——而本檔已經真的漏過一次
    *   （見 MODES 上方的說明）。有了清單，`assertModesComplete()`
-   *   才能把「除了這兩個，其餘每個鍵都必須被每個 preset 覆寫」
+   *   才能把「除了這幾個，其餘每個鍵都必須被每個 preset 覆寫」
    *   變成一條會自己失敗的斷言，而不是一句註解。
    */
-  var MODE_EXEMPT = ['peak', 'trough'];
+  var MODE_EXEMPT = ['peak', 'trough', 'picks'];
 
   /**
    * 開發期自我檢查：MODES 的每個 preset 必須覆寫所有非豁免的圖層鍵。
@@ -8178,8 +8660,21 @@
         if (crumb) crumb.textContent = symbol + '　個股詳情';
         // 進入詳情模式 ⇒ 有明確標的，研究按鈕可以出現
         syncDetailResearchBtn();
-        // 已經在看同一檔就不重複查詢（例如從選股頁點進來後再按上一頁）
-        if (state.data && state.data.meta && state.data.meta.symbol.toUpperCase() === symbol.toUpperCase()) {
+        /*
+         * 已經在看同一檔就不重複查詢（例如從選股頁點進來後再按上一頁）。
+         *
+         * ⚠ 這裡原本比對 `state.data.meta.symbol`，那是錯的來源。
+         * state.data 只有在請求**回來之後**才會變，所以在快速切換標的時
+         * 它一直是舊的（初始載入的 AAPL）。使用者連點 MSFT→NVDA→TSLA→META→AAPL，
+         * 前四檔各發一次請求，第五檔卻因為「state.data 是 AAPL」而被
+         * 判定成「已經在看 AAPL 了」直接 return —— 結果沒發請求，
+         * 畫面停在 META 的分析上，而網址是 #/detail/AAPL。
+         * 這是比競態更糟的一種：不是資料被蓋掉，是**請求根本沒發生**。
+         *
+         * 改用 activeSymbol（使用者最後指定的目標），它問的是
+         * 「我們是不是已經在處理這一檔」，而不是「畫面目前顯示什麼」。
+         */
+        if (activeSymbol && activeSymbol === String(symbol).toUpperCase()) {
           return;
         }
         $('symbolInput').value = symbol;

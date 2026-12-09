@@ -953,6 +953,27 @@
                  K 線實體上，與既有 13 個圖層全開時會很擠。 -->
             <button type="button" class="tab" data-overlay="pattern"
                     title="進場型態：VCP 突破／高緊旗形／回踩吞沒／威科夫震倉（四種供給枯竭型進場訊號）">進場型態</button>
+            <!--
+              推介標記：把「這檔曾被推介過」的歷史標在時間軸上。
+
+              ── 為什麼需要這顆 ────────────────────────────────────
+              原本「推介／進場／出場」的標記只存在於推介追蹤頁那張
+              /api/tracker/chart.png 靜態圖上。要看它得先離開個股頁、
+              到追蹤頁、展開某一筆——而使用者真正在問的問題是
+              「我現在看的這檔，之前推過嗎？推在哪裡？後來怎麼了？」
+
+              ── 為什麼預設關閉 ────────────────────────────────────
+              只有被推介過的股票才有標記。若預設開啟，絕大多數個股頁
+              按了圖層卻什麼都沒出現，反而像壞掉。預設關閉 + 開啟後
+              若無資料則明確提示（見 app.js 的 syncPickLayer），
+              讓「沒東西」與「壞掉」可區分。
+
+              ── P／B／X 的顏色與字母 ──────────────────────────────
+              與 lib/candle-chart.js 的 EVENT_STYLE 一致（藍／橙／紫），
+              讓網頁互動圖與手機推播的 PNG 用同一套語彙。
+            -->
+            <button type="button" class="tab" data-overlay="picks"
+                    title="推介標記：P 推介日／B 進場日／X 出場日（僅被推介過的標的有資料）">推介標記</button>
             <!-- 四工具：與「跨市場共振」頁同一套判讀法，計算走 /lib/cm-tools.js。
                  預設全部關閉 —— 見 app.js 的 overlays 說明（八階 Fib 是 8 條線，
                  全開會把 K 線淹掉）。想一次看齊用上方「四工具」模式按鈕。 -->
@@ -1475,6 +1496,24 @@
           <span class="badge badge-neutral" id="screenStatsBadge">—</span>
         </header>
 
+        <!--
+          載入遮罩（規格 Q4）。
+
+          為什麼是遮罩、而且放在表格**之上**而不是表格位置：
+            舊版載入時把 `#screenTableWrap` 設 hidden，整個結果區從
+            「一張 11 欄的表」塌成「三條灰骨架」，版面高度瞬間掉一半以上。
+            使用者看到的是「我的表不見了」，而不是「正在更新」。
+
+          為什麼 aria-live 放在文字而不是遮罩容器：
+            遮罩本身會被反覆顯示／隱藏，若容器帶 aria-live，螢幕閱讀器
+            每次切換都會重唸整個容器內容。只讓文字那一行發聲，
+            才會是「正在逐檔分析…」這一句，而不是一長串。
+        -->
+        <div class="screen-mask" id="screenMask" hidden>
+          <div class="screen-mask-spin" aria-hidden="true"></div>
+          <p class="screen-mask-text" id="screenMaskText" aria-live="polite">正在逐檔分析…</p>
+        </div>
+
         <div class="screen-stats" id="screenStats"></div>
 
         <div class="screen-reasons" id="screenReasons" hidden></div>
@@ -1755,13 +1794,60 @@
         </header>
 
         <form id="screenForm" class="screen-form" autocomplete="off" novalidate>
-          <div class="sf-grid">
+          <!-- ============ 精簡條件條（規格 Q4）============
+               ── 為什麼要有它，而不是維持一張 14 欄的表單 ──────────
+               這張表單改動前實測 876px 高。在「篩選條件」標籤裡，
+               它把下方的環境溫度計與資格漏斗整個推到首屏之外——
+               而那兩塊正是「為什麼只剩 N 檔」的答案，使用者進這一頁
+               本來就是來看那個答案的，卻要先滾動 876px 才看得到。
+
+               所以拆成兩層：
+                 ① 精簡條：市場／策略／三個最常調的門檻＋開始篩選
+                 ② 進階 ▾：其餘欄位與四個開關，預設收合
+
+               ── 為什麼門檻選「評分／距買區／筆數」這三個放外層 ────
+               這三個是使用者每次開頁真的會動的。其餘（股價下限、
+               波動上限、帳戶規模、單筆風險）是「設定一次就不動」的
+               參數，每次進來都擺在眼前只是噪音。
+
+               ── 為什麼「距買區」與「筆數」不能收進抽屜 ────────────
+               六支既有測試會直接對 `#fMinScore` / `#fMaxDistAtr` /
+               `#fLimit` / `#fMarket` 做 fill/selectOption，而
+               Playwright 的 fill 要求元素**可見**。把它們收進 hidden
+               抽屜會讓這些測試從「驗行為」變成「驗可見性」——
+               那是把測試的職責換掉，不是修測試。留在外層，六支測試
+               一行都不用改，而使用者真正需要的精簡效果仍然成立。 -->
+          <div class="sf-quick">
             <label class="sf-field">
               <span class="sf-k">市場</span>
               <select id="fMarket" class="sf-input">
                 <option value="us">美股（標的池僅含美股）</option>
                 <option value="all">全部（同美股）</option>
                 <option value="hk">港股（恆指成分與核心股）</option>
+              </select>
+            </label>
+
+            <!--
+              預設策略（規格 Q4「市場＋預設策略」）。
+
+              ── 為什麼是「代理」而不是新的一套篩選邏輯 ──────────────
+              它不送出任何參數，只是把下面那些既有欄位設成一組值。
+              後端完全不知道「策略」這件事，所以不會出現「前端策略
+              與後端條件各說各話」的分岔。
+
+              ── 為什麼要有「自訂」這一格，而不是只有兩個預設 ────────
+              使用者一旦手動改了任一欄位，這組預設就不再成立。
+              若下拉仍顯示「每日精選」，畫面會宣稱一件已經不真的事。
+              所以列出「自訂」，並在偵測到手動修改時自動切過去。
+            -->
+            <label class="sf-field">
+              <span class="sf-k">預設策略</span>
+              <select id="fStrategy" class="sf-input"
+                      title="選一組常用條件。手動改任一欄位後會自動變成「自訂」；它不送出額外參數，只是幫你填好下面幾欄。">
+                <option value="daily">每日精選（均衡）</option>
+                <option value="vcp">跳空突破 VCP</option>
+                <option value="trough">見底結構</option>
+                <option value="custom">自訂</option>
               </select>
             </label>
 
@@ -1776,6 +1862,35 @@
             </label>
 
             <label class="sf-field">
+              <span class="sf-k">結果筆數上限</span>
+              <input id="fLimit" class="sf-input" type="number" min="1" max="200" step="1" value="30" inputmode="numeric">
+            </label>
+
+            <!--
+              進階抽屜的開關。
+
+              ── 為什麼用按鈕＋hidden 而不是 <details> ──────────────────
+              <details> 的開合狀態無法從程式可靠地讀寫跨版本（Safari
+              舊版的 open 屬性行為不一致），而這裡需要「切策略時自動
+              展開並標示已調整項數」，必須能由 JS 控制。按鈕＋hidden
+              是最沒有驚喜的做法。
+
+              ── 為什麼要有 #sfAdvCount 這個計數徽章 ───────────────────
+              抽屜收合時，裡面若有非預設值，使用者看不到也想不到。
+              一個「3」字徽章讓「裡面有東西被改過」變成可發現的事實，
+              否則就是一個會靜默生效的隱藏設定。
+            -->
+            <button type="button" class="sf-adv-toggle" id="sfAdvToggle"
+                    aria-expanded="false" aria-controls="sfAdv">
+              <span class="sf-adv-ico" aria-hidden="true">▾</span>
+              <span class="sf-adv-t">進階條件</span>
+              <span class="sf-adv-n" id="sfAdvCount" hidden></span>
+            </button>
+          </div>
+
+          <div class="sf-adv" id="sfAdv" hidden>
+          <div class="sf-grid">
+            <label class="sf-field">
               <span class="sf-k">股價 ≥</span>
               <input id="fMinPrice" class="sf-input" type="number" min="0" step="0.5" value="1" inputmode="decimal">
             </label>
@@ -1783,11 +1898,6 @@
             <label class="sf-field">
               <span class="sf-k">波動上限（ATR%）</span>
               <input id="fMaxAtrPct" class="sf-input" type="number" min="0.1" max="100" step="0.1" value="12" inputmode="decimal">
-            </label>
-
-            <label class="sf-field">
-              <span class="sf-k">結果筆數上限</span>
-              <input id="fLimit" class="sf-input" type="number" min="1" max="200" step="1" value="30" inputmode="numeric">
             </label>
           </div>
 
@@ -1956,7 +2066,19 @@
               <span>同時顯示<strong>準備中</strong>的型態（差 3 條以內）</span>
             </label>
           </div>
+          </div><!-- /#sfAdv → 進階抽屜結束 -->
 
+          <!--
+            「開始篩選」必須留在抽屜之外。
+
+            理由不只是視覺上的「主動作要顯眼」：六支既有測試直接對
+            `#screenBtn` 呼叫 click()，而 Playwright 的 click 要求
+            元素可見。把它收進 hidden 抽屜，這六支會全部從「驗篩選
+            行為」退化成「驗按鈕可見性」——那不是修正，是偷換職責。
+
+            同理，「恢復預設」與「載入每日清單」也留在外層：
+            前者是使用者改壞了要用的逃生門，藏在抽屜裡等於沒有。
+          -->
           <div class="sf-actions">
             <button type="submit" id="screenBtn" class="primary-btn" formnovalidate>
               <span class="btn-label">開始篩選</span>
@@ -2040,9 +2162,23 @@
             <h3 class="sf-block-title">
               資格漏斗
               <span class="sf-block-sub" id="screenFunnelMeta"></span>
+              <!--
+                非互斥多重計數標示（規格 Q4）。
+
+                為什麼非標不可：每一關的數字是「有幾檔被這一關擋掉」，
+                而**一檔可以同時被多關擋**（例如同時股價 <$5 且均額不足）。
+                所以各關相加會大於「被擋總數」，也不等於母體。
+
+                沒有這句話時，使用者會拿計算機把五個數字加起來，
+                發現不等於上面的母體，然後判斷「這頁算錯了」——
+                實際上算得對，是加總這個動作本身沒有意義。
+                這是純粹的誤讀成本，一句話就能消掉。
+              -->
+              <span class="sf-block-tag" title="每一關顯示的是「被這一關擋掉幾檔」；同一檔可能同時不符多條門檻，因此各關數字相加會大於被擋總數，不可相加比對。">各路徑可重疊</span>
             </h3>
             <div class="funnel" id="screenFunnel"></div>
             <p class="sf-coverage" id="screenFunnelNote"></p>
+            <p class="sf-foot-note">同一檔可能同時不符多條門檻，故上列各關數字<b>不可相加</b>（相加會大於被擋總數）。</p>
           </div>
         </div>
     </div><!-- /#panel-sc-cond -->
@@ -2259,6 +2395,35 @@
         <p id="wtAddMsg" class="wt-add-msg" role="status" aria-live="polite" hidden></p>
       </form>
 
+      <!-- ============ 組別管理（v2） ============
+           為什麼是一個獨立區塊而不是塞進表格：
+             組別是「清單的屬性」，操作對象是清單本身，不是某一列。
+             把它放在表格右側或表頭，使用者會以為那是這一頁的篩選器。
+           為什麼「新增組別」是 form 而「重新命名」是行內編輯：
+             兩者的心智模型不同——前者是憑空長出一個東西，
+             後者是就地改一個已經存在的東西。硬統一會讓其中一個變彆扭。
+      -->
+      <section class="wt-groups" id="wtGroupsBox" aria-labelledby="wtGroupsTitle">
+        <div class="wt-groups-head">
+          <h3 id="wtGroupsTitle" class="wt-groups-title">組別</h3>
+          <span class="wt-groups-hint">分組只影響顯示方式，不會改變任何一檔的觀察狀態</span>
+        </div>
+
+        <form id="wtGroupForm" class="wt-group-form" autocomplete="off" novalidate>
+          <label class="sr-only" for="wtGroupInput">新增組別名稱</label>
+          <input id="wtGroupInput" class="wt-add-input" type="text"
+                 placeholder="新增組別，如「AI 算力」「設備商」" maxlength="40" spellcheck="false">
+          <button type="submit" id="wtGroupBtn" class="primary-btn">＋ 新增組別</button>
+          <p id="wtGroupMsg" class="wt-add-msg" role="status" aria-live="polite" hidden></p>
+        </form>
+
+        <ul class="wt-group-list" id="wtGroupList"></ul>
+        <p class="wt-group-empty" id="wtGroupEmpty" hidden>
+          還沒有任何組別。建立組別後，就能把下面的股票分別歸類；
+          <strong>不分組也完全正常</strong>，清單會以原本的順序顯示。
+        </p>
+      </section>
+
       <div class="wt-loading" id="wtLoading" hidden>
         <span class="spinner"></span>
         <p class="loading-text">正在載入觀察清單…</p>
@@ -2277,6 +2442,7 @@
           <thead>
             <tr>
               <th class="tr-sym">代碼 / 名稱</th>
+              <th class="tr-group">組別</th>
               <th class="tr-date">加入日期</th>
               <th class="tr-src">來源</th>
               <th class="tr-ops">操作</th>
@@ -2286,6 +2452,30 @@
         </table>
       </div>
     </section>
+
+    <!-- ============ 刪除確認對話框 ============
+         為什麼不用 window.confirm：
+           ① 它無法被 Playwright 斷言「有沒有跳出來」「文案說了什麼」——
+              只能靠 dialog 事件的副作用，而那會讓測試變成在驗實作細節。
+           ② 它的按鈕文字由瀏覽器決定，無法寫「確定移出」這種明確動詞，
+              使用者容易在「確定/取消」之間按錯。
+           ③ 在 PWA standalone 模式下部分瀏覽器會抑制它，按了完全沒反應。
+         為什麼用 role="dialog" 而不是 <dialog> 元素：
+           本專案既有兩個面板（freshnessPanel、raPanel）都用這種寫法，
+           維持一致；且 <dialog> 的 showModal 在舊版 Safari 支援不一。
+      -->
+    <div id="wtConfirm" class="wt-confirm" role="dialog" aria-modal="true"
+         aria-labelledby="wtConfirmTitle" aria-describedby="wtConfirmBody" hidden>
+      <div class="wt-confirm-card">
+        <h2 id="wtConfirmTitle" class="wt-confirm-title">確認</h2>
+        <p id="wtConfirmBody" class="wt-confirm-body"></p>
+        <p id="wtConfirmExtra" class="wt-confirm-extra" hidden></p>
+        <div class="wt-confirm-ops">
+          <button type="button" id="wtConfirmCancel" class="tr-op">取消</button>
+          <button type="button" id="wtConfirmOk" class="tr-op wt-confirm-danger">確定</button>
+        </div>
+      </div>
+    </div>
 
     <section id="wtError" class="error-card" hidden role="alert" aria-live="assertive">
       <div class="error-head">
