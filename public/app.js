@@ -5041,8 +5041,27 @@
      *   在圖例上點一下，比回頭去翻圖層面板找「均線」再想辦法細選快得多。
      *
      * 灰掉的用 opacity 而不是刪掉：它同時是「這裡有一條你沒開的線」的提示。
+     *
+     * ── 為什麼不再用 `if (state.overlays.ma)` 包住（v1.0.94）────────
+     * 這裡原本是 `if (state.overlays.ma) maSeries.forEach(...)`，
+     * 意思是「均線圖層關掉時，連圖例開關也一起收起來」。
+     *
+     * 那個條件在 v1.0.93 之後變成死路：`6feaba1`（自訂工具組）讓
+     * `initGroup()` 在載入時**自動套用「結構」預設**，而該預設是
+     * `ma: false`。於是任何人第一次打開個股頁，狀態就是 ma=false，
+     * 圖例上的 MA 開關**從來沒有被渲染過**。
+     *
+     * 代價是回饋 #28 的整個設計失效：文件說「在圖例上點一下就能改回來」，
+     * 但畫面上根本沒有那幾個可按的字。而兩件事都長得像「設計如此」——
+     * `33bd67b` 同時加了 `tests/e2e-legend-position.cjs` 去守這個開關，
+     * 測試紅了，但因為它跟同一個 commit 的其他 78 條一起看，沒人注意到
+     * 「這條紅的是被下一個 commit 弄壞的」。
+     *
+     * 現在無條件渲染：均線關著時四個開關是灰的（.is-off），點一下就開。
+     * 這才是原本註解寫的語意 —— 「全部列出，但關掉的變灰」。
+     * 附帶好處：圖例項目數不會隨開關忽長忽短，版面不再跳。
      */
-    if (state.overlays.ma) maSeries.forEach(function (m) {
+    maSeries.forEach(function (m) {
       var on = maVisible(m.p);
       items.push('<span class="lg-ma' + (on ? '' : ' is-off') + '" data-ma="' + m.p + '"'
         + ' role="button" tabindex="0" title="'
@@ -5168,7 +5187,24 @@
       items.push('<span style="color:#5b7083"><b>●</b>一般消息</span>');
     }
     var lgEl = $('chartLegend');
-    lgEl.innerHTML = items.join('');
+    /*
+     * ── 內容沒變就不要重寫（v1.0.94）─────────────────────────────
+     * `renderLegend()` 現在也會在 hover 的「基礎層快取命中」早退分支
+     * 被呼叫（為了讓消息層的圖例跟著 state 走，見 drawChart 裡那段
+     * 說明）。但 hover 一秒可以觸發幾十次，而圖例內容在兩次 hover
+     * 之間**通常完全沒變** —— 每次都 `innerHTML = ...` 等於每次
+     * 都重建幾十個節點、丟掉它們的監聽器、再重新綁一次。
+     *
+     * 那不只是浪費：`tests/e2e-stage2-fixes.cjs` 用 MutationObserver
+     * 守著「40 次 hover 零次重寫 #chartLegend」，而這條契約是對的 ——
+     * hero 區每一次滑鼠移動都重建 DOM，在低階機上就是可見的掉幀。
+     *
+     * 比對字串而不是比對 items 陣列：innerHTML 才是真正被寫入的東西，
+     * 而 join 的成本遠低於重建 DOM。
+     */
+    var html = items.join('');
+    if (lgEl.innerHTML === html) return;
+    lgEl.innerHTML = html;
     bindLegendMa(lgEl);
   }
 

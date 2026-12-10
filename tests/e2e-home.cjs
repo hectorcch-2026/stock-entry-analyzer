@@ -312,24 +312,52 @@ function section(t) { console.log('\n' + t); }
     const g = await page.evaluate(() => {
       let overflowLeaf = 0;
       let tiny = 0;
+      const overflowDetail = [];
       const root = document.getElementById('viewHome');
       if (root) {
         root.querySelectorAll('*').forEach((el) => {
           if (el.children.length) return;
-          if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) overflowLeaf += 1;
-          const fs = parseFloat(getComputedStyle(el).fontSize);
+          /*
+           * ── 為什麼要排除「刻意省略號」的元素（v1.0.94）──────────
+           * 原本只看 `scrollWidth > clientWidth`。但這句話對
+           * **設計上就要截斷**的元素同樣成立：`.dg-advice` 在窄螢幕
+           * 是 `overflow:hidden; text-overflow:ellipsis; white-space:nowrap`
+           * 的單行摘要，它天生就是 sw 264 / cw 201。
+           *
+           * 那不算「文字溢出」，算「文字被省略號收掉」—— 而且那是
+           * 規格要求的行為（完整文字在折疊區的燈號卡，title 也帶著全文）。
+           * 把兩者混為一談，會讓這條斷言在「移植了一個有省略號的區塊」
+           * 時變紅，而紅的理由不是版面壞了。
+           *
+           * 判準改成：真的有省略號收尾機制的，不算溢出；
+           * 其餘（沒有 text-overflow 卻被切掉）才算。
+           */
+          const cs = getComputedStyle(el);
+          const ellipsized = cs.textOverflow === 'ellipsis'
+            && (cs.overflow === 'hidden' || cs.overflowX === 'hidden');
+          if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && !ellipsized) {
+            overflowLeaf += 1;
+            overflowDetail.push(
+              (el.tagName + (el.id ? '#' + el.id : '') +
+               (el.className ? '.' + String(el.className).trim().split(/\s+/)[0] : '')) +
+              ` sw=${el.scrollWidth} cw=${el.clientWidth}`
+            );
+          }
+          const fs = parseFloat(cs.fontSize);
           if (el.textContent.trim() && fs < 9) tiny += 1;
         });
       }
       return {
         overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         overflowLeaf,
+        overflowDetail,
         tiny,
       };
     });
 
     ok(g.overflowX === 0, `${w}px：無水平溢出`, `實得 ${g.overflowX}`);
-    ok(g.overflowLeaf === 0, `${w}px：無葉節點文字溢出`, `實得 ${g.overflowLeaf}`);
+    ok(g.overflowLeaf === 0, `${w}px：無葉節點文字溢出`,
+      g.overflowLeaf ? g.overflowDetail.join(' | ') : '實得 0');
     ok(g.tiny === 0, `${w}px：無 <9px 小字`, `實得 ${g.tiny}`);
 
     /* 手機上週期按鈕必須全部點得到（規格 §3.6） */
