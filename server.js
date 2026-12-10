@@ -39,6 +39,17 @@ const telegram = require('./lib/telegram');
 const llm = require('./lib/llm');
 const kline = require('./lib/kline');
 const rangeAnalysis = require('./lib/range-analysis');
+
+/*
+ * 分鐘級週期的白名單直接取自 lib/kline.js，不在 server.js 再抄一份。
+ *
+ * 為什麼要共用：/api/kline 的 interval 白名單原本是手寫的
+ * ['1d','1h','1wk']，新增 5m/15m/30m 時漏改 → 前端送 5m 被靜默
+ * 改成 '1d'，回一份 200 OK、250 根、價位正確的**日 K**。
+ * 唯一能發現的線索是「相鄰兩根相差一天」，而那不在任何既有斷言裡。
+ * 兩份清單只要有一份忘了改，就會再發生一次；所以只留一份。
+ */
+const KLINE_INTRADAY_INTERVALS = kline.INTRADAY_INTERVALS;
 const rangeAi = require('./lib/range-ai');
 const screener = require('./lib/screener');
 const scheduler = require('./lib/scheduler');
@@ -2121,9 +2132,29 @@ const server = http.createServer(async (req, res) => {
        * 它本來就會被 datasource 直接透傳給上游，只是在這裡被白名單
        * 攔成 '1d' —— 也就是「選了週線卻拿到日線」，而且**不會報錯**，
        * 圖上只是看起來「週線怎麼這麼多根」。
+       *
+       * ⚠ v1.0.92 又踩了同一個坑：分鐘級（1m/5m/15m/30m）沒加進這份
+       *   白名單，於是前端送 &interval=5m 會被靜默改成 '1d'。
+       *   症狀極難認：/api/kline 回 200、candles 有 250 根、價位正確，
+       *   只有「相鄰兩根相差一天」這件事是錯的 —— 而那是唯一的線索。
+       *
+       *   現在白名單與 lib/kline.js 的 INTRADAY_INTERVALS 共用同一份
+       *   定義，新增週期只需要改那一個地方。
+       *
+       * ⚠ 「沒帶參數」與「帶了錯的值」必須分開處理。
+       *   原本兩者都退回 '1d'：送 interval=7m 會回一份 200 OK 的日 K，
+       *   而且因為 interval 已被改成 '1d'，後面的 normalizeRange
+       *   會把 i5d 判斷成「日線不認得的區間」→ 使用者看到的是
+       *   「不支援的時間區間 i5d」，但真正的問題是 7m。
+       *   錯的訊息比沒有訊息更糟：它會把人往錯的方向查。
        */
-      const KIV = ['1d', '1h', '1wk'];
-      const interval = KIV.indexOf(q.interval) >= 0 ? q.interval : '1d';
+      const KIV = ['1d', '1h', '1wk'].concat(KLINE_INTRADAY_INTERVALS);
+      const rawIv = q.interval == null || q.interval === '' ? null : String(q.interval);
+      if (rawIv !== null && KIV.indexOf(rawIv) < 0) {
+        return sendError(res, 400, 'BAD_INTERVAL',
+          `不支援的 K 線週期「${rawIv}」`, '可用值：' + KIV.join('、'));
+      }
+      const interval = rawIv || '1d';
 
       // range 先驗證，避免為了「非法區間」白跑一次上游取數
       const norm = kline.normalizeRange(q.range, interval);

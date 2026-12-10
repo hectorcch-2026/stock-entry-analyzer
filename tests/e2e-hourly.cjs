@@ -167,17 +167,36 @@ function medianGapH(ts) {
     if (tabTech) await tabTech.click();
     await page.waitForTimeout(800);
 
-    const btns = await page.evaluate(() => ({
-      count: document.querySelectorAll('.tf-btn').length,
-      day: !!document.querySelector('.tf-btn[data-tf="day"]'),
-      week: !!document.querySelector('.tf-btn[data-tf="week"]'),
-      hour: !!document.querySelector('.tf-btn[data-tf="hour"]'),
-      active: (document.querySelector('.tf-btn.active') || { dataset: {} }).dataset.tf,
-    }));
-    ok(btns.count === 3, `有三個週期按鈕（實得 ${btns.count}）`);
+    const btns = await page.evaluate(() => {
+      const all = [].slice.call(document.querySelectorAll('.tf-btn'));
+      /* 只算「真的看得到」的按鈕：分鐘級三顆在 ≤1180px 是
+         display:none，若不篩掉，這條斷言就變成在測 media query
+         而不是測「週期切換有幾個選項」。 */
+      const vis = all.filter((b) => b.getBoundingClientRect().width > 0);
+      return {
+        total: all.length,
+        count: vis.length,
+        visTf: vis.map((b) => b.dataset.tf),
+        day: !!document.querySelector('.tf-btn[data-tf="day"]'),
+        week: !!document.querySelector('.tf-btn[data-tf="week"]'),
+        hour: !!document.querySelector('.tf-btn[data-tf="hour"]'),
+        active: (document.querySelector('.tf-btn.active') || { dataset: {} }).dataset.tf,
+      };
+    });
+    /*
+     * 日／週／小時三顆永遠存在且可見 —— 這是不變的契約。
+     *
+     * 不再斷言「總數 === 3」：v1.0.92 起多了 5 分／15 分／30 分三顆，
+     * 它們在 ≥1181px 顯示、以下隱藏。原本寫死 3 會讓這條測試從
+     * 「防迴歸」變成「擋新功能」，而緊接著的「守住至少三顆」才是
+     * 真正的意圖（切週期一定要有日/週/小時三條路）。
+     */
+    ok(btns.count >= 3, `至少三個可見的週期按鈕（實得 ${btns.count}）`);
     ok(btns.day && btns.week && btns.hour, '日線／週線／小時按鈕都存在');
     ok(btns.hour, '「小時」按鈕存在');
     ok(btns.active === 'day', `預設是日線（實得 ${btns.active}）`);
+    ok(btns.total === 6,
+      `週期按鈕共 6 顆（日/週/小時 + 5分/15分/30分，實得 ${btns.total}）`);
 
     const day0 = await detailGeom();
     ok(day0.n === 250, `日線 250 根（實得 ${day0.n}）`);

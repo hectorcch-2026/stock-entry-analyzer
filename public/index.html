@@ -928,6 +928,19 @@
             <button type="button" class="tf-btn active" data-tf="day" title="每根 K 線代表一個交易日">日線</button>
             <button type="button" class="tf-btn" data-tf="week" title="每根 K 線代表一週（分析中期趨勢用）">週線</button>
             <button type="button" class="tf-btn" data-tf="hour" title="每根 K 線代表一小時，最多 250 根">小時</button>
+            <!-- 分鐘級盤中（v1.0.92）。
+                 ⚠ 這三顆只在 ≥1181px 出現，見 styles.css 檔尾的
+                    @media (max-width:1180px) 收合規則。
+                 原因不是「手機不需要」，而是量出來的：六顆按鈕讓
+                 .tf-group 從 144px 變成 290px，在 1180px 以下會把
+                 同一列的 #rangeGroup 擠到下一行，.chart-tools 從 57px
+                 長到 96px、圖表頭從 162px 長到 201px（+39px）。
+                 工作台的垂直預算是固定契約（見 e2e-layout-budget），
+                 少 39px 就是少一整排 K 線。窄螢幕保留日/週/小時，
+                 分鐘級留給有空間的寬螢幕。 -->
+            <button type="button" class="tf-btn tf-intraday" data-tf="5m" title="每根 K 線代表 5 分鐘（未調整價）">5 分</button>
+            <button type="button" class="tf-btn tf-intraday" data-tf="15m" title="每根 K 線代表 15 分鐘（未調整價）">15 分</button>
+            <button type="button" class="tf-btn tf-intraday" data-tf="30m" title="每根 K 線代表 30 分鐘（未調整價）">30 分</button>
           </div>
           <div class="range-group" id="rangeGroup" role="group" aria-label="時間區間">
             <button type="button" class="range-btn" data-range="3m">3 個月</button>

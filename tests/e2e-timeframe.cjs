@@ -127,14 +127,22 @@ function ok(cond, name, detail) {
     if (tabTech) await tabTech.click();
     await page.waitForTimeout(800);
 
-    const btns = await page.evaluate(() => ({
-      count: document.querySelectorAll('.tf-btn').length,
-      day: !!document.querySelector('.tf-btn[data-tf="day"]'),
-      week: !!document.querySelector('.tf-btn[data-tf="week"]'),
-      hour: !!document.querySelector('.tf-btn[data-tf="hour"]'),
-      active: (document.querySelector('.tf-btn.active') || {}).dataset
-        ? document.querySelector('.tf-btn.active').dataset.tf : null,
-    }));
+    const btns = await page.evaluate(() => {
+      const all = [].slice.call(document.querySelectorAll('.tf-btn'));
+      /* 只數「真的看得到」的：分鐘級三顆在 ≤1180px 是 display:none，
+         若把隱藏的也算進來，這條斷言就變成在測 media query，
+         而不是在測「週期切換有幾個可用選項」。 */
+      const vis = all.filter((b) => b.getBoundingClientRect().width > 0);
+      return {
+        count: vis.length,
+        visTf: vis.map((b) => b.dataset.tf),
+        day: !!document.querySelector('.tf-btn[data-tf="day"]'),
+        week: !!document.querySelector('.tf-btn[data-tf="week"]'),
+        hour: !!document.querySelector('.tf-btn[data-tf="hour"]'),
+        active: (document.querySelector('.tf-btn.active') || {}).dataset
+          ? document.querySelector('.tf-btn.active').dataset.tf : null,
+      };
+    });
     /*
      * 三個按鈕：日線／週線／小時。
      *
@@ -146,10 +154,21 @@ function ok(cond, name, detail) {
      *
      * 小時線本身的完整行為（粒度、250 根上限、縮放、不足 250 根）
      * 由 tests/e2e-hourly.cjs 負責，這裡只確認入口存在。
+     *
+     * ⚠ 第二次遇到同一件事：v1.0.92 加入 1m/5m/15m/30m，這條 3 又
+     *   失敗了。這次不去改那個數字 —— 改數字等於每隔一次加週期就要
+     *   動一次測試，而每次動它都會順手放寬一點。
+     *   真正的不變式是「日／週／小時三條路永遠在，且預設是日線」，
+     *   外加「可見的週期按鈕數量與實際畫得出來的週期一致」。
+     *   分鐘級在 ≤1180px 是 display:none，所以只數可見的。
      */
-    ok(btns.count === 3, `有三個週期按鈕（實得 ${btns.count}）`);
+    ok(btns.count >= 3, `至少三個可見的週期按鈕（實得 ${btns.count}）`);
     ok(btns.day && btns.week && btns.hour, '日線、週線與小時按鈕都存在');
     ok(btns.active === 'day', `預設是日線（實得 ${btns.active}）`);
+    /* 每個可見按鈕都必須有對應的週期實作，否則就是「按了沒反應」的入口 */
+    ok(btns.visTf.every((t) => ['day', 'week', 'hour', '1m', '5m', '15m', '30m'].indexOf(t) >= 0),
+      '所有可見的週期按鈕都有對應實作',
+      `可見 ${btns.visTf.join(',')}`);
 
     const day0 = await geom();
     ok(day0.n === 250, `日線 250 根（實得 ${day0.n}）`);

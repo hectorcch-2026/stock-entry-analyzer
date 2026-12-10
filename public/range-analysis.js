@@ -173,9 +173,32 @@
 
   var releaseFocusTrap = null;
 
+  /**
+   * 這台相機只能拍日線。
+   *
+   * 為什麼分鐘級也要擋：本模組的計量參數（日波動率、年化 ×√252、
+   * 區間累積漲跌）全部以「一根 = 一個交易日」為單位定義。
+   * 餵 5 分 K 進去，標籤寫「日」而數字是「5 分鐘」，是一句
+   * 看起來專業的錯話 —— 而且不會有任何錯誤訊息。
+   *
+   * ⚠ 這裡不能再靠列舉。原本寫死 'hour' || 'week'，加上 5m/15m/30m
+   *   之後新週期全部漏掉，於是分鐘級下選取區域會算出「日」波動率。
+   *   改成「不在日線白名單裡就擋」。
+   */
   function isBlockedTf() {
     var st = SA.state || {};
-    return st.tf === 'hour' || st.tf === 'week';
+    var tf = st.tf || 'day';
+    return tf !== 'day';
+  }
+
+  /** 給呼叫端用的「為什麼被擋」說明 */
+  function blockedWhy() {
+    var st = SA.state || {};
+    var tf = st.tf || 'day';
+    if (tf === 'week') return '週線模式不支援區域選取（計量參數以「日」為單位定義），請切回日線';
+    if (tf === 'hour') return '小時線模式不支援區域選取（計量參數以「日」為單位定義），請切回日線';
+    return '盤中（' + String(tf).replace(/m$/, '') + ' 分鐘）模式不支援區域選取'
+      + '（計量參數以「日」為單位定義），請切回日線';
   }
 
   function syncCursor() {
@@ -811,18 +834,19 @@
    * 是一句看起來專業的錯話。與其給錯答案，不如說清楚不支援。 */
   function seriesInfo() {
     var st = SA.state || {};
-    /* 週線與小時線：不支援，reason 交給呼叫端顯示 */
-    if (st.tf === 'week') {
-      return { blocked: true, why: '週線模式不支援區域選取（計量參數以「日」為單位定義），請切回日線' };
-    }
-    if (st.tf === 'hour') {
-      return { blocked: true, why: '小時線模式不支援區域選取（計量參數以「日」為單位定義），請切回日線' };
+    /* 週線／小時線／分鐘級：一律不支援，reason 交給呼叫端顯示 */
+    if (isBlockedTf()) {
+      return { blocked: true, why: blockedWhy() };
     }
     var d = st.data;
     if (!d || !d.series) return null;
     /* 使用者切過 2y／5y 時，畫面上是 state.kline.candles，
-       而 range 必須跟著它，否則伺服器取的視窗不含這些日期。 */
-    if (st.kline && st.kline.candles && st.kline.candles.length) {
+       而 range 必須跟著它，否則伺服器取的視窗不含這些日期。
+       ⚠ 只認 interval==='1d' 的那份：盤中序列若殘留在 state.kline
+          （例如剛從 5m 切回日線），拿它去算區間統計會把 250 根
+          5 分 K 當成 250 個交易日。 */
+    if (st.kline && st.kline.candles && st.kline.candles.length
+        && String(st.kline.interval || '1d') === '1d') {
       return { cs: st.kline.candles, range: st.klineRange || '2y' };
     }
     var daily = d.series.daily;

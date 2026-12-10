@@ -2962,13 +2962,28 @@
       }
     }
 
+    /*
+     * 這份問題由哪個 interval 決定 —— 全部靠 tfToInterval 一個來源，
+     * 不在這裡重寫一次「hour → 1h、5m → 5m」的對應表。
+     *
+     * ⚠ 這裡曾經是 `state.tf === 'hour'` + `kl.interval !== '1h'` 兩個
+     *   硬寫的判斷。加上 5m/15m/30m 之後，「不是 1h」就等於「是日線」，
+     *   於是切回日線時仍抓著剛才那份 5 分 K 來畫 —— 圖上是分鐘線，
+     *   但 X 軸標籤、提示框、狀態文字全部走日線分支。
+     *   四處一致地錯，而且沒有任何一處拋錯。
+     */
     var full;
     var kl = state.kline;
-    if (state.tf === 'hour') {
-      full = (kl && kl.interval === '1h' && kl.candles) ? kl.candles : null;
-    } else if (state.tf === 'week') {
+    var wantIv = tfToInterval(state.tf);
+    var klIv = kl && kl.interval ? String(kl.interval) : '';
+
+    if (state.tf === 'week') {
       full = d.series && d.series.weekly;
-    } else if (kl && kl.candles && kl.candles.length && kl.interval !== '1h') {
+    } else if (isIntradayLike(state.tf)) {
+      /* 盤中：只認「週期完全相符」的那份，否則視為還沒載好（畫載入中） */
+      full = (kl && klIv === wantIv && kl.candles) ? kl.candles : null;
+    } else if (kl && kl.candles && kl.candles.length && klIv === '1d') {
+      /* 日線且已另抓過更長區間（3m/6m/2y/5y）→ 用那份 */
       full = kl.candles;
     } else {
       full = d.series.daily;
@@ -3335,7 +3350,7 @@
        * 標籤會是同一串「12/4」——使用者看到的是「軸壞了」，
        * 而不是「這幾根是同一天的不同時段」。
        */
-      var lblX = state.tf === 'hour' ? axisTimeLabel(dt) : (dt.getMonth() + 1) + '/' + dt.getDate();
+      var lblX = isIntradayLike(state.tf) ? axisTimeLabel(dt) : (dt.getMonth() + 1) + '/' + dt.getDate();
       /*
        * 首末根的日期標籤會被畫布左／右緣切掉。
        *
@@ -7211,6 +7226,125 @@
   var HOUR_RANGE_LABEL = { 'h5d': '5 天', 'h1mo': '1 個月', 'h3mo': '3 個月' };
   var HOUR_DEFAULT_RANGE = 'h1mo';
 
+  /* ── 分鐘級盤中（v1.0.92，回饋：補上 5m / 15m / 30m）──────────
+   *
+   * 與小時線**不是同一組區間**，理由與後端 INTRADAY_RANGES 一致：
+   * 上游對每個週期的歷史上限差很多（實測見 lib/kline.js）。
+   *
+   *   interval   1d      5d      1mo      3mo
+   *   ─────────────────────────────────────────
+   *   1m         391    1951    422 ✗    422 ✗
+   *   5m          79     391    1604     422 ✗
+   *   15m         27     131     536     422 ✗
+   *   30m         14      66     269     422 ✗
+   *
+   * 所以 1m 只給「1 天／5 天」，其餘給「1 天／5 天／1 個月」。
+   * 前端這份表只是畫按鈕用；真正擋非法組合的是後端白名單
+   * （normalizeRange 用 rangesOf(interval) 過濾）。兩邊都寫是刻意的：
+   * 前端不畫出按了會失敗的按鈕，後端不信任前端。
+   */
+  var INTRADAY_RANGE_LABEL = {
+    '1m': { 'i1d': '1 天', 'i5d': '5 天' },
+    '5m': { 'i1d': '1 天', 'i5d': '5 天', 'i1mo': '1 個月' },
+    '15m': { 'i1d': '1 天', 'i5d': '5 天', 'i1mo': '1 個月' },
+    '30m': { 'i1d': '1 天', 'i5d': '5 天', 'i1mo': '1 個月' },
+  };
+  var INTRADAY_DEFAULT_RANGE = 'i5d';
+
+  /** state.tf 是 'day'/'week'/'hour'/'5m'… 這裡判斷是否為盤中粒度 */
+  function isIntradayTf(tf) {
+    return tf === '1m' || tf === '5m' || tf === '15m' || tf === '30m';
+  }
+
+  /** state.tf → 給後端的 interval 字串 */
+  function tfToInterval(tf) {
+    if (tf === 'hour') return '1h';
+    if (tf === 'week') return '1wk';
+    if (isIntradayTf(tf)) return tf;
+    return '1d';
+  }
+
+  /** 該週期可用的區間表（給 renderRangeButtons 用） */
+  function rangeTableOf(tf) {
+    if (isIntradayTf(tf)) return INTRADAY_RANGE_LABEL[tf] || INTRADAY_RANGE_LABEL['5m'];
+    if (tf === 'hour') return HOUR_RANGE_LABEL;
+    return RANGE_LABEL;
+  }
+
+  /** 該週期的預設區間 */
+  function defaultRangeOf(tf) {
+    if (isIntradayTf(tf)) return INTRADAY_DEFAULT_RANGE;
+    if (tf === 'hour') return HOUR_DEFAULT_RANGE;
+    return '1y';
+  }
+
+  /**
+   * 這個區間 key 是否屬於分鐘級那一組（i1d / i5d / i1mo）。
+   *
+   * ⚠ 不能只靠前綴字元判斷。日線的 key 是 3m/6m/1y/2y/5y，小時線是
+   *   h5d/h1mo/h3mo，分鐘級刻意用 i 前綴。三者互不重疊是刻意的設計，
+   *   但把「互不重疊」寫成「看起來不像」就會在新增區間時壞掉，
+   *   所以這裡實際去查表。
+   */
+  function isIntradayRangeKey(key) {
+    var hit = false;
+    Object.keys(INTRADAY_RANGE_LABEL).forEach(function (iv) {
+      if (INTRADAY_RANGE_LABEL[iv][key]) hit = true;
+    });
+    return hit;
+  }
+
+  /** 盤中（含小時）統稱：都需要另外打 /api/kline，且都是未復權價 */
+  function isIntradayLike(tf) {
+    return tf === 'hour' || isIntradayTf(tf);
+  }
+
+  /**
+   * 週期的中文名稱（給狀態文字用）。
+   *
+   * 為什麼不從按鈕的 textContent 抓：按鈕可能因為資料不足而被
+   * 重建／改寫，而狀態文字要描述的是「這份資料的週期」，
+   * 兩者來源不同就一定會漂移。
+   *
+   * ⚠ 開頭是數字時要自己帶一個前導空格。
+   *   狀態文字是 `250 + ' 根' + name` 拼起來的，中文與中文之間
+   *   不需要空格，但「根5 分鐘線」會黏成一串看起來像打錯字。
+   *   e2e 實測抓到：「250 根5 分鐘線 · 每根代表5 分鐘」。
+   */
+  function tfLabel(tf) {
+    if (tf === 'hour') return '小時線';
+    if (tf === 'week') return '週線';
+    if (isIntradayTf(tf)) return ' ' + tf.replace(/m$/, '') + ' 分鐘線';
+    return '日線';
+  }
+
+  /** 一根 K 線代表多久（與 tfLabel 分開：一個是名詞、一個是量詞） */
+  function barSpanLabel(tf) {
+    if (tf === 'hour') return '一小時';
+    if (tf === 'week') return '一週';
+    if (isIntradayTf(tf)) return ' ' + tf.replace(/m$/, '') + ' 分鐘';
+    return '一交易日';
+  }
+
+  /**
+   * 復權狀態的補充說明。
+   *
+   * ── 為什麼一定要寫在畫面上，而不是只放在回傳欄位 ────────────
+   * 日線走的是 yahoo-adjclose（已復權），盤中（小時與分鐘級）走的是
+   * adj:'none'（未復權，見 lib/kline.js 的實測說明 —— Yahoo 對
+   * interval=1h 根本不回 adjclose 陣列）。
+   *
+   * 兩種價位混在同一個畫面上，使用者很自然會拿盤中的價位去對照
+   * 日線的均線／支撐壓力。除息日之前，未復權價會**系統性偏高**，
+   * 於是「價格碰到壓力」這種判讀會整段偏移，而畫面完全正常、
+   * console 完全乾淨 —— 又一個沉默的錯誤。
+   *
+   * 所以：只要這份序列不是復權價，狀態列就必須說出來。
+   */
+  function adjNote(res) {
+    return (res && res.adj === 'none') ? ' · 未調整價' : '';
+  }
+
   /**
    * 依週期決定「時間區間」那一組按鈕要顯示什麼。
    *
@@ -7225,13 +7359,19 @@
   function renderRangeButtons() {
     var host = $('rangeGroup');
     if (!host) return;
-    var isHour = state.tf === 'hour';
-    var table = isHour ? HOUR_RANGE_LABEL : RANGE_LABEL;
-    var cur = isHour
-      ? ((state.kline && state.kline.interval === '1h' && state.klineRange) || HOUR_DEFAULT_RANGE)
-      : (state.klineRange || '1y');
+    var tf = state.tf;
+    var table = rangeTableOf(tf);
+    var wantIv = tfToInterval(tf);
+    var def = defaultRangeOf(tf);
+    /* 只有「目前這份 kline 的週期與現在選的週期相同」時才沿用它的區間。
+       否則切到 5m 卻還亮著日線的 1y，按鈕與資料就對不上了。 */
+    var cur = (state.kline && state.kline.interval === wantIv && state.klineRange)
+      ? state.klineRange
+      : def;
 
-    host.setAttribute('aria-label', isHour ? '小時線時間區間' : '時間區間');
+    host.setAttribute('aria-label',
+      isIntradayTf(tf) ? tf.replace(/m$/, '') + ' 分鐘線時間區間'
+        : (tf === 'hour' ? '小時線時間區間' : '時間區間'));
     var html = '';
     Object.keys(table).forEach(function (k) {
       html += '<button class="range-btn' + (k === cur ? ' active' : '') + '" '
@@ -7468,19 +7608,20 @@
    * 趨勢／見頂／見底快取同理：那些是「以日線為輸入」算出來的訊號，
    * 疊到週線上會出現價位對不上的標記。
    *
-   * @param {'day'|'week'|'hour'} tf
+   * @param {'day'|'week'|'hour'|'1m'|'5m'|'15m'|'30m'} tf
    * @param {{silent?:boolean}} [opts] silent=true 時不重繪（由呼叫端負責）
    */
   function setTimeframe(tf, opts) {
     /*
-     * ⚠ 這裡原本是 `tf === 'week' ? 'week' : 'day'`。
+     * ⚠ 白名單，不是 else 兜底。
      *
-     * 加上第三個值之後，那行程式會把 'hour' 靜默吃掉變成 'day' ——
-     * 按鈕高亮在「小時」（因為 class 是照 dataset 設的），
-     * 但畫的是日線，而且 rangeStatus 說「日線」。三者互相矛盾，
-     * 卻沒有任何一處拋錯。這就是為什麼要明確列舉而不是 else 兜底。
+     * 這裡原本是 `tf === 'week' ? 'week' : 'day'`，加上 'hour' 之後
+     * 那行程式會把 'hour' 靜默吃掉變成 'day' —— 按鈕高亮在「小時」
+     * （class 照 dataset 設），但畫的是日線，rangeStatus 也說日線。
+     * 三者互相矛盾卻沒有任何一處拋錯。
+     * 現在再加 1m/5m/15m/30m，同一個坑會再踩一次，所以改成清單判斷。
      */
-    var want = (tf === 'week' || tf === 'hour') ? tf : 'day';
+    var want = (tf === 'week' || tf === 'hour' || isIntradayTf(tf)) ? tf : 'day';
     var changed = state.tf !== want;
     state.tf = want;
 
@@ -7504,16 +7645,26 @@
 
     var d = state.data;
 
-    if (want === 'hour') {
+    if (isIntradayLike(want)) {
       /*
-       * 小時線：向 /api/kline 取數。
+       * 盤中粒度（小時 + 分鐘級）：向 /api/kline 取數。
        *
-       * 已有同週期資料（state.kline.interval === '1h'）就直接重繪，
-       * 不重複打上游 —— 與 applyRange 的來回切換邏輯一致。
+       * 已有同週期資料就直接重繪，不重複打上游 ——
+       * 與 applyRange 的來回切換邏輯一致。
+       *
+       * ⚠ 這裡不傳 rangeKey，讓 loadIntraday 自己決定：
+       *   同一個 interval 看過的區間就沿用，否則用該週期預設值。
+       *   傳死預設值會讓「1m 只有 1 天/5 天」這種較窄的週期
+       *   在切回來時掉回 5 天，即使使用者剛才看的是 1 天。
        */
       renderRangeButtons();
-      setRangeStatus('正在載入小時線…');
-      loadHourly();
+      /* tfLabel 對分鐘級會帶前導空格（「 5 分鐘線」），
+         這裡直接接在「正在載入」後面正好通順；日線／週線沒有
+         前導空格，所以補一個。 */
+      setRangeStatus('正在載入'
+        + (tfLabel(want).charAt(0) === ' ' ? '' : ' ')
+        + tfLabel(want).trim() + '…');
+      loadIntraday(want);
       return;
     }
 
@@ -7562,26 +7713,56 @@
   }
 
   /**
-   * 載入小時線。
+   * 載入盤中序列（小時線 + 分鐘級）。
    *
    * ── 為什麼與 applyRange 分開，而不共用同一段 ────────────────
    * 兩者的失敗處理不同：
    *   · applyRange 失敗 → 退回 1y（日線本來就在手邊，一定畫得出來）
-   *   · 小時線失敗 → 退回**日線週期**（不能退回「1y 日線」，
-   *     因為那會讓按鈕停在「小時」而圖是日 K，正是要防的錯配）
+   *   · 盤中失敗 → 退回**日線週期**（不能退回「1y 日線」，
+   *     因為那會讓按鈕停在「小時／5 分」而圖是日 K，正是要防的錯配）
    *
    * ── 為什麼一定要有「正在載入」的中間狀態 ────────────────────
    * 使用者按下「小時」到資料回來之間有數秒空窗。這期間若不清畫面，
    * 他看到的仍是日線圖，但按鈕已高亮在「小時」——看起來像切換失敗。
    * 這裡先設 state.klineLoading 讓 drawChart 走「載入中」分支。
+   *
+   * ── 為什麼參數是 tf 而不是 interval ────────────────────────
+   * 呼叫端手上有的是 state.tf（UI 粒度），而後端要的是 interval
+   * （'1h' / '5m'…）。兩者用 tfToInterval 一對一轉換，
+   * 讓「哪個按鈕 → 哪個 interval」只有一個定義。
    */
-  function loadHourly(rangeKey) {
-    var key = rangeKey || HOUR_DEFAULT_RANGE;
+  function loadIntraday(tfParam, rangeKey) {
+    var tf = isIntradayLike(tfParam) ? tfParam : 'hour';
+    var wantIv = tfToInterval(tf);
+    var table = rangeTableOf(tf);
+    var def = defaultRangeOf(tf);
+    /*
+     * 沒指定區間時，沿用「同一個 interval 已經抓過的那個區間」。
+     *
+     * 為什麼不能直接跳回預設值：使用者可能正在看 15 分的「1 個月」，
+     * 切去日線再切回 15 分 —— 若這裡跳回 i5d，按鈕（由
+     * renderRangeButtons 依 state.klineRange 畫的）會停在「1 個月」
+     * 而資料是 5 天。按鈕與資料不一致，且兩邊都不報錯。
+     */
+    var key = (rangeKey && table[rangeKey]) ? rangeKey
+      : ((state.kline && state.kline.interval === wantIv
+        && state.klineRange && table[state.klineRange]) ? state.klineRange : def);
     var sym = state.data && state.data.meta ? state.data.meta.symbol : null;
+    var span = barSpanLabel(tf);
+    var name = tfLabel(tf);
 
-    /* 已有同週期資料就直接重繪（來回切換不重複打上游） */
-    if (state.kline && state.kline.interval === '1h' && state.klineRange === key) {
-      setRangeStatus(state.kline.bars + ' 根小時線 · 每根代表一小時', 'ok');
+    /*
+     * 已有同週期、同區間資料就直接重繪（來回切換不重複打上游）。
+     *
+     * ⚠ 條件必須同時比對 interval 與 range。
+     * 只比 range 的話，5m 的 i5d 與 15m 的 i5d 會被當成同一份，
+     * 於是按下「15 分」卻畫出 5 分線 —— 而狀態列寫的是 15 分，
+     * 因為狀態文字是另外算的。這正是最難發現的那一類錯配。
+     */
+    if (state.kline && state.kline.interval === wantIv && state.klineRange === key) {
+      setRangeActive(key);
+      setRangeStatus(state.kline.bars + ' 根' + name + ' · 每根代表' + span
+        + adjNote(state.kline), 'ok');
       drawChart();
       updateZoomUi();
       return;
@@ -7589,15 +7770,16 @@
 
     if (!sym) {
       /* 沒有標的（理論上不會發生）—— 退回日線並說明 */
-      fallbackToDay('取不到標的代碼，無法載入小時線');
+      fallbackToDay('取不到標的代碼，無法載入' + name);
       return;
     }
 
     state.klineLoading = true;
-    setRangeStatus('正在載入 ' + (HOUR_RANGE_LABEL[key] || key) + '的小時線…');
+    setRangeStatus('正在載入 ' + (table[key] || key) + '的' + name + '…');
 
     SA.api('/api/kline?symbol=' + encodeURIComponent(sym)
-        + '&interval=1h&range=' + encodeURIComponent(key))
+        + '&interval=' + encodeURIComponent(wantIv)
+        + '&range=' + encodeURIComponent(key))
       .then(function (res) {
         state.klineLoading = false;
         /*
@@ -7607,7 +7789,21 @@
          */
         if (!res || !res.candles || res.candles.length < 2) {
           var got = res && res.candles ? res.candles.length : 0;
-          fallbackToDay('此標的的小時線資料不足（僅 ' + got + ' 根）');
+          fallbackToDay('此標的的' + name + '資料不足（僅 ' + got + ' 根）');
+          return;
+        }
+        /*
+         * ⚠ 回來的 interval 必須與請求的一致。
+         *
+         * 後端已經有白名單（BAD_INTERVAL），理論上不會不符。但這裡
+         * 再驗一次是刻意的：若哪天後端改成「不認識就退回日線」，
+         * 前端就會把日 K 當成 5 分線畫出來，而 X 軸、提示框、
+         * 狀態文字全部照 state.tf 顯示 —— 四處一致地錯。
+         * 寧可退回日線並說明，也不要畫一份週期標錯的圖。
+         */
+        var gotIv = String(res.interval || '');
+        if (gotIv && gotIv !== wantIv) {
+          fallbackToDay('上游只回傳 ' + gotIv + ' 而非 ' + wantIv + ' 的資料');
           return;
         }
         state.kline = res;
@@ -7618,10 +7814,12 @@
         state.peaks = null;
         state.troughs = null;
         /*
-         * 狀態文字把兩件事都講出來：根數與粒度。
-         * 使用者要能一眼確認「這是小時線，不是日線」。
+         * 狀態文字把三件事都講出來：根數、粒度、復權狀態。
+         * 使用者要能一眼確認「這是 5 分線，不是日線」，
+         * 也要知道「這裡的價位是未調整價，不能直接對照日線均線」。
          */
-        setRangeStatus(res.bars + ' 根小時線 · 每根代表一小時'
+        setRangeStatus(res.bars + ' 根' + name + ' · 每根代表' + span
+          + adjNote(res)
           + (res.shorter ? '（上游歷史僅及此）' : ''), 'ok');
         drawChart();
         updateZoomUi();
@@ -7631,6 +7829,17 @@
         var desc = SA.describeError(err);
         fallbackToDay('載入失敗：' + desc.message);
       });
+  }
+
+  /**
+   * 舊名相容：小時線專用的呼叫端一律走 loadIntraday('hour', …)。
+   *
+   * 之所以保留這個轉接而不是把舊呼叫端全部改掉：applyRange 與
+   * fallbackToDay 以外還有幾處在測式裡被直接呼叫，改名會讓那些
+   * 呼叫點在執行期才炸（ReferenceError 在 Promise 裡會被吞掉）。
+   */
+  function loadHourly(rangeKey) {
+    loadIntraday('hour', rangeKey);
   }
 
   /**
@@ -7659,19 +7868,42 @@
     var key = rangeKey || '1y';
 
     /*
-     * 小時線的區間（h5d/h1mo/h3mo）走另一條路。
+     * 盤中（小時線 h5d/h1mo/h3mo、分鐘級 i1d/i5d/i1mo）的區間走另一條路。
      *
      * 為什麼要在這裡分流而不是讓呼叫端各自判斷：
      * 時間區間按鈕是同一個點擊處理器（見底部的 .range-btn 綁定），
      * 它不知道現在是哪個週期。若不分流，在小時線下點「3 個月」
      * 會拿 'h3mo' 去打日線路徑 —— 那個 key 不在日線白名單裡，
      * 後端會退回 1y，於是使用者點「3 個月的小時線」得到「1 年的日線」。
+     *
+     * ⚠ 判斷要用「這個 key 屬於哪個週期的表」，不能只問
+     *   「是不是小時線的 key」。分鐘級的 i5d 與日線的 5d 長得像，
+     *   但語意完全不同（一個是 5 天份的 5 分 K，一個是 5 年的日 K）。
      */
     if (HOUR_RANGE_LABEL[key]) {
       state.view = { start: 0, count: null };
       state.hoverIndex = null;
       setRangeActive(key);
-      loadHourly(key);
+      loadIntraday('hour', key);
+      return;
+    }
+
+    if (INTRADAY_DEFAULT_RANGE && isIntradayRangeKey(key)) {
+      state.view = { start: 0, count: null };
+      state.hoverIndex = null;
+      setRangeActive(key);
+      /*
+       * 用目前選的 tf 決定 interval。若目前 tf 不支援這個區間
+       * （例如停在 1m 卻收到 i1mo），loadIntraday 會退回該週期的預設值，
+       * 但按鈕會停在 i1mo —— 所以這裡先擋下來。
+       */
+      var tfNow = isIntradayTf(state.tf) ? state.tf : '5m';
+      if (!INTRADAY_RANGE_LABEL[tfNow][key]) {
+        /* 不支援的組合：不換資料，只把按鈕歸位到目前真正在看的區間 */
+        setRangeActive(state.klineRange || defaultRangeOf(tfNow));
+        return;
+      }
+      loadIntraday(tfNow, key);
       return;
     }
 
@@ -7756,7 +7988,7 @@
 
   /* ==================== 縮放與平移 ==================== */
   function minBarsFor(total) {
-    return state.tf === 'hour' ? Math.min(12, Math.max(8, Math.floor((total || 0) / 2))) : 30;
+    return isIntradayLike(state.tf) ? Math.min(12, Math.max(8, Math.floor((total || 0) / 2))) : 30;
   }
 
   function seriesTotal() {
@@ -7902,12 +8134,12 @@
 
   /**
    * 提示框裡的完整時間。
-   * 小時線帶時刻，其餘沿用原本的 YYYY/M/D（不改變既有外觀）。
+   * 盤中（小時線與分鐘級）帶時刻，其餘沿用原本的 YYYY/M/D（不改變既有外觀）。
    */
   function fullTimeLabel(dt) {
     if (!dt || isNaN(dt.getTime())) return '';
     var ymd = dt.getFullYear() + '/' + (dt.getMonth() + 1) + '/' + dt.getDate();
-    if (state.tf === 'hour') {
+    if (isIntradayLike(state.tf)) {
       return ymd + ' ' + pad2(dt.getHours()) + ':' + pad2(dt.getMinutes());
     }
     return ymd;
