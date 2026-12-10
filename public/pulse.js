@@ -176,7 +176,7 @@
     if (spotExtraTried || spotExtraIso) return;
     if (!window.SA || typeof SA.api !== 'function') return;
     spotExtraTried = true;
-    SA.api('/api/index-confluence').then(function (body) {
+    SA.apiCached('/api/index-confluence').then(function (body) {
       var d = (body && body.data) ? body.data : body;
       var best = spotDateFromAssets((d && d.assets) || {});
       if (!best) return;

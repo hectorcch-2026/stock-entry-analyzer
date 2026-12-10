@@ -607,6 +607,21 @@
       return { valid: true, level: 'ok', message: '識別為港股，將查詢 ' + pad + '.HK', symbol: pad + '.HK' };
     }
     if (HKFULL_RE.test(v)) return { valid: true, level: 'ok', message: '識別為港股代碼', symbol: v.toUpperCase() };
+    /**
+     * 港股代碼的「打到一半」狀態：`2015.` / `2015.H`。
+     *
+     * 舊版這兩個狀態會落到最後一行，顯示紅字「格式無法辨識」——
+     * 使用者只是還沒打完，卻被告知打錯了；而在某些輸入節奏下
+     * （先打 `2015` 再補 `.HK`）中間那段還會短暫被判成美股代碼，
+     * 代碼市場忽然從港股跳成美股，看起來像系統認錯。
+     * 這裡把它當成「港股、待補完」處理：不報錯、不給 symbol，
+     * 等真的打完 `.HK` 再交給 HKFULL_RE。
+     */
+    if (/^\d{1,5}\.(H|HK)?$/i.test(v)) {
+      var padded = v.replace(/\..*$/, '');
+      padded = padded.length <= 4 ? padded.padStart(4, '0') : padded;
+      return { valid: true, level: 'ok', message: '識別為港股，完整代碼 ' + padded + '.HK', symbol: null };
+    }
     if (US_RE.test(v)) return { valid: true, level: 'ok', message: '識別為美股代碼', symbol: v.toUpperCase() };
     return { valid: false, level: 'error', message: '格式無法辨識，請輸入代碼（AAPL / 0700）或名稱', symbol: null };
   }
@@ -787,6 +802,14 @@
       if (location.hash !== want) history.replaceState(null, '', '#' + want.slice(1));
     }
     render(data);
+    /*
+     * 錨點列（本頁區塊導覽）是「卡片標題的快照」。
+     * 換標的之後卡片標題會跟著換（「Li Auto Inc. 2015.HK」→ 新的那一檔），
+     * 但 buildAnchors 原本只在「切分頁」時跑，於是錨點一直停在上一檔 ——
+     * 使用者看到的是寫著別人名字的導覽按鈕，點下去還會跳到錯的卡片位置。
+     * 資料落地就重畫一次，成本只有一次 DOM 重建。
+     */
+    buildAnchors(currentAnchorTab());
     syncDetailResearchBtn();
     /* 通知區間分析模組「現在是哪一檔」。
        放在 applyAnalyzeData 而不是各呼叫端，是因為這裡同時涵蓋
@@ -2562,6 +2585,20 @@
     geom: null,
   };
 
+  /*
+   * 字型到位後重畫一次。
+   *
+   * canvas 的 measureText 在自訂字型載入前後會給出不同寬度（實測同一串
+   * 「現價 132.82」：載入前 53px、載入後 88px）。而 padR 與現價 pill 的
+   * 寬度都靠它決定 —— 若首繪跑在字型載入前，就會「量得窄、畫得寬」，
+   * 而且那份繪製結果被 baseCache 快取住，不會自己修正。
+   *
+   * 注意：這裡不能只在啟動時掛 fonts.ready —— 它通常在 analyze 回來之前
+   * 就 resolve 了，那時 state.data 還是 null，重畫會被跳過，錯位就留在畫面上。
+   * 所以掛在 drawChart 入口（每張圖都掛一次，用 fontsSettled 只生效一次）。
+   */
+  var fontsSettled = !!(document.fonts && document.fonts.status === 'loaded');
+
   function committeeCacheStr() {
     if (!window.SA || !SA.cm || typeof SA.cm.chartLines !== 'function') return '';
     try {
@@ -2643,6 +2680,16 @@
     var d = state.data;
     if (!d) return;
 
+    if (!fontsSettled) {
+      fontsSettled = true;
+      if (document.fonts && typeof document.fonts.ready.then === 'function') {
+        document.fonts.ready.then(function () {
+          baseCache.key = null;
+          if (state.data) drawChart();
+        });
+      }
+    }
+
     var full;
     var kl = state.kline;
     if (state.tf === 'hour') {
@@ -2720,7 +2767,24 @@
      * 這裡以最大可能刻度值估字元數，下限仍為 62 以免版面跳動。
      */
     var sampleTxt = fmtPrice(hiEstimate(series));
-    var padR = Math.max(62, Math.round(sampleTxt.length * 6.6) + 22);
+    /**
+     * padR 第二個下限：現價 pill。
+     *
+     * 「現價 132.82」這顆 pill 畫在刻度右側（pillX = 繪圖區右緣 + 3），
+     * 寬度是文字寬 + 12。刻度字走 11px、pill 走 10px 600 mono，
+     * 兩者字寬不同——只按刻度字算 padR（62px）時，pill 需要 98px，
+     * 文字就被畫布右緣切掉，變成「現價 132.8」（末位消失）。
+     * 所以這裡把 pill 的實際需要寬度也納入下限。
+     */
+    var pillNeed = 0;
+    var pillPrice = (state.data && state.data.meta) ? state.data.meta.price : null;
+    if (isFinite(pillPrice)) {
+      ctx.save();
+      ctx.font = '600 10px ui-monospace, monospace';
+      pillNeed = Math.ceil(ctx.measureText('現價 ' + fmtPrice(pillPrice)).width) + 12 + 8;
+      ctx.restore();
+    }
+    var padR = Math.max(62, Math.round(sampleTxt.length * 6.6) + 22, pillNeed);
     var padL = 8, padT = 14, padB = 26;
     var volH = showVol ? Math.max(44, H * 0.16) : 0;
     var plotH = H - padT - padB - volH - (showVol ? 8 : 0);
@@ -3391,10 +3455,26 @@
       var pillTxt = '現價 ' + fmtPrice(d.meta.price);
       ctx.font = '600 10px ui-monospace, monospace';
       var tw = ctx.measureText(pillTxt).width;
-      var pillW = tw + 12;
+      /* 保守下限：字型量測在載入前後差很大，用「字元數 × 偏寬」兜底，
+         寧可 pill 比文字寬一點，也不要背景比文字窄。 */
+      var pillW = Math.max(tw + 12, 26 + String(pillTxt).length * 6.2);
       var pillX = padL + plotW + 3;
+      /*
+       * 最後一道保險：把 pill 夾回畫布內。
+       *
+       * 上面 padR 的 pillNeed 是用 measureText 量的，而 canvas 的字寬
+       * 取決於字型是否已經載入——首次繪製若跑在字型載入前，
+       * 量到的是 fallback 字寬（實測 53px），實際繪製時卻是 88px，
+       * 而這條路徑的繪製結果會被 baseCache 快取住，於是「量得窄、畫得寬」，
+       * pill 就超出畫布右緣被裁掉（變成「現價 132.8」）。
+       * 與其依賴量測時機，不如在繪製當下把位置夾住：寧可與刻度標籤
+       * 貼近一點，也不要讓金額少一位數。
+       */
+      if (pillX + pillW > W - 2) pillX = Math.max(padL + 8, W - 2 - pillW);
       ctx.fillStyle = COLORS.l0;
-      roundRect(ctx, pillX, yP - 8, Math.min(pillW, padR - 6), 16, 4);
+      /* padR 已把 pill 的實際寬度算進下限（見 renderBaseLayer 的 pillNeed），
+         所以這裡不必再夾一次寬度——夾了只會切掉文字而不是縮小背景。 */
+      roundRect(ctx, pillX, yP - 8, pillW, 16, 4);
       ctx.fill();
       ctx.fillStyle = '#fff';
       ctx.textAlign = 'left';

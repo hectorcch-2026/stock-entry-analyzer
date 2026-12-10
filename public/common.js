@@ -68,6 +68,38 @@
     });
   };
 
+  /**
+   * 唯讀 GET 的去重＋短 TTL 快取。
+   *
+   * 為什麼需要它：`/api/index-confluence` 同時被三支模組各打一次
+   * （digest.js 今日擇要、home.js 四大股指共振、pulse.js 上欄脈動），
+   * 首頁一載入就是 3 個同樣的請求——不只白白多打兩趟，
+   * 三個回應還可能落在不同毫秒、拿到不同快照，
+   * 讓同一屏出現兩個互相矛盾的共振結論。
+   *
+   * 規則：同一 path 在 TTL 內只留一個 promise（in-flight 也共用）；
+   * 失敗不進快取，讓呼叫端仍能各自重試。
+   * 只給「快照型」端點用，需要即時性的（/api/analyze、/api/kline）不走這裡。
+   */
+  var apiCache = {};
+  SA.apiCached = function (path, ttlMs) {
+    var ttl = (ttlMs == null) ? 15000 : ttlMs;
+    var now = Date.now();
+    var hit = apiCache[path];
+    if (hit && (hit.pending === true || (now - hit.at) < ttl)) return hit.promise;
+    var entry = { at: now, pending: true, promise: null };
+    entry.promise = SA.api(path).then(function (body) {
+      entry.pending = false;
+      entry.at = Date.now();
+      return body;
+    }, function (err) {
+      delete apiCache[path];
+      throw err;
+    });
+    apiCache[path] = entry;
+    return entry.promise;
+  };
+
   /** 把 Error 轉成給使用者看的 {title, message, hint, retryable} */
   SA.describeError = function (err) {
     var code = (err && err.code) || '';

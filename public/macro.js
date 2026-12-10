@@ -245,8 +245,19 @@
       return;
     }
     el.innerHTML = limitations.map(function (t) {
-      return '<li>' + SA.esc(t) + '</li>';
+      return '<li>' + inlineStrong(t) + '</li>';
     }).join('');
+  }
+
+  /**
+   * 限制說明會帶 **粗體** 標記（後端是人寫的說明文字，沿用 Markdown 慣例）。
+   * 直接 esc() 會把星號原樣印出來（實測「**期貨市場隱含利率**」），
+   * 直接塞 innerHTML 又會開 XSS 破口。
+   * 正確順序是「先整段跳脫、再把跳脫後的星號換成 <strong>」——
+   * 這樣使用者資料裡就算有 <script> 也只會被當成文字。
+   */
+  function inlineStrong(t) {
+    return SA.esc(t).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   }
 
   /* ---------------- 資料字典 ---------------- */

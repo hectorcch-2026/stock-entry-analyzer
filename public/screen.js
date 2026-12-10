@@ -2220,6 +2220,7 @@
     setSectorColumns(hasSectorColumn);
 
     bindRowClicks();
+    syncHScrollHint();
 
     /*
      * 說明列。這裡是「使用者看不到就會誤解」的資訊集中處：
@@ -2352,6 +2353,23 @@
       });
       container.appendChild(b);
     });
+  }
+
+  /**
+   * 寬表的「右邊還有欄位」提示。
+   *
+   * 15 欄的表在 1440 下比容器寬約 580px（實測 scrollWidth 1618 / clientWidth 1038），
+   * 首欄雖然已經是 sticky，但**「還有欄位」這件事沒有任何視覺線索**：
+   * 使用者看到的是表格右緣忽然被切掉，直覺會說「欄位不見了」，
+   * 而不是「往右捲」。這裡只做一件事——量出是否溢出，掛一個狀態類別，
+   * 讓 CSS 畫右緣漸層與常駐捲軸（捲到底漸層自動消失）。
+   * 不新增任何 DOM，避免動到既有的欄位對齊契約。
+   */
+  function syncHScrollHint() {
+    var wrap = $('screenTableWrap');
+    if (!wrap) return;
+    var over = wrap.scrollWidth - wrap.clientWidth;
+    wrap.classList.toggle('is-hscroll', over > 4);
   }
 
   function bindRowClicks() {
@@ -3004,6 +3022,14 @@
       init();
     },
   });
+
+  // 寬表提示要跟著視窗尺寸重算：1440 溢出、1800 不溢出、捲到底要不要收
+  // 都取決於當下的容器寬度，寫死在渲染時算一次會在拉窗後失準。
+  window.addEventListener('resize', function () { syncHScrollHint(); });
+  (function bindHScrollWatcher() {
+    var w = $('screenTableWrap');
+    if (w) w.addEventListener('scroll', function () { syncHScrollHint(); });
+  })();
 
   // 若 app.js 已在 screen.js 載入前先執行了 startRouter()（例如 readyState !== 'loading'），
   // 補觸發一次進場初始化，避免 SA.thermo 與 /api/market-thermometer 遺漏載入。

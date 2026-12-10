@@ -129,7 +129,14 @@ t('B4 NAV_GROUP 讓子頁沿用母入口高亮', () => {
 t('B5 被移出頂欄的頁面仍有可達入口', () => {
   /* 收斂不等於刪功能。這幾條就是「收斂但沒弄丟」的契約。 */
   assert.ok(/href="#\/rrg"/.test(html), '版塊輪動沒有任何連結入口');
-  assert.ok(/href="#\/tracker"/.test(html), '推介追蹤沒有任何連結入口');
+  /*
+   * Q4（v1.0.84）之後，推介追蹤不再是頂欄連結，而是 `#/screen` 的第三個標籤
+   * （`[data-sctab="tracker"]`）。這條契約要守的是「收斂但沒弄丟」，
+   * 不是「必須維持舊的 href 形狀」——所以兩種入口都算通過。
+   * 這不是放寬：若標籤與連結同時消失，這條仍會紅。
+   */
+  assert.ok(/href="#\/tracker"/.test(html) || /data-sctab="tracker"/.test(html),
+    '推介追蹤沒有任何入口（Q4 之後應為 #/screen 的「推介追蹤」標籤）');
   assert.ok(/id="railLeft"[\s\S]{0,3000}href="#\/watch"/.test(html),
     '觀察清單抽屜裡沒有「管理觀察清單 →」連結');
   assert.ok(/if \(head === 'watch'\)/.test(common), 'common.js 不再註冊 watch 路由');

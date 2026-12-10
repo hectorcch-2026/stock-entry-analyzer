@@ -2311,6 +2311,28 @@ select.sf-input { cursor: pointer; }
 
 /* 結果表格 */
 .screen-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 720px; }
+
+/* ── 寬表（15 欄）的「右邊還有內容」提示 ──────────────────────
+   1440 下這張表比容器寬約 580px（1618 vs 1038）。首欄 sticky 只解決
+   「捲動後還知道在看哪一檔」，沒有解決「一開始根本不知道要捲」。
+   兩層 background（local + scroll）是標準技巧：右緣陰影在還沒捲時
+   出現、捲到底時消失；左緣同理反向。不新增 DOM，不動欄位對齊。 */
+.table-wrap.is-hscroll {
+  background:
+    linear-gradient(to left, rgba(16, 24, 40, .13), rgba(16, 24, 40, 0)) right center / 26px 100% no-repeat local,
+    linear-gradient(to left, rgba(16, 24, 40, .13), rgba(16, 24, 40, 0)) right center / 26px 100% no-repeat scroll,
+    linear-gradient(to right, rgba(16, 24, 40, .10), rgba(16, 24, 40, 0)) left center / 20px 100% no-repeat local,
+    linear-gradient(to right, rgba(16, 24, 40, .10), rgba(16, 24, 40, 0)) left center / 20px 100% no-repeat scroll,
+    var(--surface);
+}
+/* 常駐可見的橫向捲軸：overlay 捲軸在 Windows 上沒操作就不顯示，
+   〝能捲〞這件事於是完全隱形。 */
+.table-wrap.is-hscroll::-webkit-scrollbar { height: 10px; }
+.table-wrap.is-hscroll::-webkit-scrollbar-track { background: var(--surface-2); border-radius: 99px; }
+.table-wrap.is-hscroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong); border-radius: 99px;
+}
+.table-wrap.is-hscroll::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
 .screen-table thead th {
   position: sticky; top: 0; z-index: 1;
   /* 12.5px：表頭是「這欄是什麼」的唯一線索。這張表有 11 欄、
@@ -9731,6 +9753,13 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .action-card.is-neg  { --accent: var(--up); }     /* 紅：風控否決 */
 .action-card.is-mute { --accent: var(--border-strong); }
 
+/* 中性狀態（「中性觀望 / 繼續追蹤」）的標題不能跟著色條一起變淡。
+   色條用 border-strong（#cfd8e3）是對的：它只是提示「這裡沒有方向」；
+   但標題沿用同一個 --accent 時，白底上的對比只有 1.35:1，
+   遠低於 WCAG AA（4.5:1）——那是「看不到」，不是「低調」。
+   標題改用 text-2（#5b6472，≈5.9:1），色條維持原樣。 */
+.action-card.is-mute .action-title { color: var(--text-2); }
+
 .action-head {
   display: flex;
   align-items: flex-start;
@@ -12947,6 +12976,16 @@ body.is-chart-fs #chartTooltip { z-index: 20; }
   }
   .ck-tools .ck-ra-btn .tab-tool-i { font-size: 13px; }
   .ck-tools.is-expanded .ck-ra-btn { justify-content: flex-start; padding-left: 8px; }
+
+  /* 收窄（56px）時只留圖示。
+     「◎AI 分析」整串在 44px 的按鈕裡放不下（scrollWidth 48 > clientWidth 42），
+     置中後左右各被切 3px —— 使用者看到的是「壞掉的字」，不是「收窄的按鈕」。
+     用 font-size:0 收掉純文字節點（它是 text node，沒有 span 可藏），
+     再把圖示 span 的字級還原；完整名稱留在 title 提示裡。 */
+  .ck-tools:not(.is-expanded) .ck-ra-btn {
+    font-size: 0; padding: 7px 0; overflow: hidden;
+  }
+  .ck-tools:not(.is-expanded) .ck-ra-btn .tab-tool-i { font-size: 15px; }
 
   /* ---------- ② 主圖區 + 拉桿 + 下艙 ---------- */
   .ck-chart-zone {

@@ -1137,7 +1137,7 @@
       }
     }
 
-    SA.api('/api/index-confluence')
+    SA.apiCached('/api/index-confluence')
       .then(function (res) {
         if (!res) return;
         /*

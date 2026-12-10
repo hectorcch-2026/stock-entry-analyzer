@@ -475,10 +475,27 @@
 
     if (!result || !result.ok || !result.charts || !result.charts.length) {
       host.innerHTML = '<p class="mc-empty">目前無法取得走勢圖資料。</p>';
+      /* 失敗時徽章也要說實話：留著「—」會讓人以為只是還沒載完。 */
+      var badgeMiss = $('macroChartsBadge');
+      if (badgeMiss) { badgeMiss.textContent = '暫無資料'; badgeMiss.title = '走勢圖資料目前取不到'; }
       return;
     }
 
     host.innerHTML = result.charts.map(chartCardHtml).join('');
+
+    /* 標題右側的徽章原本沒有人寫入，永遠停在靜態的「—」。
+       使用者看到的是「一張寫著 — 的狀態徽章」，比不顯示更糟：
+       它看起來像「資料有問題」，實際上是「這行從來沒接上」。
+       這裡改成有語意的兩個資訊：幾張圖 + 快照時間（後端 generatedAt）。 */
+    var badge = $('macroChartsBadge');
+    if (badge) {
+      var nCharts = result.charts.length;
+      var asOf = result.generatedAt ? fmtDateFull(String(result.generatedAt).slice(0, 10)) : '';
+      badge.textContent = nCharts + ' 張' + (asOf ? '　·　' + asOf : '');
+      badge.title = asOf
+        ? '快照時間 ' + fmtDateFull(String(result.generatedAt).slice(0, 10)) + '；序列長度依各圖標示'
+        : '共 ' + nCharts + ' 張走勢圖';
+    }
 
     // 逐張繪製。延到下一格事件迴圈，確保 layout 已完成，
     // 否則 clientWidth 會是 0，畫布寬度會退回 640 而與容器不符。

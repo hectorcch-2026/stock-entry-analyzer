@@ -574,7 +574,7 @@
     /* 兩個請求並行。任何一個失敗都不該讓另一塊消失 ——
        共振與溫度計是獨立的資料源，用 allSettled 的語義處理。 */
     Promise.all([
-      SA.api('/api/index-confluence').catch(function () { return null; }),
+      SA.apiCached('/api/index-confluence').catch(function () { return null; }),
       SA.api('/api/market-thermometer').catch(function () { return null; }),
     ]).then(function (r) {
       state.loaded.market = true;
