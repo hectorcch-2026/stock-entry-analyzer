@@ -140,6 +140,16 @@ const DEFAULT_E2E = [
      `[`／`]`／`W` 鍵位、以及手機與平板完全不進入 cockpit。
      自帶 fixtures，零外網。 */
   'tests/e2e-cockpit.mjs',
+  /* v1.0.88（回饋 #33）：兩支「靜默失效」的契約。
+     ① e2e-search-hint：紅框亮起、錯誤說明卻 render 在 492px 之外
+        （提示行是 #searchForm 的兄弟節點，搬家時被漏掉）。
+        文字內容、className、console 全都正確 —— 只有幾何抓得出來。
+     ② e2e-layout-budget：下艙的固定卡片把真正的內容推到可視範圍
+        之外（1528×742 實測內容 −23px，也就是「有捲軸但什麼都看不到」）。
+        量的是「使用者看得到幾 px 內容」，不是某個寫死的高度。
+     兩支都自帶 fixtures、完全離線。 */
+  'tests/e2e-search-hint.cjs',
+  'tests/e2e-layout-budget.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

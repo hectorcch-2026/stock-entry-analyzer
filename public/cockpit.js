@@ -167,7 +167,7 @@
   var S = {
     built: false,
     active: false,
-    split: 60,
+    split: 68,
     right: 'full',
     left: false,
     theater: false,
@@ -239,6 +239,15 @@
           inp.removeAttribute('data-full-ph');
         }
       } catch (e) { /* 還原失敗不該讓 unmount 中斷 */ }
+      /* #searchHint 也被搬過（掛進 .search-field 當浮層）。
+         它不在 ck-title-search 那個節點底下，所以上一段掃不到它。
+         ⚠ CSS 是靠 `.ck-title-search #searchHint`（DOM 位置）生效的，
+           不是靠 .ck-hint —— 因為 app.js 每次都整條重寫 className。
+           這裡移除它只是清乾淨，避免節點回到首頁後還掛著一個
+           沒有樣式支撐的殘留類別。 */
+      try {
+        if (m.node && m.node.id === 'searchHint') m.node.classList.remove('ck-hint');
+      } catch (e) { /* 同上 */ }
     }
     S.moves = [];
   }
@@ -434,6 +443,37 @@
         /* 插在標題列最前面：搜尋「換哪一檔」比讀標題更常發生，
            且放最前面在窄寬度換行時也排得下（見 styles.css）。 */
         sHost.insertBefore(sForm, sHost.firstChild);
+
+        /* ── 提示行必須跟著表單走（這是一個真的被漏掉的節點）────────
+         *
+         * 症狀（1528×742 實測）：
+         *   輸入「###」，.invalid 紅框正確出現在標題列的輸入框上，
+         *   但錯誤文字「格式無法辨識，請輸入代碼…」render 在 y=701，
+         *   而輸入框底部在 y=209 —— **相距 492px**，而且那條提示
+         *   還在 #cockpitDock 裡被裁掉 9px，只露出半行。
+         *
+         * 根因：這裡只搬了 #searchForm，而 #searchHint 是它的
+         * **兄弟節點**（在 #searchCard 內、<form> 之後）。
+         * app.js:8031 的驗證邏輯是 `$('searchHint').textContent = v.message`，
+         * 它認 id 不認位置，所以文字照樣寫得進去、也不報錯 ——
+         * 只是寫到了一個已經離輸入框 500px 遠的地方。
+         *
+         * 為什麼先前沒被發現：預設提示文字（「支援美股代碼…」）在
+         * 正常狀態下看起來像卡片註解，不像錯位的東西；只有真的
+         * 打錯字、紅字跳出來時，才會發現「錯誤訊息在下面很遠」。
+         *
+         * 搬法：掛進 .search-field（它已是 position:relative），
+         * 由 CSS 絕對定位成輸入框下方的浮層 ——
+         * 不佔標題列高度，所以圖表頭不會因此變高（e2e-zoombar-layout
+         * 量的是 .chart-head 高度，浮層不參與版面）。
+         */
+        var sHint = document.getElementById('searchHint');
+        var sField = sForm.querySelector('.search-field');
+        if (sHint && sField) {
+          remember(sHint);
+          sHint.classList.add('ck-hint');
+          sField.appendChild(sHint);
+        }
       }
 
       /* 標題列補一行「代碼 · 現價 · 漲跌」，與 DEMO 的 chart-header 對齊。
@@ -946,7 +986,11 @@
       sp.addEventListener('pointerup', endDrag);
       sp.addEventListener('pointercancel', endDrag);
       /* 雙擊復原 60% —— 拖歪了不必手工調回去 */
-      sp.addEventListener('dblclick', function () { setSplit(60); lsSet(KEY.split, '60.0'); });
+      /* 雙擊還原：回到「預設比例」。這個 68 必須與 init() 的
+         SPLIT_DEFAULT 一致，否則「雙擊重設」會把使用者帶到一個
+         比預設更矮的版面，看起來像重設壞了。
+         （原本兩處都寫 60，改版時只改了一處就會出現這種錯。） */
+      sp.addEventListener('dblclick', function () { setSplit(68); lsSet(KEY.split, '68.0'); });
     }
 
     /* 鍵位 */
@@ -1028,7 +1072,30 @@
   }
 
   function init() {
-    S.split = Number(lsGet(KEY.split, '60')) || 60;
+    /*
+     * 主圖預設佔比（回饋 #33「照參考站重排」）
+     *
+     * 60 → 68。這是「主圖是主角」這件事在數字上的落實：60% 時
+     * 1440×900 的主圖區只有 429px、畫布 307px（佔畫面 23%），
+     * 使用者看到的是「一堆資訊，圖是其中一塊」。
+     *
+     * ── 為什麼要區分「新版預設 68」與「舊存檔值」─────────────
+     * 直接用 lsGet(KEY.split, '68') 對**既有使用者完全無效** ——
+     * 他們的 localStorage 裡早就存了 60（甚至更舊的 55），
+     * 讀到的永遠是那個值，改了預設等於沒改。
+     * 但又不能無視存檔：使用者手動拖過的比例是他明確的選擇，
+     * 每次進站都拉回去會讓人覺得拉桿壞了。
+     *
+     * 折衷：只在「存檔值恰好等於舊預設 60」時視為沒調過，
+     * 升級成新的 68。任何其他值（含 55、72…）一律沿用。
+     * 60 是全站預設值、不是自然人會拖出來的比例，所以這個判斷
+     * 誤傷的機率極低；而且它只影響「看起來多少」，
+     * 使用者隨時可以再拖回去，不會壞任何功能。
+     */
+    var SPLIT_DEFAULT = 68;
+    var SPLIT_OLD_DEFAULT = 60;
+    S.split = Number(lsGet(KEY.split, String(SPLIT_DEFAULT)));
+    if (!isFinite(S.split) || S.split === SPLIT_OLD_DEFAULT) S.split = SPLIT_DEFAULT;
     S.split = Math.max(32, Math.min(78, S.split));
     var r = String(lsGet(KEY.right, 'full'));
     S.right = (r === 'mini' || r === 'hidden') ? r : 'full';

@@ -13531,3 +13531,283 @@ body.pulse-collapsed .pulse-toggle-i { transform: rotate(-90deg); }
   .pulse-toggle { top: 2px; right: 6px; font-size: 10px; padding: 1px 6px; }
   .pulse-toggle-t { display: none; }   /* 只留箭頭，省寬度 */
 }
+
+/* ================================================================
+   照參考站重排：讓互動主圖成為版面主角（回饋 #33）
+   ================================================================
+   使用者原話：「整個版面能不能做到和這個一樣：
+   https://www.aastocks.com/tc/stocks/quote/dynamic-chart.aspx?symbol=02015」
+
+   ── 我沒有抄到它的版式，說明一下 ──────────────────────────
+   那個頁面的圖表是登入後才由同源腳本畫出來的。我在無頭瀏覽器裡
+   試了四種方式（原始 URL、換 symbol 格式、帶真實 UA、點「互動圖表」
+   分頁），四種都只拿到 4160 字元的空骨架，`canvas/svg` 數量為 0，
+   頁面仍顯示「請輸入股票代號」。也就是說我拿不到它的實際幾何。
+
+   所以我不去猜它的像素佈局，改成把它**表現出來的版面原則**落到
+   我們的版面上 —— 那也正是你這條回饋真正要的東西：
+
+     ① 主圖是主角，不是配角 —— 實測我們的主圖區只佔 33%、畫布 23%。
+     ② 控制項不要擋在圖上方 —— 已於 #17 處理。
+     ③ 資訊分欄，不要全部堆在主圖下面 —— 下艙已獨立捲動。
+
+   ── 這次動的兩處，都有實測依據 ────────────────────────────
+   ① 主圖區預設高度 60% → 68%。
+      同一台 1440×900 上，主圖區從 429px 長到約 486px。
+      68% 不是隨手取的：拉桿可調範圍是 32–78%，68 留 10% 餘裕，
+      不會一拖就到底，也還沒吃掉下艙的最低可用高度。
+
+   ② 畫布不再用固定的 420px。
+      這是「主圖明明有 429px、畫布卻只有 307px」的真正原因：
+      `#priceChart{height:420px}` 是給**一般頁面**的固定值，
+      工作台模式下主圖高度由 flex 分配決定（429px），
+      減去表頭 126px 後只剩 303px —— 而 420px 的宣告在此時是
+      無效的（父層 min-height:0 + flex），畫布被壓成剩餘空間。
+      改成 height:100% 讓它跟著分配走，主圖變高畫布就變高。
+
+   ⚠ 這一條必須寫在 `.ck-chart-zone #priceChart { height:100% }` 之後
+     —— 它已經存在（12764 行附近），所以這裡是「補上 rest」不是「覆寫」。
+     但 `.ck-chart-zone{flex-basis:60%}` 在 12757 行是 inline style
+     蓋不到的，S.split 的預設值必須一起改（見 cockpit.js）。
+   ================================================================ */
+@media (min-width: 1181px) {
+  .ck-chart-zone { flex: 0 0 68%; }
+  /* 畫布跟隨容器：主圖分配多少就畫多少。
+     min-height 130px 是「再怎麼壓也要看得見 K 線」的下限 ——
+     低於這個高度，B2 的 5 條決策線會疊在一起（每條間距 < 15px）。 */
+  .ck-chart-zone #priceChart { height: 100%; min-height: 130px; }
+  /* 下艙最低高度：拉到 78% 時仍要留得住一行內容，否則拉桿拉到頂
+     看起來像「下艙壞了」。 */
+  .ck-dock { min-height: 90px; }
+}
+
+/* ================================================================
+   工作台標題列：不再折行（回饋 #33 重排的關鍵一步）
+   ================================================================
+   實測 1440×900 下這一行是 58px 高，但它的內容只有 30px 高 ——
+   因為 `flex-wrap:wrap` 把「期間升跌幅」（323px 寬）擠到第二行：
+
+     search-form 268 | (flex 空隙) | h2 212 | ck-quote 145   = 第一行
+     chg-periods 323                                          = 第二行
+
+   代價很具體：標題列 24px → 58px，主圖區少 34px，畫布少 34px。
+   而這一整行只是「我在看哪一檔 + 它最近表現如何」，
+   沒有任何理由佔兩行。
+
+   ── 做法：讓期間升跌幅可以被壓縮，而不是掉到下一行 ──────────
+   它是四個「1週／1月／3月／1年 + 數字」的膠囊，天生彈性很大。
+   `min-width:0` + 內部 `overflow:hidden` 讓它在真的不夠寬時
+   被截短（數字仍完整，只有間距收緊），而不是整組換行。
+
+   ⚠ 為什麼加在 min-width:1181 而不是無條件：
+     <1181px 是 classic 版面，那時 chart-card 寬度只有 ~960px 甚至更窄，
+     硬不換行會讓搜尋框與模式鈕互相重疊。窄版面折行是對的，
+     這裡只針對「寬到足以一行放下」的工作台模式。
+   ================================================================ */
+@media (min-width: 1181px) {
+  .ck-chart-zone .chart-title-row { flex-wrap: nowrap; gap: 8px; }
+  .ck-chart-zone .chart-title-row > h2 { flex: 0 1 auto; min-width: 0; }
+  .ck-chart-zone .chg-periods {
+    flex: 0 1 auto; min-width: 0; overflow: hidden;
+    gap: 0;
+  }
+  /* 搜尋框與報價不壓縮：它們分別是「換哪一檔」與「現價」，
+     被截斷會直接看不懂。要讓的是期間升跌幅。 */
+  .ck-chart-zone .ck-title-search { flex: 0 0 268px; }
+  .ck-chart-zone .ck-quote { flex: 0 0 auto; }
+  /* 期間升跌幅的膠囊在壓縮時收內距，保住數字完整 */
+  .ck-chart-zone .chg-periods .chg-p { padding: 0 6px; }
+}
+
+/* 工作台模式：縮放列不折行（並更正一個我先前的誤判）
+   ─────────────────────────────────────────────────────────────
+   ⚠ 更正：我原本以為 `.chart-tools` 的 50px 是 `#zoomBar` 內部 wrap
+     造成的，並據此寫下這一段。**那個診斷是錯的。**
+
+     實測證據：
+       zoom-group  computed flex-wrap = nowrap（本來就是，不是被我改的）
+       zoom-group  padding            = 2px 2px 22px   ← 22px 在這裡
+       按鈕          y=222  h=24
+       zoom-label   y=247  position:absolute（不是折行到第二列）
+
+     那 22px 是 v1.0.73 刻意留的「第二橫帶」：`#zoomLabel` 與
+     `#zoomRange` 絕對定位在底部 4px，用固定高度的底帶承載，
+     好讓列高與文字長度完全無關（見上方 v1.0.73 的說明與
+     tests/e2e-zoombar-layout.cjs 的 22 條斷言）。
+     它不是折行，是契約；拿掉它會讓圖表頭在第一次縮放時跳 102px。
+
+   所以這一段保留的價值只剩「確保不折行」這件事本身 ——
+   寬度足夠時 nowrap 是對的，但**它不會、也不該改變列高**。
+   真正的 22px 若要回收，唯一安全的方向是讓那兩段文字改到
+   同一橫向列（需要重算 max-width 與 e2e-zoombar-layout 的斷言），
+   不在本版範圍。 */
+@media (min-width: 1181px) {
+  .ck-chart-zone .chart-tools { flex-wrap: nowrap; }
+  .ck-chart-zone .zoom-group { flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; }
+  .ck-chart-zone .range-group { flex: 0 0 auto; }
+  .ck-chart-zone .zoom-label,
+  .ck-chart-zone .zoom-range {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .ck-chart-zone .zoom-range { flex: 0 1 auto; min-width: 0; }
+}
+
+/* ================================================================
+   工作台：搜尋驗證提示改成輸入框下方的浮層（回饋 #33 的直接缺陷）
+   ================================================================
+   這一段修的是「錯誤訊息跑到 500px 之外」——不是排版偏好，是壞掉。
+
+   ── 壞在哪 ────────────────────────────────────────────────────
+   1528×742 實測，在標題列的搜尋框輸入「###」：
+
+     輸入框     y=179 … bottom=209
+     提示行     y=701  （相距 492px，且在下艙被裁掉 9px）
+
+   使用者打了錯字，紅框亮起、下方卻沒有任何說明；
+   真正的說明在將近一整個螢幕之下、還只露出半行。
+
+   根因：cockpit 只把 #searchForm 搬進標題列，#searchHint 是它的
+   兄弟節點，留在 #searchCard 裡被一起搬進下艙。
+   app.js 的驗證靠 `$('searchHint').textContent = …` 寫入 ——
+   認 id 不認位置，所以照樣寫得進去、也不報錯，只是寫錯地方。
+
+   ── 為什麼是浮層而不是「插進標題列」──────────────────────────
+   標題列高度是主圖的預算，也是 e2e-zoombar-layout 的斷言對象
+   （「空字串／短字串／最長字串下圖表頭等高」）。
+   把提示行當成正常流向的一員，等於讓一個「只有打錯字才出現」
+   的 19px 文字去推擠圖表頭 —— 那正是既有契約要擋的回歸。
+   絕對定位的節點不參與父層尺寸計算，所以：
+     · 圖表頭高度與「有沒有錯誤訊息」完全無關；
+     · 提示文字就貼在輸入框正下方 4px，視覺上永遠是同一組。
+   ================================================================ */
+@media (min-width: 1181px) {
+  /* .search-field 已是 position:relative（見 styles.css 的搜尋卡區塊），
+     所以這裡不需要再改定位上下文。
+     ── 為什麼選擇器靠 DOM 位置，而不是掛一個 .ck-hint 類別 ──────
+     app.js:8032 的驗證邏輯是「整條 className 重寫」：
+         $('searchHint').className = 'hint-line' + (level==='error' ? ' hint-error' : …)
+     它不認得我們加的任何類別，每一次輸入都會把 .ck-hint 抹掉 ——
+     抹掉的瞬間提示行回到正常流向，把圖表標題列從 30px 撐成 94px。
+     實測就是這樣：掛類別的版本讓圖表頭變成 94px，而且沒有任何錯誤。
+     用「.ck-title-search 底下的 #searchHint」當選擇器，
+     app.js 再怎麼重寫 className 都拆不掉這條規則。 */
+  .ck-title-search #searchHint {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: auto;
+    max-width: 320px;
+    margin: 0;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: 0 2px 8px rgba(16, 24, 40, .10);
+    white-space: normal;
+    z-index: 85;          /* 高於建議清單（80），低於 modal */
+    pointer-events: none; /* 純文字，不該攔截點擊 */
+  }
+  /* 空字串時不要留一個空白小方塊。level:'empty' 回傳 message:''，
+     若照樣顯示就會出現一個「沒有字的邊框」浮在圖表上。 */
+  .ck-title-search #searchHint:empty {
+    display: none;
+  }
+  /* 正常狀態（沒有任何訊息）也收起來：標題列旁的搜尋框只需要
+     在「有話要說」時出聲。預設那句「支援美股代碼…」在首頁有價值，
+     擠在圖表標題列下方只會擋住 K 線。 */
+  .ck-title-search #searchHint.hint-line {
+    display: none;
+  }
+  .ck-title-search #searchHint.hint-error,
+  .ck-title-search #searchHint.hint-warn,
+  .ck-title-search #searchHint.hint-ok {
+    display: block;
+  }
+  /* 顏色沿用 .hint-* 既有 token（--up / --warn / 綠），不另立一套 */
+}
+
+/* ================================================================
+   工作台：detail 模式下把「被搬空」的查詢卡收起來（回饋 #33）
+   ================================================================
+   搬走 #searchForm（→ 圖表標題列）與 #searchHint（→ 輸入框浮層）之後，
+   #searchCard 在 detail 模式裡只剩一個**完全空的卡片**：
+
+     .chips           body.detail-mode 下已是 display:none
+     #searchForm      已搬走
+     #searchHint      已搬走
+
+   空的 <section> 仍有 padding:16px×2 + 1px 邊框 = 34px，
+   實測在 1528×742 的下艙裡就是一條 34px 的空白橫條 ——
+   而整個下艙只有 161px，其中 89px 還是圖例卡。
+
+   ── 為什麼條件寫在 detail-mode ──────────────────────────────
+   不是「因為它是 detail 頁」，而是「因為 chips 只在非 detail 頁顯示」。
+   這條規則與 `body.detail-mode .chips{display:none}` 是同一個條件的
+   兩面：chips 一藏起來，這張卡就沒有任何可見子節點。
+   #/predict 的 chips 是看得到的（實測 31px），那裡就維持原樣 ——
+   快速範例在 predict 頁是有用的入口，不該一起收掉。
+
+   ⚠ 只在 is-cockpit 成立時才收。classic 版面（<1181px）的
+     #searchCard 裡還有完整的搜尋表單，收起來等於把搜尋框藏了。
+   ================================================================ */
+@media (min-width: 1181px) {
+  body.is-cockpit.detail-mode #searchCard {
+    display: none;
+  }
+}
+
+/* ================================================================
+   工作台：圖例卡不再為「不存在的內容」付 89px（回饋 #33）
+   ================================================================
+   1528×742 實測，#ckChartNotes 佔 89px，但裡面實際有內容的只有：
+
+     #chartLegend       18px  ← 唯一的可見子節點
+     #trendStats         0px  display:none（無資料時 hidden）
+     #peakStats          0px  display:none
+     #troughStats        0px  display:none
+     #researchDigest     0px  display:none
+     #chartInfoBar       0px  display:none
+     .chart-help         0px
+
+   剩下的 71px 全是「標題列 17 + 下邊距 6 + 上下內距 20 + 子元素外距 8」
+   這些固定開銷。問題不只是浪費 —— 下艙只有 161px，
+   89px 給了一張「只有一行圖例」的卡，真正要看的內容（#viewChart
+   實測自 y=751 起）整段被推到下艙下緣之外：可見高度 -23px。
+
+   ── 做法：拿掉「為了撐開卡片」的那些尺寸，不是拿掉內容 ──────
+   · 標題「圖表圖例與訊號統計」保留（它說明下面這排色塊是什麼），
+     但從區塊標題降級成行內標籤，與圖例同一行。
+   · 上下內距 10px → 6px、下邊距 10px → 6px。
+   · 圖例與其他統計區塊的 margin-top 由 8px/4px 收成 4px/0。
+
+   這不是「把字變小」：--text-3 / 11.5px 等既有 token 一律不動，
+   動的只有容器留白。收起來的 40px 直接回到下艙的可捲動內容。
+
+   ⚠ 只在工作台模式生效。classic 版面與手機版維持原本的卡片外觀。
+   ================================================================ */
+@media (min-width: 1181px) {
+  body.is-cockpit .ck-notes {
+    padding: 6px 12px;
+    margin-bottom: 6px;
+  }
+  /* 標題與圖例並排：兩者都是「這一排色塊是什麼」的說明，
+     分成兩行只是讓眼睛多跳一次。flex-wrap 保留 ——
+     統計區塊一旦有資料（trendStats 等）就會自己換到下一行。 */
+  body.is-cockpit .ck-notes-hdr {
+    display: inline;
+    margin: 0 8px 0 0;
+    font-size: 11px;
+  }
+  body.is-cockpit #ckNotesBody {
+    display: inline;
+  }
+  body.is-cockpit .ck-notes .chart-legend {
+    display: inline-flex;
+    margin-top: 0;
+    vertical-align: middle;
+  }
+  body.is-cockpit .ck-notes .trend-stats { margin-top: 4px; }
+  body.is-cockpit .ck-notes .chart-help { margin: 4px 0 0; }
+}
