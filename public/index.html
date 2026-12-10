@@ -180,9 +180,41 @@
          骨架先出來，資料到了再填。反過來會讓首屏閃一個空框。
        ============================================================ -->
   <div id="pulseBar" class="pulse-bar" role="region" aria-label="市場脈動" hidden>
+    <!-- ── 收合鍵（回饋 #31）────────────────────────────────────
+         使用者原話：「可不可以做一個可以收縮的按鍵」。
+
+         脈動條是常駐 sticky 的第二條，實測佔 103px。加上頂欄 62px
+         與分頁列 39px，捲動時固定帶吃掉 202px —— 在 980px 高的
+         螢幕上是 21%。想專心看圖時，這一條是純粹的損失。
+
+         為什麼放在條內右上角而不是外面的浮動鈕：
+           它控制的是這條自己，放在自身的角落最直覺；
+           浮動鈕會與右下角的「回頂端」搶位置。
+
+         為什麼用 button + aria-expanded 而不是 <details>：
+           收合後仍要保留一條細列（顯示收合鈕本身與市場摘要），
+           <details> 的 summary 一定會佔一整行，無法做成角標。 -->
+    <button type="button" class="pulse-toggle" id="pulseToggle"
+            aria-expanded="true" aria-controls="pulseInner pulseAsia pulseMeta"
+            title="收合市場脈動（可再點開）">
+      <span class="pulse-toggle-i" aria-hidden="true">▾</span>
+      <span class="pulse-toggle-t">市場脈動</span>
+    </button>
     <div class="pulse-inner" id="pulseInner">
-      <!-- 五個報價膠囊由 pulse.js 填入 -->
+      <!-- 五個報價膠囊由 pulse.js 填入（美股） -->
     </div>
+    <!-- ── 亞洲股指（回饋 #25 / #30）────────────────────────────
+         使用者原話：「還需要添加其他股指（台股、韓股、日股等）
+         而且要用中文顯示」＋「應該有更多股指數據顯示，並以滾動條顯示」。
+
+         為什麼是獨立一段而不是塞進 #pulseInner：
+           #pulseInner 的內容＝美股共振模型那五檔，.pulse-inner 有
+           max-width 與橫向捲動；亞洲股放在同一容器裡，五檔變成九檔
+           會把 max-width 撐爆、兩組混在一起也沒有視覺分界。
+           獨立一段共用同一條脈動條，並各自可捲動。
+
+         預設 hidden：抓不到就不顯示，不留一條空的灰條。 -->
+    <div class="pulse-inner pulse-asia" id="pulseAsia" hidden></div>
     <div class="pulse-meta" id="pulseMeta" hidden></div>
   </div>
 

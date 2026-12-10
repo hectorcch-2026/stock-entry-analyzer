@@ -57,23 +57,40 @@
   }
 
   function pulseItemHtml(it) {
+    /*
+     * 顯示名稱，而不是代碼（回饋 #25 附帶）。
+     *
+     * 使用者要的是「一眼知道這是哪個市場」。`ES`／`NQ`／`YM` 是
+     * CME 期貨代碼，只有交易員認得；中文名「標普 500」「納斯達克 100」
+     * 「道瓊工業」才回答得了一般使用者的問題。
+     *
+     * 代碼不丟掉，移到第二行當小字：需要核對的人（例如想確認
+     * 這是期貨還是現貨）仍然找得到，而它不再佔據主要視覺。
+     */
+    var key = String(it.key || '');
+    var label = String(it.label || it.key || '');
+    /* 後端的 label 常帶尾綴（「ES 標普 500 期貨」「VIX 恐慌指數」），
+       顯示時把開頭重複的代碼去掉，避免「ES  ES 標普 500」。 */
+    var name = label.replace(/^[A-Z0-9^]+\s+/, '').trim() || label || key;
+
     if (!it.ok) {
       /*
        * 缺資料要說「缺」，不能留白。
        * 留白會被讀成「值為零」——在大盤報價條上，那等於說「這個指數是 0」。
        */
       return '<button type="button" class="pulse-item" disabled title="' + esc(it.reason || '無資料') + '">'
-        + '<span class="pulse-key">' + esc(it.key) + '</span>'
+        + '<span class="pulse-nm">' + esc(name) + '</span>'
         + '<span class="pulse-miss">缺</span>'
         + '</button>';
     }
     var cls = dirClass(it.changePct);
     var arrow = cls === 'up' ? '▲' : (cls === 'down' ? '▼' : '');
-    return '<button type="button" class="pulse-item" data-key="' + esc(it.key) + '" '
-      + 'title="' + esc(it.label || it.key) + '：' + fmtPrice(it.price) + '（' + fmtPct(it.changePct) + '）">'
-      + '<span class="pulse-key">' + esc(it.key) + '</span>'
+    return '<button type="button" class="pulse-item" data-key="' + esc(key) + '" '
+      + 'title="' + esc(label || key) + '：' + fmtPrice(it.price) + '（' + fmtPct(it.changePct) + '）">'
+      + '<span class="pulse-nm">' + esc(name) + '</span>'
       + '<span class="pulse-px">' + fmtPrice(it.price) + '</span>'
       + '<span class="pulse-chg ' + cls + '">' + (arrow ? arrow + ' ' : '') + fmtPct(it.changePct) + '</span>'
+      + '<span class="pulse-key">' + esc(key) + '</span>'
       + '</button>';
   }
 
@@ -312,19 +329,53 @@
    * SOX 是產業指數放最後。原本後端的 ORDER 是 VIX/ES/NQ/YM/SOX，
    * 拿掉 VIX 之後剩下的剛好就是這個次序，不需要人工權重。
    */
-  var DISPLAY_ORDER = ['ES', 'NQ', 'YM', 'SOX', 'VIX'];
+  /*
+   * ── 排序（回饋 #25）──────────────────────────────────────────
+   * 使用者原話：「應該按市值大小排序，第一個不應該排 VIX」。
+   *
+   * 原本是固定順序 ES → NQ → YM → SOX → VIX，但實際 payload 的順序
+   * 來自後端 ORDER = ['VIX','ES','NQ','YM','SOX']，VIX 排第一。
+   * 於是「恐慌指數」站在最顯眼的位置 —— 它是**反向濾網**，
+   * 不是「大盤怎麼樣」的答案。使用者一眼掃過去先看到 VIX，
+   * 得到的第一印象是錯的。
+   *
+   * ── 為什麼不能用「點數 × 權重」當代理（我先試過，錯了）──────
+   * 第一版用 price 乘一個係數，結果 YM（50,508 點）排到第一、
+   * 把 ES（7,218 點）擠到第三。原因是道瓊是**價格加權**指數，
+   * 點數天生比其他指數大一個量級，而點數與市值毫無關係。
+   * 用點數排序 = 用「指數怎麼編的」排序，不是用「市場多大」排序。
+   *
+   * 所以直接用市值（美元，量級估算），與 cockpit.js 的 INDICES
+   * 用同一組數字，兩處不會互相矛盾。
+   *
+   * VIX 永遠最後：它與其他四檔不是同一種東西（情緒而非規模），
+   * 而且它的值是百分點，任何乘以點數的算法都會讓它亂跳。
+   */
+  var CAP_USD = {
+    ES: 5.2e13,   // 標普 500（美股總市值代表）
+    NQ: 2.6e13,   // 納斯達克 100
+    YM: 1.6e13,   // 道瓊工業
+    SOX: 2.8e12,  // 費城半導體
+    VIX: -1,      // 反向情緒指標，永久墊底
+  };
+
+  function weightOf(it) {
+    var key = String((it && it.key) || '').toUpperCase();
+    var cap = CAP_USD[key];
+    if (cap !== undefined) return cap;
+    /* 未列名的指數（例如日後加入的亞洲股指）：用既定欄位，
+       沒有就排在中段 —— 不猜、也不讓它壓過已知的四檔大盤。 */
+    if (Number.isFinite(Number(it && it.capUsd))) return Number(it.capUsd);
+    return 1e12;
+  }
 
   function sortForDisplay(items) {
-    var rank = {};
-    for (var i = 0; i < DISPLAY_ORDER.length; i += 1) rank[DISPLAY_ORDER[i]] = i;
     return items.slice().sort(function (a, b) {
-      var ra = rank[String(a && a.key || '').toUpperCase()];
-      var rb = rank[String(b && b.key || '').toUpperCase()];
-      // 不在清單內的一律排到最後，且彼此保持原本的相對順序（穩定排序）
-      if (ra === undefined && rb === undefined) return 0;
-      if (ra === undefined) return 1;
-      if (rb === undefined) return -1;
-      return ra - rb;
+      var wa = weightOf(a);
+      var wb = weightOf(b);
+      if (wb !== wa) return wb - wa;
+      /* 同分時退回鍵名，讓每次重繪的順序穩定（否則會左右跳動） */
+      return String(a && a.key || '').localeCompare(String(b && b.key || ''));
     });
   }
 
@@ -336,6 +387,10 @@
     var items = sortForDisplay((data && data.items) || []);
     inner.innerHTML = items.map(pulseItemHtml).join('');
     bar.hidden = false;
+    /* 亞洲股指與美股並行抓，不互相等待：
+       /api/pulse 與 /api/quote 是兩條獨立的路徑，任一慢都不該擋住另一邊。
+       失敗時 loadAsiaIndices 自己吞掉，這裡不需要 catch。 */
+    loadAsiaIndices();
     if (window.SA && typeof SA.updateStickyHeights === 'function') {
       SA.updateStickyHeights();
     }
@@ -418,7 +473,74 @@
       });
   }
 
+  /* ============================================================
+     ①-b 脈動條收合（回饋 #31）
+     ============================================================
+
+     ── 為什麼要記住狀態 ────────────────────────────────────────
+     使用者收合它是因為「我要專心看圖」。如果切一頁、重新整理就又
+     彈開，他每次都得再收一次 —— 那就等於沒有這個鍵。
+     存 localStorage，跨頁與重整整都沿用。
+
+     ── 為什麼收合狀態放在 body 上 ──────────────────────────────
+     .pulse-bar 自己的 class 也能做到同樣的顯示切換，但 --pulse-h
+     是 common.js 從 #pulseBar 的**實際高度**量出來的。放 body 上
+     還有一個好處：任何需要知道「現在有沒有收合」的地方
+     （例如之後要調整 .rail 的 top）用一個選擇器就查得到。
+
+     ── 為什麼要主動通知 updateStickyHeights ───────────────────
+     ResizeObserver 會觀察 #pulseBar，改變高度通常會自己觸發。
+     但 display:none 的子元素在切回的同一幀內高度可能還沒穩定，
+     分頁列的 sticky top 會用舊值算一次，看起來像「卡在半路」。
+     所以在切換後明確再量一次。 */
+  var PULSE_COLLAPSE_KEY = 'sa.pulse.collapsed';
+
+  function readCollapsed() {
+    try {
+      return window.localStorage.getItem(PULSE_COLLAPSE_KEY) === '1';
+    } catch (e) {
+      /* 隱私模式／被停用時 localStorage 會丟錯。當作「展開」處理，
+         因為預設展開才是安全狀態（收合會藏掉資訊）。 */
+      return false;
+    }
+  }
+
+  function writeCollapsed(on) {
+    try {
+      window.localStorage.setItem(PULSE_COLLAPSE_KEY, on ? '1' : '0');
+    } catch (e) { /* 存不住只影響下次，不影響這次 */ }
+  }
+
+  function applyCollapsed(on) {
+    document.body.classList.toggle('pulse-collapsed', !!on);
+    var btn = $('pulseToggle');
+    if (btn) {
+      btn.setAttribute('aria-expanded', on ? 'false' : 'true');
+      btn.title = on ? '展開市場脈動' : '收合市場脈動（可再點開）';
+      btn.setAttribute('aria-label', on ? '展開市場脈動' : '收合市場脈動');
+    }
+    if (window.SA && typeof SA.updateStickyHeights === 'function') {
+      SA.updateStickyHeights();
+    }
+  }
+
+  function initPulseCollapse() {
+    var btn = $('pulseToggle');
+    if (!btn) return;
+    applyCollapsed(readCollapsed());
+    btn.addEventListener('click', function () {
+      var next = !document.body.classList.contains('pulse-collapsed');
+      applyCollapsed(next);
+      writeCollapsed(next);
+    });
+  }
+
   function startPulse() {
+    /* 收合狀態要在第一次載數之前就先套用：
+       否則使用者上次收起來的脈動條會先以展開狀態閃一下再收，
+       102px 的高度跳動比「一直展開」更刺眼。
+       applyCollapsed 內部會處理「按鈕還不存在」的情況。 */
+    initPulseCollapse();
     loadPulse();
     if (pulseTimer) clearInterval(pulseTimer);
     pulseTimer = setInterval(loadPulse, PULSE_INTERVAL_MS);
@@ -552,6 +674,94 @@
         renderRail(items);
       })
       .catch(function () { /* 靜默：左欄報價抓不到不該干擾使用者 */ });
+  }
+
+  /**
+   * 亞洲股指（回饋 #25：「還需要添加其他股指（台股、韓股、日股等）
+   * 而且要用中文顯示」＋ #30「應該有更多股指數據顯示，並以滾動條顯示」）。
+   *
+   * ── 為什麼這四檔不是由 /api/pulse 提供 ────────────────────
+   * /api/pulse 的資產清單是 lib/cross-market.js 的 ORDER，那五檔
+   * （VIX/ES/NQ/YM/SOX）是「美股共振」模型的輸入，硬塞亞洲股進去
+   * 會改變 avgScore 的語意（共振分數是美股指標的加權，不是全球）。
+   * 所以亞洲股指走 /api/quote —— 與觀察清單同一條路徑、同一份快取，
+   * 而且 /api/quote 已經驗證支援 ^TWII / ^KS11 / ^N225 / ^HSI。
+   *
+   * ── 為什麼放在同一條脈動條而不是第二條 ────────────────────
+   * 使用者要的是「一眼看到亞洲現在怎麼樣」，兩條條會吃掉兩倍高度。
+   * 同一條、可橫向捲動，順序上美股在前（本模型的基準）亞洲在後。
+   *
+   * ── 抓不到怎麼辦 ─────────────────────────────────────────
+   * 亞洲盤與美股盤不同步，任一檔抓不到都不該讓整條消失。
+   * 失敗的那一檔顯示「缺」（與 VIX 缺資料同一個契約：不留白，
+   * 留白會被讀成 0），絕不補 0。
+   */
+  var ASIA_INDICES = [
+    { sym: '^TWII', name: '台灣加權', capUsd: 2.4e12 },
+    { sym: '^KS11', name: '韓國綜合', capUsd: 2.1e12 },
+    { sym: '^N225', name: '日經 225', capUsd: 4.5e12 },
+    { sym: '^HSI', name: '恒生指數', capUsd: 3.8e12 },
+  ];
+
+  function asiaItemHtml(def, q) {
+    var ok = q && q.ok !== false && Number.isFinite(Number(q.price));
+    if (!ok) {
+      return '<button type="button" class="pulse-item is-asia" disabled '
+        + 'title="' + esc(def.name + '（' + def.sym + '）暫時取不到報價') + '">'
+        + '<span class="pulse-nm">' + esc(def.name) + '</span>'
+        + '<span class="pulse-miss">缺</span>'
+        + '</button>';
+    }
+    var cls = dirClass(q.changePct);
+    var arrow = cls === 'up' ? '▲' : (cls === 'down' ? '▼' : '');
+    /* 先把 title 組好再 esc —— 全部塞進一行運算式時括號層級很難數，
+       而且出錯的症狀是「整支檔案語法錯誤」，不是「tooltip 少一個字」。 */
+    var tip = def.name + '（' + def.sym + '）：' + fmtPrice(q.price)
+      + '（' + fmtPct(q.changePct) + '）';
+    return '<button type="button" class="pulse-item is-asia" data-key="' + esc(def.sym) + '" '
+      + 'data-asia="1" title="' + esc(tip) + '">'
+      + '<span class="pulse-nm">' + esc(def.name) + '</span>'
+      + '<span class="pulse-px">' + fmtPrice(q.price) + '</span>'
+      + '<span class="pulse-chg ' + cls + '">' + (arrow ? arrow + ' ' : '') + fmtPct(q.changePct) + '</span>'
+      + '</button>';
+  }
+
+  function loadAsiaIndices() {
+    if (!window.SA || !SA.api) return;
+    var syms = ASIA_INDICES.map(function (x) { return x.sym; });
+    SA.api('/api/quote?symbols=' + encodeURIComponent(syms.join(',')))
+      .then(function (data) {
+        var map = {};
+        ((data && data.quotes) || []).forEach(function (q) {
+          map[String(q.symbol || '').toUpperCase()] = q;
+        });
+        var html = ASIA_INDICES.map(function (d) {
+          return asiaItemHtml(d, map[d.sym.toUpperCase()]);
+        }).join('');
+        var box = $('pulseAsia');
+        if (box) {
+          box.innerHTML = html;
+          /* 分隔線：讓「美股共振」與「亞洲股指」在視覺上分得開，
+             否則使用者會以為美亞混在同一組分數裡。 */
+          box.hidden = false;
+        }
+        bindAsiaClicks();
+        if (window.SA && typeof SA.updateStickyHeights === 'function') {
+          SA.updateStickyHeights();
+        }
+      })
+      .catch(function () { /* 靜默：亞洲股指抓不到不該讓整條脈動消失 */ });
+  }
+
+  function bindAsiaClicks() {
+    var box = $('pulseAsia');
+    if (!box) return;
+    Array.prototype.forEach.call(box.querySelectorAll('.pulse-item[data-asia]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var sym = btn.getAttribute('data-key');
+        if (sym) SA.navigate('#/detail/' + encodeURIComponent(sym));
+      });
+    });
   }
 
   function startRailQuotes() {

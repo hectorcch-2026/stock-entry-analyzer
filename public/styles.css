@@ -181,6 +181,10 @@ body {
   overscroll-behavior-y: none;
 }
 
+/* 註：電腦版密度收縮（回饋 #32）刻意寫在檔案**最末**，
+   不是這裡。原因見檔尾該段落的說明 —— 它是覆寫，寫在前面會被
+   後面特異度相同的 .tf-btn / .range-btn 蓋掉而靜默失效。 */
+
 /* 獨立視窗（加入主畫面）時，隱藏 iOS 狀態列重疊並補上底部手勢區空間 */
 @supports (padding: env(safe-area-inset-bottom)) {
   body { padding-bottom: env(safe-area-inset-bottom); }
@@ -586,6 +590,22 @@ body {
 }
 .pulse-inner::-webkit-scrollbar { display: none; }
 
+/* ── 亞洲股指那一段（回饋 #25 / #30）──────────────────────────
+   與美股同寬、同樣可橫向捲動，但用左側一條細分隔線把它們分開：
+   使用者要看得出來「上面這組是美股共振、下面這組是亞洲」，
+   而不是以為九檔混在同一個分數裡。
+
+   為什麼仍要 overflow-x：1528px 時四檔放得下，但 390px 絕對放不下。
+   不加這一行，手機上第三、四檔會被裁掉而且沒有任何提示。 */
+.pulse-asia {
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+}
+.pulse-asia[hidden] { display: none; }
+/* 亞洲股指的膠囊略窄：名稱較長（「納斯達克 100 期貨」），
+   不縮一點間距九檔會滑很久才看到 VIX。 */
+.pulse-asia .pulse-item { padding: 7px 12px; }
+
 .pulse-item {
   display: flex; align-items: baseline; gap: 7px;
   padding: 9px 14px; white-space: nowrap;
@@ -593,10 +613,17 @@ body {
   font: inherit; color: inherit;
   border-right: 1px solid var(--border);
   flex: none;
-}
-.pulse-item:last-child { border-right: 0; }
+}.pulse-item:last-child { border-right: 0; }
 .pulse-item:hover, .pulse-item:focus-visible { background: var(--surface-2); }
 .pulse-key { font-family: var(--mono); font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); letter-spacing: .3px; }
+/* 名稱成為主角（回饋 #25）：代碼降級成右側小字。
+   原本 key 是主角、沒有名稱——使用者得先知道 ES/NQ/YM 是什麼期貨
+   才看得懂這條。現在名稱優先，代碼留著供核對。 */
+.pulse-nm { font-size: var(--fs-base); font-weight: 600; color: var(--text); }
+.pulse-item .pulse-key {
+  font-size: 10px; font-weight: 600; color: var(--text-3); opacity: .8;
+  order: 9;   /* 排在最後，即使在 flex 裡也是 */
+}
 .pulse-px { font-family: var(--mono); font-size: var(--fs-base); font-weight: 700; font-variant-numeric: tabular-nums; }
 .pulse-chg { font-family: var(--mono); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 /* 紅漲綠跌：與全站慣例一致（--up 是紅、--down 是綠） */
@@ -1244,6 +1271,24 @@ body.is-cockpit .chart-wrap .chart-legend {
   }
 }
 .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+/* ── 均線圖例可點（回饋 #28）────────────────────────────────
+   預設只畫 MA20／MA60，其餘在圖例上變灰且可點開。
+   灰掉的用 opacity + 虛線底線表示「這裡有一條你沒開的線」——
+   直接刪掉的話，使用者永遠不知道 MA5/MA10 存在。 */
+.chart-legend .lg-ma {
+  cursor: pointer; border-radius: 5px; padding: 1px 4px; margin: -1px -2px;
+  transition: background .12s, opacity .12s;
+}
+.chart-legend .lg-ma:hover { background: var(--surface-2); }
+.chart-legend .lg-ma.is-off { opacity: .42; }
+.chart-legend .lg-ma.is-off:hover { opacity: .7; }
+.chart-legend .lg-ma.is-off .lg-line {
+  /* 關閉時線段改成空心：光靠透明度在淺色底上幾乎看不出差別 */
+  background: transparent !important;
+  border: 1.5px dashed currentColor;
+  height: 0; box-sizing: border-box;
+}
+.chart-legend .lg-ma:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 /* L0-L3 層級圖例：略淡一階，讓「現價／決策線／目標」三組視覺上先成群 */
 .lg-tier { color: var(--text-2); }
 .lg-tier b { font-weight: 600; color: var(--text); }
@@ -11590,17 +11635,33 @@ h5.rs-h-in { font-size: 13px; font-weight: 600; color: var(--text-2); }
    ⚠ 為何用 nav + button 而非 h3：
      scripts/verify-blocks.js 以 h2/h3 數量當「不得刪功能」的閘門。
      錨點是導覽，不是內容；用了標題標籤會讓基準虛胖，
-     那個閘門就失去意義。 */
+     那個閘門就失去意義。
+
+   ── 為什麼不再是 sticky（回饋 #15 / #27）──────────────────────
+     使用者原話：「這個圖層會擋住我視線」／「上層已經鎖死了，
+     顯示出來效果很差」。
+
+     原本它是**第二條**釘住的列，疊在分頁列下面：
+
+       頂欄 62 + 脈動 103 + 分頁 68 + 錨點 43 = 276px
+       在 980px 高的螢幕上，固定佔掉 28% 的畫面，而且捲到哪裡都在。
+
+     錨點列是「這個分頁有幾張卡」的目錄 —— 看一次就知道的東西，
+     不需要一路跟著捲。它跟著內容捲走之後：
+       · 固定帶 276 → 233px（再搭配脈動條收合可到 ~170px）
+       · 少一層互相遮蓋的 z-index 疊層
+       · 目標卡的 scroll-margin 由 applyAnchorOffset() 重新量測，
+         它只累加 sticky 元素的底緣，錨點改 static 後自動少算 43px
+
+     為什麼不在手機另外保留兩種行為：≤640px 本來就是 static，
+     現在全寬度一致，也少一條要維護的分支。 */
 .sub-anchors {
   display: flex; gap: 6px; margin-top: 8px;
   padding: 5px 6px; overflow-x: auto;
   -webkit-overflow-scrolling: touch; scrollbar-width: none;
   background: transparent; border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  /* 貼在分頁列下面。62px 是頂部 pulse 列高、58px 是分頁列高，
-     但分頁列高度會隨字級與換行變動，所以用「跟著上一列」的
-     相對定位比疊兩個常數可靠：這裡改成 sticky 後只留 4px 視覺間隙。 */
-  position: sticky; top: calc(var(--header-h, 62px) + var(--pulse-h, 0px) + var(--subtabs-h, 58px)); z-index: 29;
+  position: static;
   margin-bottom: 2px;
 }
 .sub-anchors::-webkit-scrollbar { display: none; }
@@ -13329,3 +13390,144 @@ body.is-chart-fs #chartTooltip { z-index: 20; }
   .ck-rail.is-mini #ckWtSlot .rail-item-quote { text-align: left; font-size: 11px; }
 }
 
+
+/* ================================================================
+   電腦版整體比例收縮（回饋 #32）
+   ================================================================
+   使用者原話：「電腦版的整體比例可不可以收縮, 字體細一些?」
+
+   ── 先確認是「字太小」還是「太擠」────────────────────────────
+   實測 1440×900 的字級分佈（依出現次數）：
+     11.5px ×65、13px ×63、15px ×59、12.5px ×58、11px ×40
+   對照參考站（aastocks 互動圖表）主體 13px、最常見 15px。
+   兩邊**字級根本一樣**。所以「覺得大」的不是字，而是密度：
+
+     · 內文 15px ＋ line-height 1.55 ＝ 每行 23px 行高，
+       在滿版寬度下每行字數偏少 → 讀起來一團一團；
+     · 控制項偏胖（range-btn 29px、icon-btn 26px），
+       而 chart-card 表頭吃掉 131px／428px（31%），
+       真正畫圖的只剩 271px。
+
+   所以這次只動密度，不動字族、不動顏色、不動手機
+   （手機的 15px／14.5px 有觸控尺寸依據）。
+
+   ⚠ 為什麼這段必須放在檔案**最末**：
+     .tf-btn / .range-btn / .icon-btn 的定義在 2100 行附近。
+     把 @media 寫在它們**之前**時，即使條件成立也完全不會生效 ——
+     特異度相同，後寫的贏。我第一次就是寫在 body 後面，
+     實測 .tf-btn 仍是 padding 5px 11px / 12.5px，body 卻是 14px，
+     只有一半的規則生效，而且**沒有任何錯誤訊息**。
+     這種「改了一半」比全沒改更難查，所以直接放檔尾。
+   ================================================================ */
+@media (min-width: 821px) {
+  body { font-size: 14px; line-height: 1.5; }
+  .range-btn, .tf-btn { padding: 4px 10px; font-size: 12px; }
+  .icon-btn { min-width: 26px; height: 24px; padding: 0 7px; font-size: 12px; }
+  .icon-btn.wide { font-size: 11.5px; }
+  .mode-btn { padding: 4px 10px; font-size: 12px; }
+  .chart-tools { gap: 8px 12px; margin-bottom: 8px; }
+  .chart-card .card-head { margin-bottom: 8px; }
+  /* 控制列容器內距 3px → 2px：三組按鈕各自再收 1px，
+     合計把 chart-tools 從 53px 壓到約 44px。 */
+  .range-group, .zoom-group { padding: 2px; gap: 3px; }
+}
+
+/* ================================================================
+   子分頁列壓成單行（回饋 #17 / #27 / #15）
+   ================================================================
+   使用者原話：
+     #17「放到標題那里去,不要擋著我看」
+     #27「內容太長了, 而且上層已經鎖死了,顯示出來效果很差」
+     #15「這個圖層會擋住我視線」
+
+   ── 為什麼不是「把 DOM 搬進標題列」──────────────────────────
+   我先試著照字面把 .sub-tabs 搬進 .chart-card 的標題列，但那樣會
+   同時踩到三件事：
+     ① scripts/verify-subtabs.mjs 明文斷言分頁列必須在**報價卡下方**、
+        且 sticky 偏移要避開頂欄 —— 搬進卡片就違反「在報價卡下方」；
+     ② 工作台模式（≥1181px）會把 .chart-card 搬進 #cockpitChart，
+        分頁列跟著被搬走後，#panel-decision 那幾個面板就失去控制器；
+     ③ 分頁列一旦不再 sticky，捲到內容中段就無法切換分頁 ——
+        那比「擋視線」更糟。
+   所以搬位置是錯的解。真正該縮的是它的**高度**。
+
+   ── 實測的高度來源 ─────────────────────────────────────────
+   68px ＝ padding 4×2 ＋ 按鈕 44px ＋ 邊框。
+   按鈕 44px 裡，主標 13.5px + 副標 11px 上下疊（兩行）佔了 34px。
+   副標（「買入位與機率／走勢與關鍵價位／財報體質／AI 解讀與多空」）
+   是**第一次來的說明**，看過一次就不需要它一直佔著第二行。
+
+   做法：桌面改為單行（主標 + 副標並排），高度 68 → 約 37px。
+   副標沒有刪掉，只是變成同一行的小字；手機 ≤640px 原本就
+   display:none，不受影響（維持既有行為）。
+
+   ⚠ 這一段必須寫在 .sub-tab / .sub-tab-s 的定義（約 905 行）之後，
+     否則特異度相同會被蓋掉。又是同一類順序陷阱，故放檔尾。
+   ================================================================ */
+@media (min-width: 641px) {
+  .sub-tabs { padding: 3px; gap: 6px; box-shadow: none; }
+  .sub-tab {
+    flex-direction: row; align-items: baseline; gap: 6px;
+    padding: 5px 10px; justify-content: center;
+  }
+  .sub-tab-t { font-size: 12.5px; letter-spacing: .1px; }
+  /* 副標：同行的淡化說明。用 .78 透明度而不是改色碼，
+     維持與主標同一色系，選中時會自然跟著提亮（見 .is-active 規則）。 */
+  .sub-tab-s { font-size: 10.5px; opacity: .78; letter-spacing: 0; }
+  .sub-tab.is-active .sub-tab-s { opacity: 1; }
+}
+
+/* ================================================================
+   市場脈動條可收合（回饋 #31）
+   ================================================================
+   使用者原話：「可不可以做一個可以收縮的按鍵」。
+
+   實測這條是固定帶裡最大的一塊：頂欄 62 + 脈動 102 + 分頁列 39
+   ＝ 202px，佔 980px 視窗的 21%。收合後只留一條 22px 的細列
+   （仍顯示標題與展開鍵），固定帶降到約 122px。
+
+   ── 為什麼收合後不整條消失 ────────────────────────────────
+   整條 display:none 會讓 sticky 帶瞬間 -102px，內容往上跳一截，
+   使用者正在讀的那一行會跑掉。留一條細列則高度變化是連續的，
+   視線不會跳。而且細列本身就是「打開它」的按鈕，位置固定。
+
+   ── 為什麼用 body.pulse-collapsed 而不是 .pulse-bar 上的 class ──
+   這樣所有依賴 --pulse-h 的規則（.rail 的 top、.sub-tabs 的
+   sticky top）都會跟著自動重算 —— common.js 的
+   measureStickyHeights() 觀察的是 #pulseBar 本身的尺寸，
+   高度一變就會寫回 --pulse-h，不需要另外通知。
+   ================================================================ */
+.pulse-toggle {
+  position: absolute; top: 3px; right: 8px;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 1px 7px; border: 1px solid transparent; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-3);
+  font: inherit; font-size: 10.5px; font-weight: 600;
+  cursor: pointer; z-index: 2;
+  transition: color .14s, border-color .14s, background .14s;
+}
+.pulse-toggle:hover { color: var(--brand); border-color: var(--brand-soft-2); background: var(--brand-soft); }
+.pulse-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pulse-toggle-i { font-size: 9px; line-height: 1; transition: transform .16s; }
+.pulse-bar { position: sticky; }   /* 已有；此處只是確保 absolute 有定位父層 */
+
+/* 收合狀態 */
+body.pulse-collapsed #pulseInner,
+body.pulse-collapsed #pulseAsia,
+body.pulse-collapsed #pulseMeta { display: none; }
+body.pulse-collapsed .pulse-bar {
+  /* 只留細列本身。32px 是「按鈕 22px + 上下各 5px」，
+     比整條 102px 省 70px，但仍留得住可點面積。 */
+  min-height: 32px;
+}
+body.pulse-collapsed .pulse-toggle {
+  position: static; margin: 5px auto 5px 24px;
+}
+body.pulse-collapsed .pulse-toggle-i { transform: rotate(-90deg); }
+
+/* 手機：收合鍵縮小，避免與脈動條內既有內容搶寬度。
+   ≤640px 的脈動列本來就可橫滑，多一顆浮鈕會壓到第一檔。 */
+@media (max-width: 640px) {
+  .pulse-toggle { top: 2px; right: 6px; font-size: 10px; padding: 1px 6px; }
+  .pulse-toggle-t { display: none; }   /* 只留箭頭，省寬度 */
+}

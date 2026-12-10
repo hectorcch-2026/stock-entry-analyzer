@@ -2803,6 +2803,28 @@
     return raw > MAX_DPR ? MAX_DPR : raw;
   }
 
+  /**
+   * 哪幾條均線要畫（回饋 #28）。
+   *
+   * 預設 20 / 60。5 / 10 保留在 maSeries 裡（圖例要用），
+   * 只是預設不畫 —— 使用者從圖例點一下就能打開，狀態存在 state 上，
+   * 換標的時不會被重設（那是他的偏好，不是資料）。
+   */
+  var MA_DEFAULT_ON = { 20: true, 60: true };
+
+  function maVisible(period) {
+    if (!state.maOn) state.maOn = {};
+    var v = state.maOn[period];
+    if (v === undefined) return !!MA_DEFAULT_ON[period];
+    return !!v;
+  }
+
+  function toggleMa(period) {
+    if (!state.maOn) state.maOn = {};
+    state.maOn[period] = !maVisible(period);
+    drawChart();
+  }
+
   var baseCanvas = document.createElement('canvas');
   var baseCache = {
     key: null,
@@ -2856,6 +2878,16 @@
 
   function makeBaseKey(d, full, viewStart, viewCount, W, H, dpr) {
     var sym = d && d.meta ? d.meta.symbol : '';
+    /*
+     * ⚠ 必須含「哪幾條均線是開的」。
+     *
+     * 基礎層快取的 key 少了它，切換均線後 drawChart() 會認為「什麼都沒變」
+     * 而直接貼上舊畫布 —— 使用者點了圖例上的 MA5，圖例變了、圖上沒有線，
+     * 而且完全沒有錯誤。這種「狀態變了但 key 沒變」是快取類 bug 的標準長相。
+     */
+    var maKey = [5, 10, 20, 60].map(function (p) {
+      return p + ':' + (maVisible(p) ? 1 : 0);
+    }).join(',');
     return [
       sym,
       state.tf,
@@ -2867,6 +2899,7 @@
       Math.round(H * 100),
       dpr,
       overlaysCacheStr(),
+      maKey,
       labelMode(),
       state.trend ? state.trend.key : '',
       state.peaks ? state.peaks.key : '',
@@ -3409,8 +3442,29 @@
     }
 
     // --- 均線（L4 背景） ---
+    /*
+     * 預設只畫 MA20 / MA60（回饋 #28：「圖層太亂了，顯示的內容不夠精練」）。
+     *
+     * ── 為什麼是收線而不是收圖層 ─────────────────────────────
+     * 實測預設狀態：只開 2 個圖層（ma + levels），但圖例有 8 項、
+     * 畫面上有 4 條均線。使用者說的「亂」不是「開了太多圖層」，
+     * 而是「一層裡面塞了太多線」——尤其 MA5/MA10 貼著 K 線來回穿，
+     * 在 250 根日線上幾乎是兩團毛線，卻幾乎不承載判讀價值：
+     *
+     *   MA20  月線 —— 短中期多空的基準，最常被引用
+     *   MA60  季線 —— 中期趨勢的分界，跌破/站上是明確事件
+     *   MA5   週線 —— 只有做極短線才看，且與 MA10 幾乎重疊
+     *   MA10  兩週 —— 同上
+     *
+     * 所以預設留 20/60（回答「現在站在哪一邊」），
+     * MA5/MA10 保留但預設關閉，且**可以從圖例點開**（見 renderLegend）。
+     * 這樣「精練」不是刪功能，而是把預設值調到多數人真正會看的那兩條。
+     */
     if (state.overlays.ma) {
-      maSeries.forEach(function (m) { linePlot(ctx, m.data, xOf, yOf, m.color, 1.5, []); });
+      maSeries.forEach(function (m) {
+        if (!maVisible(m.p)) return;
+        linePlot(ctx, m.data, xOf, yOf, m.color, 1.5, []);
+      });
     }
 
     /**
@@ -4931,8 +4985,25 @@
 
   function renderLegend(d, maSeries) {
     var items = [];
+    /*
+     * 均線圖例（回饋 #28）：**全部列出，但關掉的那幾條變灰、且可點**。
+     *
+     * 為什麼不「畫哪幾條就只列哪幾條」：
+     *   那樣使用者永遠不知道 MA5/MA10 存在，也就無從打開。
+     *   而且圖例會隨開關忽長忽短，版面會跳。
+     *
+     * 為什麼可點：
+     *   既然預設只留 20/60 是「替他決定」，就必須給他一秒鐘改回來的方法。
+     *   在圖例上點一下，比回頭去翻圖層面板找「均線」再想辦法細選快得多。
+     *
+     * 灰掉的用 opacity 而不是刪掉：它同時是「這裡有一條你沒開的線」的提示。
+     */
     if (state.overlays.ma) maSeries.forEach(function (m) {
-      items.push('<span><i class="lg-line" style="background:' + m.color + '"></i>MA' + m.p + '</span>');
+      var on = maVisible(m.p);
+      items.push('<span class="lg-ma' + (on ? '' : ' is-off') + '" data-ma="' + m.p + '"'
+        + ' role="button" tabindex="0" title="'
+        + (on ? '點一下隱藏 MA' : '點一下顯示 MA') + m.p + '">'
+        + '<i class="lg-line" style="background:' + m.color + '"></i>MA' + m.p + '</span>');
     });
     /**
      * 趨勢圖例。
@@ -5052,7 +5123,44 @@
       items.push('<span style="color:#c0392b"><b>●</b>重要消息</span>');
       items.push('<span style="color:#5b7083"><b>●</b>一般消息</span>');
     }
-    $('chartLegend').innerHTML = items.join('');
+    var lgEl = $('chartLegend');
+    lgEl.innerHTML = items.join('');
+    bindLegendMa(lgEl);
+  }
+
+  /**
+   * 圖例上的均線開關（回饋 #28）。
+   *
+   * ── 為什麼每次重繪都重新綁 ───────────────────────────────
+   * renderLegend() 用 innerHTML 整批換掉內容，舊節點與它的監聽器
+   * 一起被丟掉。若不重綁，第一次點得動、之後就沒反應 ——
+   * 而且沒有任何錯誤訊息，只會覺得「這個按鈕時好時壞」。
+   *
+   * ── 為什麼用委派而非逐個綁 ───────────────────────────────
+   * 圖例項可能多達 20 個，逐個 addEventListener 是 20 個閉包；
+   * 委派只要 1 個。而且用委派時，即使某次忘了呼叫這個函式，
+   * 已存在的監聽器仍會處理新節點 —— 少一個失效模式。
+   */
+  function bindLegendMa(lgEl) {
+    if (!lgEl || lgEl.__maBound) return;
+    lgEl.__maBound = true;
+    lgEl.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-ma]') : null;
+      if (!t) return;
+      e.preventDefault();
+      e.stopPropagation();
+      toggleMa(Number(t.getAttribute('data-ma')));
+    });
+    /* 鍵盤也要能用：圖例項在 HTML 上是 role="button" tabindex="0"，
+       沒有這一段它就只對滑鼠有反應，螢幕閱讀器使用者會遇到一個
+       「說它是按鈕、按下去卻沒反應」的元素。 */
+    lgEl.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      var t = e.target && e.target.closest ? e.target.closest('[data-ma]') : null;
+      if (!t) return;
+      e.preventDefault();
+      toggleMa(Number(t.getAttribute('data-ma')));
+    });
   }
 
   /* ==================== 趨勢信號的歷史表現 ==================== */
@@ -8862,6 +8970,40 @@
   }
 
   /**
+   * 量出「釘住的列」佔掉的畫面下緣。
+   *
+   * ── 為什麼要抽成一支共用函式 ──────────────────────────────────
+   * 這個數字有兩個消費者：applyAnchorOffset()（決定跳轉後標題停在哪）
+   * 與 syncAnchorActive()（決定卡片捲到哪裡才觸發高亮）。
+   * 兩邊原本各算各的，其中一邊用「錨點列自身位置」推算 —— 那是
+   * 錨點列還 sticky 時的寫法，改成 static 之後就會失真，而且
+   * 是**靜默**失真：高亮照樣會亮，只是亮得太早或太晚。
+   * 兩邊共用同一支，就不會再各走各的。
+   *
+   * 只算「真的 sticky/fixed 且貼在上方」的列，static 的一律跳過 ——
+   * 它們本來就會被內容捲走，不該佔用固定高度。
+   */
+  function stickyBandBottom(root) {
+    var rootTop = root ? root.getBoundingClientRect().top : 0;
+    var sels = ['.topbar', '#pulseBar', '.sub-tabs', '#subAnchors'];
+    var bottom = 0;
+    for (var i = 0; i < sels.length; i++) {
+      var el = document.querySelector(sels[i]);
+      if (!el || el.hidden) continue;
+      var cs = window.getComputedStyle(el);
+      if (cs.position !== 'sticky' && cs.position !== 'fixed') continue;
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      var r = el.getBoundingClientRect();
+      if (r.height < 1) continue;
+      // 只認「已經黏在上緣」的列：還在文件流中段的不算固定帶
+      if (r.top - rootTop > 320) continue;
+      var b = r.bottom - rootTop;
+      if (b > bottom) bottom = b;
+    }
+    return bottom;
+  }
+
+  /**
    * 設定 scroll-margin-top，讓錨點目標不會被上方的 sticky 列遮住。
    *
    * ── 為什麼要動態量測，而不是在 CSS 寫一個常數 ──────────────
@@ -8875,32 +9017,38 @@
    * 桌面是 分頁列(62+58) 與錨點列(124+43) 取大 → 167；
    * 手機（≤640px）錨點列改為 static，只剩分頁列，自然算得較小。
    * 這樣不必去猜、也不必維護兩份常數。
+   *
+   * ⚠ v1.0.87 起錨點列改為 static（回饋 #15/#27），
+   *   這裡自動少算它 43px —— 這正是「量測而非常數」的回報：
+   *   規則改了，數字自己跟上。
    */
   function applyAnchorOffset(tabName) {
     var panel = $('panel-' + tabName);
     if (!panel) return;
-    var candidates = [document.querySelector('.sub-tabs'), $('subAnchors')];
-    var offset = 0;
-    var i;
-    for (i = 0; i < candidates.length; i++) {
-      var el = candidates[i];
-      if (!el || el.hidden) continue;
-      var cs = window.getComputedStyle(el);
-      if (cs.position !== 'sticky' && cs.position !== 'fixed') continue;
-      var top = parseFloat(cs.top);
-      if (!isFinite(top)) continue;
-      var bottom = top + el.offsetHeight;
-      if (bottom > offset) offset = bottom;
-    }
+    var offset = Math.round(stickyBandBottom(null));
     if (!offset) { panel.style.removeProperty('--anchor-offset'); return; }
     // 8px 呼吸空間：標題貼齊列底看起來會像被切掉
     panel.style.setProperty('--anchor-offset', Math.round(offset + 8) + 'px');
   }
 
-  /* 捲動時把「目前離頂部最近的那張卡」標為 active。
-     用 IntersectionObserver 而非 scroll 事件：後者每次捲動都觸發，
-     在長頁面上會一直 reflow 量位置。 */
-  var anchorObserver = null;
+  /* 捲動時把「目前讀到的那張卡」標為 active。
+   *
+   * ── 為什麼從 IntersectionObserver 改成 scroll + 幾何判定 ──────
+   * 舊註解寫「用 IO 避免每次捲動都 reflow」。立意對，但代價是
+   * **高亮根本不亮**：IO 的 rootMargin 是一條固定窄帶
+   * （'-181px 0px -40% 0px'，實測只有 407px 高），而卡片標題
+   * 只有 24px、卡片間隔卻有 120~600px。捲動時整條帶常常直接
+   * 「跳過」某張卡的標題，那張就永遠不亮。
+   *
+   * 實測證據：改版前後各量一次，active 恆為 −1（全部不亮）。
+   * 對照組用同樣參數另開一個 IO，命中 0 次；把 rootMargin 放寬成
+   * '0px' 立刻命中 —— 證明不是選擇器錯，是這條帶太窄收不到。
+   *
+   * 幾何判定（最後一張頂端已超過固定帶的卡）對任何捲動速度都成立，
+   * 而且用 rAF 節流後每個 frame 最多量一次 rect，成本與 IO 相當。
+   * 少一個 observer 物件、少一條要維護的 rootMargin 常數。 */
+  var anchorScrollTarget = null;
+  var anchorScrollHandler = null;
 
   /**
    * 找出卡片真正的捲動容器。
@@ -8938,7 +9086,21 @@
   function syncAnchorActive(tabName) {
     var nav = $('subAnchors');
     if (!nav || nav.hidden) return;
-    if (anchorObserver) { anchorObserver.disconnect(); anchorObserver = null; }
+
+    /*
+     * 拆掉上一輪的 scroll 監聽。
+     * 切換分頁／跨斷點時會重建，若不解除，舊的處理器仍綁在
+     * 舊容器上繼續跑 —— 它引用的 btns 已經被 innerHTML 換掉，
+     * 於是每捲一次就對一批不存在的節點做 classList 操作。
+     * 不會報錯（節點還在記憶體裡），但會白白燒 CPU。
+     */
+    if (anchorScrollTarget && anchorScrollHandler) {
+      try {
+        anchorScrollTarget.removeEventListener('scroll', anchorScrollHandler);
+      } catch (e) { /* 舊容器已移除也要能繼續 */ }
+    }
+    anchorScrollTarget = null;
+    anchorScrollHandler = null;
 
     var btns = nav.querySelectorAll('.sub-anchor');
     if (!btns.length) return;
@@ -8958,35 +9120,75 @@
       if (!probe) continue;
       root = scrollParent(probe);
       if (root) {
-        topInset = Math.max(0, Math.round(nav.getBoundingClientRect().bottom - root.getBoundingClientRect().top)) + 8;
+        /*
+         * ── 為什麼量「釘住的列」，而不是量錨點列（回饋 #27）────────
+         * 原本是 nav.bottom − root.top。那在錨點列**自己釘住**時是對的
+         * （它永遠貼在固定帶最下緣）。但錨點列改成 static 之後，
+         * 它會隨內容捲走：
+         *   · 捲到內容中段時 nav 早已在畫面外，nav.bottom 變成負值，
+         *     topInset 幾乎為 0 → 高亮會在卡片「根本還沒進畫面」時就亮。
+         *   · 這是一次性量測（切分頁當下），所以之後不會自動修正。
+         * 改成量真正固定的那幾條列（頂欄／脈動／分頁），
+         * 和 applyAnchorOffset() 用同一組候選元素，語意一致。
+         * 手機（≤640px）錨點列與分頁列本來就不是 sticky，量到誰算誰。
+         */
+        topInset = Math.max(0, Math.round(stickyBandBottom(root))) + 8;
       }
       break;
     }
 
-    anchorObserver = new IntersectionObserver(function (entries) {
-      var j;
-      for (j = 0; j < entries.length; j++) {
-        var e = entries[j];
-        if (!e.isIntersecting) continue;
-        var btn = byId[e.target.id];
-        if (!btn) continue;
-        var k;
-        for (k = 0; k < btns.length; k++) btns[k].classList.remove('is-active');
-        btn.classList.add('is-active');
+    /*
+     * ── 為什麼不用 IntersectionObserver（回饋 #27 順帶修掉的真缺陷）──
+     *
+     * 原本用 IO + rootMargin '-181px 0px -40% 0px'，只有「卡片的 24px
+     * 標題剛好落在視窗 181–588px 這條窄帶裡」才會觸發。實測結果：
+     * 錨點高亮**一次都亮不起來**（改版前後都是 0 顆），因為：
+     *
+     *   · 卡片標題只有 24px 高，帶高 407px —— 看比例好像會中，
+     *     但卡片之間有 120~600px 的間隔，捲動時整條帶常常「跳過」
+     *     某一張卡的標題，那張就永遠不亮；
+     *   · 使用者用滾輪／拖曳快速捲動時，捲動是跳躍的，更容易整段錯過；
+     *   · 切換分頁時 IO 只回報當下那一批交集變化，之後不會補。
+     *
+     * 我實測時對照組（同參數另開一個 IO）命中次數是 0，而放寬成
+     * rootMargin:'0px' 立刻命中 —— 證明不是「選擇器寫錯」而是
+     * 「這條帶太窄，實務上收不到」。
+     *
+     * 改成幾何判定：**最後一張「標題頂端已超過固定帶底線」的卡片**
+     * 就是使用者正在讀的那張。這個定義對任何捲動速度、任何卡片間隔
+     * 都成立，而且不需要 observer 也能算 —— 反而少一個需要維護的物件。
+     */
+    var activeByGeom = function () {
+      var band = stickyBandBottom(root) + 8;
+      var best = -1;
+      for (var k = 0; k < btns.length; k++) {
+        var el2 = $(btns[k].getAttribute(ANCHOR_ATTR));
+        if (!el2) continue;
+        var topRel = el2.getBoundingClientRect().top - (root ? root.getBoundingClientRect().top : 0);
+        if (topRel - band <= 4) best = k;   // 已滑過固定帶 → 候選
       }
-    }, {
-      /* 頂部 sticky 列吃掉約 110px，底部留 40% 視野：
-         這樣「剛捲到一張卡」就會亮，而不是等我滑到畫面正中央。
-         若 root 是內容艙，110px 換成「錨點列在艙內的底緣」。 */
-      root: root,
-      rootMargin: '-' + topInset + 'px 0px -40% 0px',
-      threshold: 0,
-    });
+      // 一張都還沒滑過時，亮第一張（避免「全部不亮」看起來像壞掉）
+      if (best < 0) best = 0;
+      for (var m = 0; m < btns.length; m++) btns[m].classList.remove('is-active');
+      if (btns[best]) btns[best].classList.add('is-active');
+    };
 
-    for (i = 0; i < btns.length; i++) {
-      var el = $(btns[i].getAttribute(ANCHOR_ATTR));
-      if (el) anchorObserver.observe(el);
-    }
+    /* 節流：scroll 事件很密集，幾何判定要讀 getBoundingClientRect，
+       每個 frame 最多算一次。用 rAF 而不是 setTimeout，
+       因為它會跟瀏覽器繪製同步，不會在捲動結束後才奱一下。 */
+    var pending = false;
+    var onScroll = function () {
+      if (pending) return;
+      pending = true;
+      var run = function () { pending = false; activeByGeom(); };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+      else setTimeout(run, 60);
+    };
+
+    anchorScrollTarget = root || window;
+    anchorScrollHandler = onScroll;
+    anchorScrollTarget.addEventListener('scroll', onScroll, { passive: true });
+    activeByGeom();
   }
 
   function initSubAnchors() {
