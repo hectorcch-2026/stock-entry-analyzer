@@ -986,6 +986,18 @@
             <button type="button" class="range-btn" data-range="2y">2 年</button>
             <button type="button" class="range-btn" data-range="5y">5 年</button>
           </div>
+          <!-- 副圖快速開啟（WB-20261210-01 · P0，規格 §4.1）。
+               為何是「晶片」而不是下拉選單：這幾顆是常用切換，
+               每次都要開選單再選一次，比直接點多兩步。
+               三顆常用（MACD／RSI／KDJ）直接在列上，其餘收進「更多」。
+               ⚠ 這裡刻意**不帶 data-overlay**：副圖不是圖層，
+                 #chartLayersCount 的分母仍是 5，與四工具模式互不干擾。 -->
+          <div class="range-group sub-group" id="subChartBar" role="group" aria-label="副圖指標">
+            <button type="button" class="sub-add" data-sub-add="MACD" title="加入 MACD 副圖（12,26,9）">+ MACD</button>
+            <button type="button" class="sub-add" data-sub-add="RSI" title="加入 RSI 副圖（14，含 70/30 參考線）">+ RSI</button>
+            <button type="button" class="sub-add" data-sub-add="KDJ" title="加入 KDJ 副圖（9,3,3）">+ KDJ</button>
+            <button type="button" class="sub-add sub-add-more" id="subMore" title="更多副圖指標（成交量／成交金額／OBV／BIAS）" aria-haspopup="true" aria-expanded="false">更多 ▾</button>
+          </div>
           <div class="zoom-group" id="zoomBar" role="group" aria-label="縮放、平移、AI 分析與全螢幕">
             <button type="button" class="icon-btn" id="zoomIn" title="放大（滾輪上／+）" aria-label="放大">＋</button>
             <button type="button" class="icon-btn" id="zoomOut" title="縮小（滾輪下／−）" aria-label="縮小">－</button>
@@ -1162,6 +1174,17 @@
         </div>
         <div class="chart-tooltip" id="chartTooltip" hidden></div>
       </div>
+      <!-- 副圖堆疊（WB-20261210-01 · P0）。
+           為什麼放在 .chart-wrap **外面**而不是裡面：
+           #priceChart 是 height:100%，在 .chart-wrap 內再塞副圖會讓
+           內容高度變成「主圖 100% + 副圖」，往下溢出並被其他元素蓋住
+           —— 本專案在 v1.0.89 的迷你導覽條就踩過這個坑（往下溢出 34px，
+           正好被 11px 的 splitter 蓋掉，看得見但完全不能拖）。
+           放在外面，主圖高度由原規則決定，副圖是「額外增加的高度」，
+           不與任何既有幾何契約衝突。
+           hidden 由 chart-sub.js 依「有幾層」自行切換：
+           沒有副圖時這一塊不佔位，版面與原本完全一致。 -->
+      <div class="sub-stack" id="subChartStack" hidden aria-label="副圖技術指標"></div>
       <!-- 手勢說明。這一行的內容必須與實際綁定的行為逐字一致：
            寫錯一行，使用者就會照著做錯事，然後以為功能壞了。
            v1.0.72 的手勢分工：
@@ -3414,6 +3437,21 @@
      那個判斷式會靜默跳過 —— 導覽條永遠空白，而 console 完全乾淨
      （因為有 typeof 守衛）。這正是本專案反覆踩到的「靜默失敗」。 -->
 <script src="/chart-nav.js"></script>
+<!-- 副圖技術指標（WB-20261210-01 · P0）。
+     純計算模組，只提供 window.ChartSub，不碰 DOM。
+     ⚠ 必須在 app.js 之前：app.js 的副圖堆疊在 drawChart 內呼叫
+     SA.ChartSub.DEFS[...].calc()。順序顛倒時 window.ChartSub 是 undefined，
+     而 app.js 有 typeof 守衛 —— 於是副圖「一層都開不起來」，
+     console 完全乾淨，看起來像「這個功能還沒做」。
+     也必須在 range-analysis.js 之後（它同樣吃 state.kline 的 candles），
+     並排在 chart-nav.js **之後**：副圖要讀 nav 的可視區間做 X 軸同步
+     （WB-20261210-01 合併時確認的順序，勿對調）。 -->
+<script src="/chart-sub.js"></script>
+<!-- 手動畫線與標註（WB-20261210-01 · P0）。同樣必須在 app.js 之前：
+     app.js 的 drawChart 會呼叫 window.ChartDraw.paint() 疊在主圖之上。
+     若本檔未載入，畫線「畫了看不到、也存不進 localStorage」，
+     而 typeof 守衛會讓 console 保持乾淨。 -->
+<script src="/chart-draw.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
 

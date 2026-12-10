@@ -1896,6 +1896,13 @@ const SHELL_ASSETS = [
      ⚠ 載入順序：必須在 app.js 之前 —— app.js 的 applyAnalyzeData
      會呼叫 SA.rangeAnalysis.setSymbol()，本檔未載入時那個通知會落空。 */
   '/range-analysis.js',
+  /* 副圖技術指標（WB-20261210-01 · P0）。
+     必須預快取，且漏收的後果特別隱蔽：
+     app.js 的副圖堆疊有 typeof 守衛，取不到 window.ChartSub 時
+     不會報錯，只是「每一層副圖都開不起來」——
+     使用者看到的是「+ MACD 按了沒反應」，而不是「資產載入失敗」。
+     這正是本專案最不想再遇到的那類靜默失敗。 */
+  '/chart-sub.js',
   /* 計量參數（雙棲模組，v1.0.50）。
      與 trend-core / peak-core 同級：前端要用它才能在框選放開的
      瞬間算出數字（不等網路），伺服器用同一份算給 AI 引用。

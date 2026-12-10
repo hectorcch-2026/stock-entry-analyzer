@@ -3047,6 +3047,10 @@
          看起來完全正常。但只要重新整理或換回同一檔（命中快取），
          消息點就會整批消失，而圖層按鈕仍是亮的。 */
       drawNewsLayer(ctx, full, viewStart, viewCount);
+      /* 快取命中也要推 geom 給副圖：快取的是「主圖底圖」，
+         副圖不在那張 canvas 裡。漏這一行 → 平移/縮放後副圖
+         會停在上一幀的座標系（看起來像慢慢錯開，不會報錯）。 */
+      redrawSub();
       drawHoverCrosshair(ctx, baseCache.geom);
       /* 圖例也要在早退分支補畫。
          原本這裡直接 return，renderLegend() 只在重建基礎層時被叫到，
@@ -3858,6 +3862,8 @@
       return { tier: m.tier, label: m.label, v: m.v };
     });
     $('priceChart').__geom = state.chartGeom;
+    /* 主圖這一幀畫完，把座標系推給副圖（唯一的同步點）。 */
+    redrawSub();
 
     // --- 成交量 ---
     if (showVol) {
@@ -7779,6 +7785,164 @@
     });
   }
 
+  /* ==================== 副圖指標（WB-20261210-01 · P0）==================== */
+
+  /**
+   * 讓副圖與主圖同步重繪。
+   *
+   * 這是整個副圖功能**唯一**的繪製入口，所有會改變主圖座標系的操作
+   * （平移、縮放、切週期、換區間、換標的）都必須經過這裡或 drawChart。
+   * 分散在各處直接呼叫 drawSub 的話，只要漏一處，副圖就會停在
+   * 上一幀的座標 —— 症狀是「拖久了副圖跟主圖錯開」，而且不會報錯。
+   */
+  function redrawSub() {
+    if (!SA.chartSub || !state.chartGeom) return;
+    var d = state.data;
+    if (!d) return;
+    var bars = null;
+    try {
+      bars = window.ChartSub.normalizeBars(state.chartGeom.full);
+    } catch (e) {
+      bars = null;
+    }
+    if (!bars) return;
+    /*
+     * 有 hover 時走 syncCrosshair（它會先重畫各層、再畫同一條垂直線），
+     * 沒有 hover 時走單純的 render。
+     *
+     * 刻意做成 if/else 而不是「先 render 再 syncCrosshair」——
+     * 後者會把每一層畫兩次（副圖最多 3 層 × 每次 hover 移動），
+     * 而 hover 是最頻繁的路徑，浪費會直接反映在拖曳的滑順度上。
+     */
+    if (state.hoverIndex != null && SA.chartSub.syncCrosshair) {
+      SA.chartSub.syncCrosshair(state.chartGeom, state.hoverIndex);
+    } else {
+      SA.chartSub.render(state.chartGeom, bars);
+    }
+  }
+
+  /** 依「目前開了哪些副圖」更新快速晶片的可用狀態 */
+  function syncSubButtons() {
+    var bar = $('subChartBar');
+    if (!bar || !SA.chartSub) return;
+    var active = SA.chartSub.activeKeys();
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-sub-add]'), function (b) {
+      var key = b.getAttribute('data-sub-add');
+      var on = active.indexOf(key) >= 0;
+      b.classList.toggle('is-on', on);
+      /* 已開著的指標把鈕改文案，比「按了才說已經開了」更早一步 */
+      var label = (window.ChartSub.DEFS[key] || {}).label || key;
+      b.textContent = (on ? '✓ ' : '+ ') + label;
+    });
+    var cap = window.ChartSub.maxLayers();
+    bar.setAttribute('data-sub-active', String(active.length));
+    bar.setAttribute('data-sub-cap', String(cap));
+    var more = $('subMore');
+    if (more) {
+      more.textContent = '更多 ▾（' + active.length + '/' + cap + '）';
+    }
+  }
+
+  /** 點 ⚙ 就地展開參數編輯器（不彈窗，避免遮住圖表） */
+  function openSubParams(idx, btn) {
+    var layers = SA.chartSub.layers();
+    var layer = layers[idx];
+    if (!layer) return;
+    var head = btn.parentNode && btn.parentNode.parentNode;
+    if (!head) return;
+
+    /* 已經開著就關掉（再點一次 ⚙ 是「取消」） */
+    var existing = head.querySelector('.sub-params');
+    if (existing) { existing.parentNode.removeChild(existing); return; }
+
+    var editor = window.ChartSub.buildParamEditor(layer);
+    if (!editor) { setStatus('這個指標沒有可調參數'); return; }
+
+    var apply = document.createElement('button');
+    apply.type = 'button';
+    apply.className = 'sub-btn sub-param-apply';
+    apply.textContent = '套用';
+    apply.addEventListener('click', function () {
+      var params = {};
+      Array.prototype.forEach.call(editor.querySelectorAll('[data-sub-pkey]'), function (inp) {
+        var key = inp.getAttribute('data-sub-pkey');
+        var n = parseFloat(inp.value);
+        if (isFinite(n) && n > 0) params[key] = Math.round(n);
+      });
+      SA.chartSub.setParams(idx, params);
+      redrawSub();
+      if (editor.parentNode) editor.parentNode.removeChild(editor);
+    });
+    editor.appendChild(apply);
+    head.appendChild(editor);
+  }
+
+  /** 「更多」選單：其餘 4 個指標 */
+  function openSubMenu(anchor) {
+    var old = document.getElementById('subMenu');
+    if (old) { old.parentNode.removeChild(old); return; }   /* 再點一次收起 */
+
+    var menu = document.createElement('div');
+    menu.className = 'sub-menu';
+    menu.id = 'subMenu';
+
+    var rest = [];
+    window.ChartSub.KEYS.forEach(function (k) {
+      if (['MACD', 'RSI', 'KDJ'].indexOf(k) < 0) rest.push(k);
+    });
+
+    rest.forEach(function (key) {
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'sub-menu-item';
+      item.setAttribute('data-sub-add', key);
+      var on = SA.chartSub.activeKeys().indexOf(key) >= 0;
+      item.textContent = (on ? '✓ ' : '') + window.ChartSub.DEFS[key].label;
+      if (on) item.classList.add('is-on');
+      menu.appendChild(item);
+    });
+
+    document.body.appendChild(menu);
+    /* 定位在「更多」鈕下方；用 fixed + getBoundingClientRect，
+       不用 offsetTop —— 後者會被 scroll 容器影響，選單會飄走。 */
+    var r = anchor.getBoundingClientRect();
+    menu.style.position = 'fixed';
+    menu.style.top = (r.bottom + 4) + 'px';
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 150)) + 'px';
+    anchor.setAttribute('aria-expanded', 'true');
+
+    function close() {
+      if (menu.parentNode) menu.parentNode.removeChild(menu);
+      if (anchor.setAttribute) anchor.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('click', onDoc, true);
+      document.removeEventListener('keydown', onKey, true);
+    }
+    function onDoc(ev) {
+      if (menu.contains(ev.target) || anchor.contains(ev.target)) return;
+      close();
+    }
+    function onKey(ev) {
+      if (ev.key === 'Escape') close();
+    }
+    document.addEventListener('click', onDoc, true);
+    document.addEventListener('keydown', onKey, true);
+
+    menu.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-sub-add]');
+      if (!b) return;
+      var key = b.getAttribute('data-sub-add');
+      if (SA.chartSub.canAdd(key)) {
+        SA.chartSub.add(key);
+        redrawSub();
+      } else if (SA.chartSub.activeKeys().indexOf(key) >= 0) {
+        setStatus('「' + window.ChartSub.DEFS[key].label + '」已經開著了');
+      } else {
+        setStatus('最多同時顯示 ' + window.ChartSub.maxLayers() + ' 個副圖');
+      }
+      close();
+    });
+  }
+
   /* ==================== 時間區間切換 ==================== */
   /**
    * 為什麼需要打 API 而不是只切前端：
@@ -9622,6 +9786,73 @@
         if (!id) { openGroupEditor(); return; }
         applyMode(id);
       });
+    }
+
+    /* ---------------- 副圖指標（WB-20261210-01 · P0）----------------
+     *
+     * ── 同樣用事件委派，理由與上面的 .range-btn 完全相同 ──────────
+     * 副圖堆疊的每一層標題列都是**動態生成**的（開啟/關閉/調序都會重建）。
+     * 對每一顆按鈕逐個 addEventListener，重建後的新按鈕就沒有監聽器
+     * —— 而且要點一次才會發現。這個坑本檔已經踩過兩次
+     * （renderRangeButtons、四工具模式列），不踩第三次。
+     *
+     * ── 為什麼副圖自己重繪而不是叫 drawChart 重畫 ────────────────
+     * 副圖只依賴主圖算好的 geom。主圖沒變時重畫主圖是純浪費
+     * （baseCache 會命中，但整個 drawChart 流程仍要跑一次）。
+     * 但**主圖重繪時一定要把 geom 推給副圖**，否則平移後副圖會停在
+     * 上一幀的座標系，看起來像「副圖跟主圖慢慢錯開」。
+     */
+    var subStackHost = $('subChartStack');
+    if (subStackHost && window.ChartSub && window.ChartSub.Stack) {
+      SA.chartSub = window.ChartSub.Stack.mount(subStackHost, function () {
+        syncSubButtons();
+      });
+
+      /* 開啟 / 關閉 / 調序 / 改參數：全部走委派 */
+      subStackHost.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sub-act]') : null;
+        if (!btn || !subStackHost.contains(btn)) return;
+        var act = btn.getAttribute('data-sub-act');
+        var idx = parseInt(btn.getAttribute('data-sub-idx'), 10);
+        if (isNaN(idx)) return;
+
+        if (act === 'close') {
+          SA.chartSub.remove(idx);
+        } else if (act === 'up') {
+          SA.chartSub.move(idx, -1);
+        } else if (act === 'down') {
+          SA.chartSub.move(idx, 1);
+        } else if (act === 'params') {
+          openSubParams(idx, btn);
+        }
+      });
+
+      /* 快速晶片：+ MACD / + RSI / + KDJ / 更多 */
+      var subBar = $('subChartBar');
+      if (subBar) {
+        subBar.addEventListener('click', function (ev) {
+          var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sub-add]') : null;
+          if (btn) {
+            var key = btn.getAttribute('data-sub-add');
+            if (!SA.chartSub.canAdd(key)) {
+              if (SA.chartSub.activeKeys().indexOf(key) >= 0) {
+                toast('「' + (window.ChartSub.DEFS[key] || {}).label + '」已經開著了');
+              } else {
+                toast('最多同時顯示 ' + window.ChartSub.maxLayers() + ' 個副圖');
+              }
+              return;
+            }
+            SA.chartSub.add(key);
+            redrawSub();
+            return;
+          }
+          var more = ev.target && ev.target.closest ? ev.target.closest('#subMore') : null;
+          if (more) openSubMenu(more);
+        });
+      }
+
+      syncSubButtons();
+      redrawSub();
     }
 
     /* ---------------- 時間區間切換 ----------------
