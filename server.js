@@ -261,6 +261,104 @@ function sendError(res, status, code, message, hint) {
 }
 
 /**
+ * 判斷這個請求是不是「真的從本機發出的」。
+ *
+ * ── 為什麼需要它（v1.0.94 · 線上安全）──────────────────────
+ *
+ * 原本 `DELETE /api/demo-feedback` 沒有任何保護：任何人知道網址，
+ * 打一發就把整份留言板清空。本機 Demo 時這很方便（我自己的探測
+ * 腳本就是這樣清的），但同一個 `server.js` 會原樣上 Render ——
+ * 於是「清除全部」變成一個公開的、破壞性的、無需認證的端點。
+ *
+ * ── 為什麼判斷 `remoteAddress` 並不足夠 ────────────────────
+ *
+ * 反向代理（Render / nginx / Cloudflare）後面，`remoteAddress`
+ * 永遠是代理自己的位址。實務上代理會加 `x-forwarded-for`，
+ * 而多數 Node 服務的預設 `trust proxy` 就是看這個標頭 —— 但
+ * 標頭是**請求方可以自己偽造**的（curl -H 就行）。
+ *
+ * 所以規則是「兩個條件都必須成立」：
+ *   ① socket 的真實對端是 loopback
+ *   ② 沒有任何代理標頭宣稱這是轉發來的請求
+ *
+ * 只要出現 `x-forwarded-for` / `x-real-ip` / `forwarded`，就一律
+ * 當成「不是本機」，即使 socket 位址看起來是 127.0.0.1。這在
+ * 反向代理同機部署（nginx → node 都在同一台）的情境下會誤擋，
+ * 那正是我們要的保守方向：寧可本機操作失敗，也不要線上被清空。
+ *
+ * 另有一條合法退路：帶對管理 token（`DEMO_FEEDBACK_TOKEN`）就
+ * 放行，讓我在線上真的需要清理時不用下載資料庫。
+ */
+const PROXY_HEADERS = ['x-forwarded-for', 'x-real-ip', 'forwarded'];
+
+/*
+ * 為什麼刻意**不**把 `via` 放進清單：
+ *
+ * `Via` 是 RFC 7230 的標準標頭，但它記的是「經過哪些**代理軟體**」，
+ * 不是「原始客戶端是誰」——最常見的值是 `Via: 1.1 vegur` 這種只寫
+ * 協定版本加產品名，不含 IP、也不代表請求來自遠端。
+ * 而部分開發工具與抓包代理會無條件加上 `Via: 1.1 <toolname>`。
+ *
+ * 把它當成「有代理 = 不能信任」的訊號，會讓本機 curl 經過某些代理
+ * 設定時被誤擋（實測 `-H "Via: 1.1 proxy"` 就變成 403）。擋錯方向的
+ * 代價是「我以為權限沒開」，比「多放行一個不洩漏來源的標頭」更煩人。
+ *
+ * 真正洩漏原始 IP 的是 x-forwarded-for / x-real-ip / Forwarded 三個，
+ * 而擋住「請求方自己偽造 x-forwarded-for 來冒充本機」這件事，
+ * 靠的是這三個標頭的**存在**（存在即拒絕），不是靠值。
+ */
+
+function isLocalRequest(req) {
+  for (const h of PROXY_HEADERS) {
+    const v = req.headers[h];
+    if (v && String(v).trim()) return false;
+  }
+  const addr = (req.socket && req.socket.remoteAddress) || '';
+  return isLoopbackAddr(addr);
+}
+
+function isLoopbackAddr(addr) {
+  if (addr === '::1') return true;
+  // Node 在 IPv4-mapped 模式下的寫法
+  if (addr === '::ffff:127.0.0.1') return true;
+  /*
+   * 127.0.0.0/8 整段都是 loopback，不只 127.0.0.1（macOS 的 lo0 會
+   * 用 127.0.0.2 之類）。所以用點分四段的嚴格 regex 而非 startsWith：
+   * `startsWith('127.')` 會讓 `127.0.0.1.evil` 這種字串也通過。
+   * 位址理論上來 socket，不會有這種值，但嚴格一點不花成本。
+   */
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(addr)
+    && addr.split('.').every((p) => Number(p) <= 255);
+}
+
+/**
+ * 破壞性 / 管理操作的通行證。
+ * 本機直接放行；否則要求管理 token 相符。
+ * 沒設 token 時**一律拒絕**（fail closed），不要因為「忘了設環境變數」
+ * 就把破壞性端點開給全世界。
+ */
+function allowDestructive(req, q) {
+  if (isLocalRequest(req)) return { ok: true, via: 'local' };
+  const expect = process.env.DEMO_FEEDBACK_TOKEN || '';
+  if (!expect) {
+    return {
+      ok: false,
+      code: 'FORBIDDEN',
+      message: '此操作只允許本機連線',
+      hint: '線上環境請設定 DEMO_FEEDBACK_TOKEN，並帶上 ?token=…',
+    };
+  }
+  const got = String((q && q.token) || req.headers['x-admin-token'] || '');
+  if (got && got === expect) return { ok: true, via: 'token' };
+  return {
+    ok: false,
+    code: 'FORBIDDEN',
+    message: '此操作只允許本機連線，或需要有效的管理 token',
+    hint: '請帶上 ?token=…（伺服器端設定 DEMO_FEEDBACK_TOKEN）',
+  };
+}
+
+/**
  * 為單檔分析結果組裝「行動建議」。
  *
  * ── 為什麼這是一個獨立函式而不是塞進 handler ────────────────
@@ -1242,6 +1340,14 @@ const server = http.createServer(async (req, res) => {
      * 為什麼帶 page / viewport：
      *   「右邊那欄太窄」這種話，沒有頁面與寬度就無法重現。
      *   前端自動附上，使用者不必自己描述。
+     *
+     * ── 上限（v1.0.94 · 線上安全）──────────────────────────────
+     *   · 單筆 text   = 2000 字（normalize 的 clip）
+     *   · comp 60 / compLabel 80 / page 300 / viewport 40 / version 20
+     *   · 批次 items  <= DEMO_FEEDBACK_MAX（500）筆，超過回 400 TOO_MANY
+     *   · 整包 body   <= 1 MB（readBody 的 limit，超過直接斷線）
+     *   · 總量        = 500 筆，超過丟最舊
+     *   · DELETE 只允許本機或有效管理 token，否則 403
      */
     if (pathname === '/api/demo-feedback') {
       if (req.method === 'GET') {
@@ -1262,6 +1368,15 @@ const server = http.createServer(async (req, res) => {
         }
         // 批次模式：{ items: [...] }；單筆模式：{ text, comp, rating, ... }
         if (Array.isArray(body.items)) {
+          /* 批次筆數上限：前端一次最多送出畫面上看得到的元件（十來個），
+             給 500 已經寬鬆到不會誤傷，卻能擋住「一次灌十萬筆」。
+             沒有這道閘門時，addMany 會把整個陣列跑完才檢查
+             DEMO_FEEDBACK_MAX —— 記憶體與 CPU 都在檢查之前就吃掉了。 */
+          if (body.items.length > DEMO_FEEDBACK_MAX) {
+            return sendError(res, 400, 'TOO_MANY',
+              `一次最多 ${DEMO_FEEDBACK_MAX} 筆（收到 ${body.items.length} 筆）`,
+              '請分批送出');
+          }
           const r = demoFeedback.addMany(body.items);
           if (!r.ok) return sendError(res, 400, r.code, r.message);
           return sendJSON(res, 200, {
@@ -1277,8 +1392,15 @@ const server = http.createServer(async (req, res) => {
         });
       }
       if (req.method === 'DELETE') {
+        /* 破壞性操作：清空是不可逆的（雖然 demo 資料不值錢，但端點
+           本身會原樣上線）。只允許本機或帶有效管理 token。 */
+        const gate = allowDestructive(req, q);
+        if (!gate.ok) return sendError(res, 403, gate.code, gate.message, gate.hint);
         demoFeedback.clear();
-        return sendJSON(res, 200, { ok: true, cleared: true, storage: demoFeedback.storageState() });
+        return sendJSON(res, 200, {
+          ok: true, cleared: true, via: gate.via,
+          storage: demoFeedback.storageState(),
+        });
       }
       return sendError(res, 405, 'METHOD_NOT_ALLOWED', '只接受 GET / POST / DELETE');
     }

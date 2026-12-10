@@ -18,7 +18,16 @@
  *   5. 「數據走勢」徽章不得永遠停在「—」。
  *   6. 限制說明的 **粗體** 必須先 esc 再轉 <strong>（順序反了就是 XSS）。
  *   7. 寬表必須有可橫捲的視覺線索（is-hscroll 狀態類別）。
- *   8. sw.js VERSION 必須升到 v1.0.85（改 public/ 就要升版）。
+ *   8. sw.js VERSION 必須 >= v1.0.85（改 public/ 就要升版）。
+ *      ── 為什麼不是「等於 v1.0.85」（v1.0.94 修正）──────────
+ *      原本這裡寫死 `'v1.0.85'`。那在單獨看這張單時是對的，但這支
+ *      測試會被後續每一張單一起跑，於是它從「守規範」變成「禁止進步」：
+ *      WB-20261210-03 把版本收斂到 v1.0.94，這條就紅了 —— 而它紅的
+ *      理由不是程式有問題，是測試把某個**當下的**版本號當成了永久的
+ *      契約。往後每次升版都要來改這一行，改到最後沒人看它守什麼。
+ *
+ *      真正要守的規範是「改了 public/ 就得動 VERSION」，語意是**下限**。
+ *      所以改成解析版本並比較 >=，既保住原意，也不再跟未來衝突。
  *
  * 執行：node tests/wb-20261210-02-contract.cjs
  */
@@ -124,8 +133,31 @@ ok('I 寬表可橫捲的視覺線索', () => {
   assert.ok(/\.table-wrap\.is-hscroll::-webkit-scrollbar \{ height: 10px; \}/.test(css), '缺少常駐橫向捲軸寬度');
 });
 
-ok('J sw.js 升版至 v1.0.85 並含本單說明', () => {
-  assert.ok(/const VERSION = 'v1\.0\.85';/.test(swJs), 'VERSION 未升到 v1.0.85');
+/**
+ * 解析 `v1.2.3` 形式的版本號成可比較的陣列，非語意版本回 null。
+ * 為什麼不用字串比較：'v1.0.100' < 'v1.0.99' 在字串比較下成立，
+ * 而語意版本裡 100 > 99。這種錯會在剛好跨位數時才爆，最難查。
+ */
+function parseVer(v) {
+  const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(String(v || '').trim());
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function cmpVer(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  }
+  return 0;
+}
+
+ok('J sw.js 升版至 v1.0.85 以上並含本單說明', () => {
+  const m = /const VERSION = '(v\d+\.\d+\.\d+)';/.exec(swJs);
+  assert.ok(m, 'sw.js 找不到 `const VERSION = \'vX.Y.Z\';`');
+  const cur = parseVer(m[1]);
+  assert.ok(cur, `VERSION 不是語意版本：${m[1]}`);
+  assert.ok(cmpVer(cur, [1, 0, 85]) >= 0,
+    `VERSION 未達 v1.0.85 下限（現在是 ${m[1]}）`);
   assert.ok(/WB-20261210-02/.test(swJs), 'changelog 沒有記本單編號');
 });
 
