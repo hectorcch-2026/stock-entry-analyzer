@@ -26,11 +26,31 @@ const path = require('path');
  * 重新載入，否則多進程部署（例如兩台 Node 共用一份帳本）會長期分岔。
  */
 const BASE = process.env.BASE || 'http://127.0.0.1:5199';
-let pass = 0, fail = 0;
-const fails = [];
+let pass = 0, fail = 0, skipN = 0;
+const fails = [], skips = [];
 function ok(name, cond, detail) {
   if (cond) { pass++; console.log(`  ✓ ${name}${detail ? '  ' + detail : ''}`); }
   else { fail++; fails.push(name); console.log(`  ✗ ${name}${detail ? '  ' + detail : ''}`); }
+}
+/*
+ * skip：環境沒有這一段所需的資料時使用（不是放寬門檻，是不謊報）。
+ *
+ * ── 為什麼需要它 ─────────────────────────────────────────────
+ * 這支測試有一半在驗「推介頁每列的操作欄」，而列只來自帳本
+ * （data/tracker/ledger.json）。`data/` 是 .gitignore 的：
+ *   · 主 clone 有歷史帳本 → 有列；
+ *   · 任何新 worktree（含 CI）→ 帳本是空的 → 永遠 0 列。
+ * 而且「空帳本」是**合法狀態**：收錄門檻 TRACKER_MIN_SCORE=55，
+ * 當日候選最高分 54 時，那一本帳本本來就該是 0 筆。
+ * 舊版遇到這種情況會：(1) 把 5 條斷言判紅，(2) 後面逐列 locator
+ * 各等 30 秒，最後死在 `td.tr-src` 的 Timeout —— 真正的訊息
+ * （「帳本 0 筆」）被埋在 timeout 堆裡，看起來像功能壞了。
+ * 現在改成：先問 API 帳本有幾筆，0 筆就明說原因並略過那幾條，
+ * 其餘（觀察清單本身）照驗。skip 會計數並印在總結行，不靜音。
+ */
+function skip(name, reason) {
+  skipN++; skips.push(name);
+  console.log(`  – ${name}（略過：${reason}）`);
 }
 
 (async () => {
@@ -110,23 +130,80 @@ function ok(name, cond, detail) {
       const msg = (document.getElementById('trErrorMessage') || {}).textContent || '';
       return { rows: 0, err: (msg || '').trim().slice(0, 90) };
     }
+    /* 空帳本是合法狀態（見上方 skip 的說明），要當成「有結論」而不是
+       「還沒畫完」——否則這裡會白等 25 秒，最後回報逾時。 */
+    const empty = document.getElementById('trEmpty');
+    if (empty && !empty.hidden) return { rows: 0, empty: '帳本 0 筆（畫面為空狀態）' };
     return false;
-  }, { timeout: 25000 }).then((h) => h.jsonValue()).catch(() => ({ rows: 0, err: '等待 25 秒仍無列' }));
-  if (!trState.rows) {
-    console.log(`  （推介頁狀態：${trState.rows} 列${trState.err ? '，錯誤：' + trState.err : ''}）`);
+  }, { timeout: 25000 }).then((h) => h.jsonValue())
+    .catch(() => ({ rows: 0, err: '等待 25 秒仍無列、無錯誤、也無空狀態' }));
+
+  /* 再問一次 API 的帳本筆數：用來分辨「環境沒資料」與「畫面該畫卻沒畫」。
+     preview=1 是唯讀，不會觸發計算，也不會寫檔。 */
+  const ledgerCount = await page.evaluate(() => fetch('/api/tracker?preview=1')
+    .then((r) => r.json())
+    .then((j) => (Number.isFinite(Number(j.count)) ? Number(j.count) : -1))
+    .catch(() => -1));
+
+  let rowCount = trState.rows;
+  const trWhy = trState.err || trState.empty || '未知';
+  if (!rowCount) {
+    console.log(`  （推介頁狀態：${rowCount} 列${trState.err ? '，錯誤：' + trState.err : ''}；帳本 ${ledgerCount} 筆）`);
   }
-  const rowCount = trState.rows;
-  ok('推介頁有資料列', rowCount > 0, `${rowCount} 列`);
+  /* 帳本有資料卻畫不出列 = 真的壞了（判紅）；帳本本來就 0 筆 = 環境沒資料（略過）。
+     兩者混為一談的話，前者會被當成「又是環境問題」而長期隱形。 */
+  if (!rowCount && ledgerCount > 0) {
+    ok('推介頁有資料列', false, `帳本 ${ledgerCount} 筆但畫面 0 列（${trWhy}）`);
+  } else if (!rowCount) {
+    skip('推介頁有資料列', ledgerCount === 0 ? `${trWhy}；/api/tracker 回 0 筆` : `無法確認帳本筆數，畫面 ${trWhy}`);
+  } else {
+    ok('推介頁有資料列', true, `${rowCount} 列`);
+  }
 
   const firstRow = page.locator('#trBody tr.tr-row').first();
+  /* 沒有列就不要繼續逐列驗 —— 後面的 locator 會各等 30 秒，
+     整支測試會從「1 個失敗」變成「一次 2 分鐘的逾時風暴」，
+     真正的錯誤訊息反而被埋在 timeout 堆裡。 */
+  let seededSymbol = null;
   if (!rowCount) {
-    /* 沒有列就不要繼續逐列驗 —— 後面的 locator 會各等 30 秒，
-       整支測試會從「1 個失敗」變成「一次 2 分鐘的逾時風暴」，
-       真正的錯誤訊息反而被埋在 timeout 堆裡。 */
-    ok('每列都有「個股分析」連結', false, '無列可驗');
-    ok('每列都有「加入觀察」按鈕', false, '無列可驗');
-    ok('個股分析連結指向 #/detail/代碼', false, '無列可驗');
-    ok('按鈕帶有股票代碼', false, '無列可驗');
+    skip('每列都有「個股分析」連結', '無列可驗');
+    skip('每列都有「加入觀察」按鈕', '無列可驗');
+    skip('個股分析連結指向 #/detail/代碼', '無列可驗');
+    skip('按鈕帶有股票代碼', '無列可驗');
+
+    /* 後面的觀察清單章節需要「一檔帶推介來源的股票」。
+       帳本沒列時改走同一條資料路徑的另一端：拿 /api/picks 的當日候選，
+       以 fromPick 加入觀察清單 —— 與使用者在推介頁按「加入觀察」寫入的
+       是同一組欄位（見 server.js 的 POST /api/watchlist）。
+       這樣第 4 節的來源欄斷言仍然驗得到，而不是跟著帳本一起被跳過。 */
+    const pk = await page.evaluate(() => fetch('/api/picks?preview=1')
+      .then((r) => r.json())
+      .catch(() => null));
+    const list = pk && (Array.isArray(pk.picks) && pk.picks.length ? pk.picks
+      : (Array.isArray(pk.rows) ? pk.rows : []));
+    const pick = list && list[0];
+    if (pick && pick.symbol) {
+      const seeded = await page.evaluate((p) => fetch('/api/watchlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: p.symbol,
+          name: p.name,
+          market: p.market,
+          currency: p.currency,
+          fromPick: p.symbol + '@' + p.key,
+        }),
+      }).then((r) => r.ok).catch(() => false), { ...pick, key: pk.key || '' });
+      if (seeded) seededSymbol = pick.symbol;
+    }
+    if (seededSymbol) {
+      ok('以推介來源加入觀察清單（帳本無列時替代「加入觀察」按鈕）', true, seededSymbol);
+    } else {
+      skip('以推介來源加入觀察清單', '當日候選清單也取不到，後續章節無資料');
+    }
+    skip('加入後按鈕變為「已加入觀察」', '帳本無列，沒有按鈕可按');
+    skip('加入後 aria-pressed=true', '帳本無列，沒有按鈕可按');
+    skip('後端清單真的有這筆', '改由上方 API 種子路徑驗證，見第 4 節「觀察清單有 1 列」');
   } else {
     ok('每列都有「個股分析」連結', await firstRow.locator('a.tr-op-detail').count() === 1);
     ok('每列都有「加入觀察」按鈕', await firstRow.locator('button.tr-op-watch').count() === 1);
@@ -149,9 +226,28 @@ function ok(name, cond, detail) {
     const api = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
     ok('後端清單真的有這筆', api.items.some((x) => x.symbol === symbol),
       JSON.stringify(api.items.map((x) => x.symbol)));
+
+    /* 記下這輪的清單是靠「按鈕＋推介來源」建立的：
+       第 4 節才不會再多補一檔手動加入的東西進來（那會讓清單變 2 列，
+       後面「有 1 列」的斷言全部連坐）。 */
+    seededSymbol = symbol;
   }
 
   // ---- 4. 觀察清單頁顯示它 ----
+  /* 上一節若連「當日候選」都取不到（全新 worktree、picks 目錄也是空的），
+     退一步用手動加入把清單補成一列，讓後面的組別／移出章節仍有資料可驗。
+     那時來源欄本來就會是「手動加入」，所以兩條來源斷言改為略過 ——
+     不是靜音，是換一條路徑驗證同一件事（清單能顯示、能操作）。 */
+  let fromPickSeeded = !!seededSymbol;
+  if (!seededSymbol) {
+    const okAdd = await page.evaluate(() => fetch('/api/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: 'AAPL', name: 'Apple Inc.', market: 'US', currency: 'USD' }),
+    }).then((r) => r.ok).catch(() => false));
+    if (!okAdd) skip('觀察清單有一檔可驗的股票', '手動加入也失敗（伺服器不可用？）');
+  }
+
   await page.goto(`${BASE}/#/watch`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
   ok('觀察清單表格顯示', await page.locator('#wtTableWrap').isVisible());
@@ -163,16 +259,30 @@ function ok(name, cond, detail) {
   // 來源欄：類別名是 wt-src-pick（watchlist 前綴），不是 tr-src-pick。
   // 先取字串再斷言——把 innerText() 直接寫在 ok() 的參數裡，
   // 元素不存在時會拋 Timeout 而不是「這一項失敗」，害後面的檢查全部跑不到。
-  const srcText = await page.locator('#wtBody td.tr-src').first().innerText();
+  // 這裡再加 .catch：欄位真的不見時回空字串，讓下面兩條各自判紅，
+  // 而不是整支測試死在一個未捕捉的 Timeout（原本就是這樣收場的）。
+  const srcText = await page.locator('#wtBody td.tr-src').first()
+    .innerText().catch(() => '');
   const srcPickCount = await page.locator('#wtBody .wt-src-pick').count();
-  ok('來源欄顯示「推介 id」而非「手動加入」', srcPickCount === 1, srcText);
-  ok('來源內容帶代碼與推介日', /@\d{4}-\d{2}-\d{2}/.test(srcText), srcText);
+  if (fromPickSeeded) {
+    ok('來源欄顯示「推介 id」而非「手動加入」', srcPickCount === 1, srcText);
+    ok('來源內容帶代碼與推介日', /@\d{4}-\d{2}-\d{2}/.test(srcText), srcText);
+  } else {
+    skip('來源欄顯示「推介 id」而非「手動加入」', '本輪無帳本亦無候選，改用「手動加入」補資料');
+    skip('來源內容帶代碼與推介日', '本輪無帳本亦無候選，改用「手動加入」補資料');
+  }
 
   // ---- 5. 點個股分析要真的換頁 ----
-  await page.locator('#wtBody a.tr-op-detail').first().click();
-  await page.waitForTimeout(900);
-  ok('點「個股分析」後路由變為 detail', /#\/detail\//.test(page.url()), page.url());
-  ok('個股詳情頁可見', await page.locator('#viewChart').isVisible());
+  const detailLink = page.locator('#wtBody a.tr-op-detail').first();
+  if (await detailLink.count()) {
+    await detailLink.click();
+    await page.waitForTimeout(900);
+    ok('點「個股分析」後路由變為 detail', /#\/detail\//.test(page.url()), page.url());
+    ok('個股詳情頁可見', await page.locator('#viewChart').isVisible());
+  } else {
+    skip('點「個股分析」後路由變為 detail', '觀察清單沒有列，沒有連結可點');
+    skip('個股詳情頁可見', '觀察清單沒有列，沒有連結可點');
+  }
 
   // ---- 5.5 組別：建立／重複改名／分組歸屬（介面層） ----
   /* 「組別名稱可重複編輯」與「項目分組後在介面中正確顯示」只能在
@@ -227,7 +337,19 @@ function ok(name, cond, detail) {
 
   // 把那一檔股票分到第一組，重整後歸屬要正確顯示
   const gidA = firstGid;
-  await page.selectOption(`#wtBody select.wt-group-select[data-symbol]`, gidA);
+  /* 選組別為什麼不直接用 page.selectOption：
+     實測它會在這張表上拋「element is not visible」並卡滿 30 秒，
+     而同一個瞬間 DOM 量到的 box 是 150×30、checkVisibility() 也是 true ——
+     也就是說那不是畫面真的藏起來，是 selectOption 的可見性前置檢查與
+     這顆 <select> 對不上。把「可見」抽出來當一條獨立斷言（失敗就判紅，
+     不會吞掉），再用使用者選取時同一個 change 事件驅動它，兩件事就分開了：
+     看得見（斷言）與切得動（行為）。 */
+  const groupSel = page.locator('#wtBody select.wt-group-select[data-symbol]');
+  ok('組別下拉看得見（不是隱藏欄位）', await groupSel.first().isVisible());
+  await groupSel.first().evaluate((el, v) => {
+    el.value = v;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, gidA);
   await page.waitForTimeout(600);
   const apiGrp = await page.evaluate(() => fetch('/api/watchlist').then((r) => r.json()));
   const groupedItem = apiGrp.items.find((x) => x.groupId);
@@ -323,8 +445,13 @@ function ok(name, cond, detail) {
   // ---- 7. 重新整理後狀態仍正確（不是只改了前端） ----
   await page.goto(`${BASE}/#/tracker`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1400);
-  const again = await page.locator('#trBody tr.tr-row').first().locator('button.tr-op-watch').innerText();
-  ok('移出後推介頁按鈕回到「加入觀察」', !/已加入/.test(again), again);
+  if (rowCount) {
+    const again = await page.locator('#trBody tr.tr-row').first()
+      .locator('button.tr-op-watch').innerText();
+    ok('移出後推介頁按鈕回到「加入觀察」', !/已加入/.test(again), again);
+  } else {
+    skip('移出後推介頁按鈕回到「加入觀察」', '帳本無列，推介頁沒有按鈕可驗');
+  }
 
   // ---- 8. 沒有 console 錯誤 ----
   const realErrs = consoleErrs.filter((e) => !/favicon|manifest|404/i.test(e));
@@ -349,6 +476,11 @@ function ok(name, cond, detail) {
   await page.screenshot({ path: path.join(__dirname, '..', '.probe', 'tracker-ops.png'), fullPage: true });
 
   await browser.close();
-  console.log(`\n=== 觀察清單 e2e：${pass} 通過 / ${fail} 失敗 ===`);
+  /* 總結要把略過也印出來。只印「通過／失敗」會讓「這一輪其實沒驗到推介頁」
+     看起來跟「全驗過」一樣 —— 那正是舊版紅燈明明在報環境問題、卻被讀成
+     功能壞掉的反面：兩種誤讀一樣貴。 */
+  console.log(`\n=== 觀察清單 e2e：${pass} 通過 / ${fail} 失敗`
+    + `${skipN ? ' / ' + skipN + ' 略過' : ''} ===`);
+  if (skips.length) { console.log('略過項：' + skips.join('、')); }
   if (fail) { console.log('失敗項：' + fails.join('、')); process.exit(1); }
 })().catch((e) => { console.error('測試異常：', e && e.stack || e); process.exit(1); });
