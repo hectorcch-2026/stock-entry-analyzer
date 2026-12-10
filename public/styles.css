@@ -2316,13 +2316,13 @@ select.sf-input { cursor: pointer; }
    1440 下這張表比容器寬約 580px（1618 vs 1038）。首欄 sticky 只解決
    「捲動後還知道在看哪一檔」，沒有解決「一開始根本不知道要捲」。
    兩層 background（local + scroll）是標準技巧：右緣陰影在還沒捲時
-   出現、捲到底時消失；左緣同理反向。不新增 DOM，不動欄位對齊。 */
+   出現、捲到底時消失。不新增 DOM，不動欄位對齊。
+   ⚠ 只做右緣：左緣漸層會出現在 sticky 首欄的底板縫隙裡（390 下實測
+   會看到一條條灰方塊），看起來像破圖。往右的提示才是這裡要說的事。 */
 .table-wrap.is-hscroll {
   background:
     linear-gradient(to left, rgba(16, 24, 40, .13), rgba(16, 24, 40, 0)) right center / 26px 100% no-repeat local,
     linear-gradient(to left, rgba(16, 24, 40, .13), rgba(16, 24, 40, 0)) right center / 26px 100% no-repeat scroll,
-    linear-gradient(to right, rgba(16, 24, 40, .10), rgba(16, 24, 40, 0)) left center / 20px 100% no-repeat local,
-    linear-gradient(to right, rgba(16, 24, 40, .10), rgba(16, 24, 40, 0)) left center / 20px 100% no-repeat scroll,
     var(--surface);
 }
 /* 常駐可見的橫向捲軸：overlay 捲軸在 Windows 上沒操作就不顯示，
