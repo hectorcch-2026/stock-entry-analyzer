@@ -150,6 +150,15 @@ const DEFAULT_E2E = [
      兩支都自帶 fixtures、完全離線。 */
   'tests/e2e-search-hint.cjs',
   'tests/e2e-layout-budget.cjs',
+  /* v1.0.89（回饋：可以左右拖拉）：迷你導覽條契約。
+     ⚠ 這支擋的是「畫得出來但不能拖」——實作時真的踩到：
+       導覽條加進 .chart-wrap 後內容高度多出 34px 往下溢出，
+       正好被 11px 的 .ck-splitter 蓋住。導覽條看得見、console 乾淨、
+       pointerdown 一次都收不到。
+       所以它斷言的是「中心點命中自己」與「拖曳後視窗真的變了」，
+       而不是「元素存在」或「有畫出像素」—— 後兩者當時都是綠的。
+     另含手機 ≤820px 完全不佔位的檢查（canvas 高度必須與改動前一致）。 */
+  'tests/e2e-chart-nav.cjs',
   'scripts/verify-subtabs.mjs',
 ];
 

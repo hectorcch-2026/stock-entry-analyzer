@@ -7856,6 +7856,25 @@
         rangeEl.textContent = '';
       }
     }
+
+    /* ── 迷你導覽條同步（v1.0.89）──────────────────────────────
+       放在 updateZoomUi 裡而不是 drawChart 裡，理由：
+
+       updateZoomUi 是**所有**縮放路徑的共同出口 —— 滾輪、＋－、
+       拖曳平移、觸控雙指、重設、切換區間，全部都會呼叫它。
+       而 drawChart 會被 hover 之類的高頻事件重複觸發。
+       導覽條只需要跟著「視窗變了」更新，不需要跟著每一幀更新。
+
+       ⚠ 這裡是「單向」同步：只把主圖狀態推給導覽條，
+         不從導覽條讀回來。反向由 onChange 回呼處理，
+         避免兩邊同時寫 state.view 造成拖曳時抖動。 */
+    if (window.SA && SA.chartNav) {
+      try {
+        SA.chartNav.update(g, start, count);
+      } catch (e) {
+        /* 導覽條是輔助元件，壞了不該讓主圖停擺 */
+      }
+    }
   }
 
   function fmtDate(t) {
@@ -9332,6 +9351,25 @@
     maybeShowIOSTip();
     initSubTabs();
     initSubAnchors();
+
+    /* ── 迷你導覽條（v1.0.89）──────────────────────────────────
+       回饋：使用者要「可以左右拖拉」的時間區間控制。
+
+       方向是單向的：導覽條只回報「使用者把視窗拖到哪了」，
+       寫回 state.view 之後由 drawChart／updateZoomUi 負責重繪。
+       導覽條自己**不畫主圖**，主圖也**不直接改導覽條的內部狀態**
+       （只透過 update() 推資料過去）—— 兩邊各自持有自己的
+       繪製邏輯，避免拖曳時互相覆寫造成抖動。
+
+       count 傳 null 代表「全部」，這與 state.view.count 的語意一致
+       （app.js 內部一律用 count == null 表示未縮放）。 */
+    if (window.SA && SA.chartNav) {
+      SA.chartNav.init(function (start, count) {
+        state.view = { start: start, count: count };
+        drawChart();
+        updateZoomUi();
+      });
+    }
 
     /**
      * 回測統計的取得。

@@ -13579,6 +13579,38 @@ body.pulse-collapsed .pulse-toggle-i { transform: rotate(-90deg); }
   /* 下艙最低高度：拉到 78% 時仍要留得住一行內容，否則拉桿拉到頂
      看起來像「下艙壞了」。 */
   .ck-dock { min-height: 90px; }
+
+  /* ── 迷你導覽條（v1.0.89）────────────────────────────────────
+     ⚠ 這一段是「修一個實測到的真 bug」，不只是排版本。
+
+     chart-wrap 原本是 block，內含 #priceChart{height:100%}。
+     導覽條一加進去，chart-wrap 的內容高度就變成
+     「主圖 100% + 導覽條 34px」—— 比容器多出 34px。
+     多出來的部分往下溢出，正好被下面 11px 的 .ck-splitter 蓋住。
+     實測：elementFromPoint 在導覽條中心拿到的是
+     SPAN.ck-splitter-t，pointerdown 一次都收不到 ——
+     導覽條畫得出來、看得見，但**完全不能拖**，
+     而且 console 乾淨得像沒事。
+
+     修法：chart-wrap 改成垂直 flex，主圖吃剩下的空間，
+     導覽條固定 34px。這樣總高永遠等於容器，
+     不依賴任何寫死的數字，也不會有溢出。
+
+     ⚠ 必須寫在 `.ck-chart-zone #priceChart { height:100% }` 之後
+       —— 同特異度下 height:100% 會贏過 flex 的分配。 */
+  .ck-chart-zone .chart-card.is-ck-card > .chart-wrap {
+    display: flex;
+    flex-direction: column;
+  }
+  .ck-chart-zone .chart-card.is-ck-card > .chart-wrap > #priceChart {
+    flex: 1 1 auto;
+    min-height: 130px;
+    height: auto;
+  }
+  .ck-chart-zone .chart-nav-wrap {
+    flex: 0 0 auto;
+    margin-top: 4px;
+  }
 }
 
 /* ================================================================
@@ -13810,4 +13842,64 @@ body.pulse-collapsed .pulse-toggle-i { transform: rotate(-90deg); }
   }
   body.is-cockpit .ck-notes .trend-stats { margin-top: 4px; }
   body.is-cockpit .ck-notes .chart-help { margin: 4px 0 0; }
+}
+
+/* ============================================================
+   全歷史迷你導覽條（Range Navigator）— v1.0.89
+   ============================================================
+   回饋：使用者要「可以左右拖拉」的時間區間控制。
+
+   ── 為什麼要 append 到檔案末尾 ──────────────────────────────
+   這裡必須放在所有既有規則之後。若插在前面，同特異度的規則
+   會被後面的 .chart-wrap canvas 之類的選擇器覆蓋，而且是
+   **靜默失效** —— 不報錯、不警告，只是版面沒反應。
+   （本專案已踩過這個坑，見 MEMORY 的 CSS 優先順序條目。）
+
+   ── 尺寸策略 ────────────────────────────────────────────────
+   固定 34px 高。刻意不讓它隨內容伸縮：
+   導覽條是「控制器」不是「內容」，高度固定才不會因為資料
+   根數不同（250 根日線 vs 1255 根 5 年日線）讓下方元素跳動。
+   ============================================================ */
+
+.chart-nav-wrap {
+  position: relative;
+  /* 不給 height：直接讓 canvas 撐開，避免 canvas 的 CSS 高度
+     與屬性高度（含 dpr）不一致造成模糊。 */
+  margin-top: 4px;
+  padding: 0;
+  /* 對齊上方主圖的左右內距，讓兩條的 x 軸看起來是同一條 */
+  box-sizing: border-box;
+}
+
+.chart-nav-wrap > canvas#chartNav {
+  display: block;
+  width: 100%;
+  height: 34px;
+  /* 圓角與細框：視覺上歸類為「圖表的一部分」，
+     而不是另一個獨立卡片。 */
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  /* 觸控裝置上不要讓瀏覽器把拖曳當成捲動 */
+  touch-action: none;
+  cursor: pointer;
+  /* 拖曳時不要選到文字 */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* hover 時把手更明顯：讓「這裡可以拖」被發現。
+   細微到不干擾，但足以提示。 */
+.chart-nav-wrap > canvas#chartNav:hover {
+  border-color: var(--accent, #2f6fed);
+}
+
+/* ── 手機（≤820px）完全隱藏 ─────────────────────────────────
+   專案硬性約束：手機版視覺必須完全不變。
+   用 display:none 而不是 visibility:hidden —— 後者仍佔高度，
+   會把手機的版面往下推 34px。 */
+@media (max-width: 820px) {
+  .chart-nav-wrap {
+    display: none;
+  }
 }

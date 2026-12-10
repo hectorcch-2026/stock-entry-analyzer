@@ -1070,6 +1070,17 @@
       </header>
       <div class="chart-wrap">
         <canvas id="priceChart" role="img" tabindex="0" aria-label="K 線圖，標示現價、決策線與技術位；左鍵拖曳可平移，按住 Shift 拖曳或先開啟 AI 分析可框選區間，滾輪縮放，F 切換全螢幕"></canvas>
+        <!-- ── 全歷史迷你導覽條（Range Navigator）─────────────────
+            把「全部歷史」壓成一條縮圖，上面畫出目前看的是哪一段，
+            並可直接拖曳。補的是「不知道自己在整段歷史的哪裡」這個缺口——
+             既有的縮放／平移都是相對於「目前這段」的局部操作。
+
+             ⚠ 手機（≤820px）必須完全不顯示，見 styles.css 的
+               @media 區塊。這裡不加任何可推高版面的東西：
+               CSS 用 display:none，不是 visibility:hidden。 -->
+        <div class="chart-nav-wrap" id="chartNavWrap">
+          <canvas id="chartNav" aria-label="全歷史導覽條；拖曳左右把手縮放，拖曳中間平移，點空白處跳至該處"></canvas>
+        </div>
         <div class="chart-tooltip" id="chartTooltip" hidden></div>
         <!-- ── 圖例移進畫布容器（回饋 #12）──────────────────────────
              使用者原話：「應該放到價格走勢和技術位互動圖表中」。
@@ -3274,6 +3285,11 @@
      SA.rangeAnalysis.setSymbol()，若本檔尚未載入，那個通知會落空，
      使用者換標的後面板仍停在上一檔的數字（而且畫面看起來完全正常）。 -->
 <script src="/range-analysis.js"></script>
+<!-- 全歷史迷你導覽條（v1.0.89）。必須排在 app.js **之前**：
+     app.js 的 init() 會呼叫 SA.chartNav.init()，若這支還沒載入，
+     那個判斷式會靜默跳過 —— 導覽條永遠空白，而 console 完全乾淨
+     （因為有 typeof 守衛）。這正是本專案反覆踩到的「靜默失敗」。 -->
+<script src="/chart-nav.js"></script>
 <script src="/app.js"></script>
 <script src="/screen.js"></script>
 
