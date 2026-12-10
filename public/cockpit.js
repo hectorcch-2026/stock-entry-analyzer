@@ -500,9 +500,28 @@
       }
 
       /* 標題列補一行「代碼 · 現價 · 漲跌」，與 DEMO 的 chart-header 對齊。
-         內容由 updateQuote() 從 SA.state.data 讀，不另打 API。 */
+         內容由 updateQuote() 從 SA.state.data 讀，不另打 API。
+
+         ── 為什麼要先清掉舊的（v1.0.94 修 · 回饋的「膠囊累積」）──────
+         實測：detail → screen → detail 來回三次，`.ck-quote` 變成 4 個、
+         `#ckQuote` 也有 4 個（重複 id）。每切一次就多一顆，而
+         `$('ckQuote')` 只抓第一個，所以 updateQuote() 永遠只更新得到
+         最早那一顆 —— 後面幾顆停在掛載當時的「—」或上一檔的價格。
+
+         為什麼不是「只在沒有時才建」：mount 時舊節點還在 DOM 裡
+         （restoreAll 只還原它記得的節點，這顆是 mount 時新建的，
+         本來就不在它的記憶裡），所以「沒有才建」永遠是「有」。
+         正確做法是**先移除同類節點再建**，讓每次 mount 都以一個
+         乾淨的標題列為起點。
+
+         ⚠ 用 querySelectorAll 迴圈而不是 `.remove()` 單發：
+           已經累積的樹（使用者開著分頁沒重載）也要能被收斂回 1 個。 */
       var titleRow = card.querySelector('.chart-title-row');
       if (titleRow) {
+        var stale = titleRow.querySelectorAll('.ck-quote');
+        for (var si = 0; si < stale.length; si += 1) {
+          if (stale[si].parentNode) stale[si].parentNode.removeChild(stale[si]);
+        }
         var q = el('div', 'ck-quote', 'ckQuote');
         q.hidden = true;
         var h2 = titleRow.querySelector('h2');

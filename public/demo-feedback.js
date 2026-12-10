@@ -91,7 +91,28 @@
 
   /* ==================== 樣式 ==================== */
   var css = ''
-    + '#dfRoot{position:fixed;right:20px;bottom:20px;z-index:940;font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif}'
+    /*
+     * ── 為什麼浮鈕不是貼著右下角（v1.0.94 修 · 擋住「＋ 加入」）──
+     * 原本 `right:20px; bottom:20px`。實測 1440px 的個股頁：
+     *
+     *   #dfFab            x 1332–1420, y 836–880
+     *   右欄「＋ 加入」    x 1320–1393, y 833–868   ← 幾乎整顆被壓住
+     *
+     * 那不是「有點接近」，是**重疊 88×35 裡的一大塊**：使用者想加自選股
+     * 時，點到的是評分板；而評分板又會浮出一層面板蓋住右欄。
+     * 1181px 同樣中招（實測 x 1066–1139 被 1073–1161 壓住）。
+     *
+     * 修法：往上、往內各讓一步 —— bottom 由 20 抬到 **76px**，
+     * right 由 20 收到 **12px**。抬高的 56px 讓它落在觀察清單的
+     * 「＋ 加入」列**之下**（該列底部約 868，浮鈕頂端 836→880 需再上移），
+     * 右移的 8px 讓它貼齊卡片內緣、不再與內容欄重疊。
+     *
+     * ⚠ 為什麼是固定 76 而不是 `calc(...)`：
+     *   這裡沒有可靠的「右欄 footer 高度」可引用（那條列會隨清單
+     *   長度與分組增減）。76 是實測 1181/1280/1440/1528 四個寬度都
+     *   不再重疊的最小值；寫死在這裡，並由 e2e 斷言守住。
+     */
+    + '#dfRoot{position:fixed;right:12px;bottom:76px;z-index:940;font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif}'
     + '#dfFab{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:0;border-radius:22px;'
     + 'cursor:pointer;background:#111827;color:#fff;font-size:14px;font-weight:600;'
     + 'box-shadow:0 6px 20px rgba(0,0,0,.28);transition:transform .12s,box-shadow .12s}'
@@ -179,9 +200,37 @@
     + 'padding:9px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);display:none}'
     + '#dfToast.on{display:block}'
     + '@media (max-width:820px){'
-    + '  #dfRoot{right:12px;bottom:12px;left:12px}'
-    + '  #dfFab{margin-left:auto}'
+    /*
+     * ── 手機版：降級成「只有一個小圖示」，不寫字 ──────────────────
+     * 工單 §3-4 要求「≤820px 隱藏或收合至不遮擋圖表縮放／全螢幕列」。
+     *
+     * 為什麼選「收合成圖示」而不是整個隱藏：
+     *   這是本機 Demo 的評分入口，整塊藏掉等於手機版完全無法回饋，
+     *   而回饋清單裡有幾項（#zoomBar、#priceChart 的手機版）**只在
+     *   手機版才存在**，藏掉就永遠收不到那幾項的意見。
+     *   收合成 36×36 圓形圖示既留住入口，佔位也只有原本 88×44 的 1/3。
+     *
+     * 為什麼 bottom 用 96px 而不是 12px：
+     *   手機版底部是固定的圖表工具列（縮放／全螢幕）。貼在 12px 會直接
+     *   壓在那一列上 —— 那正是工單要避免的遮擋。
+     *   96px 讓它落在工具列**之上**，仍是大拇指可及的右下角。
+     */
+    + '  #dfRoot{right:10px;bottom:96px;left:auto}'
+    + '  #dfFab{width:36px;height:36px;min-width:36px;padding:0;border-radius:18px;'
+    + 'justify-content:center;gap:0;box-shadow:0 4px 14px rgba(0,0,0,.24)}'
+    + '  #dfFab .df-lab{display:none}'
+    + '  #dfFab .n{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;'
+    + 'font-size:10px;padding:0 4px;border-radius:8px;border:1.5px solid #fff}'
+    + '  #dfFab{position:relative}'
     + '  #dfPanel{position:fixed;left:12px;right:12px;bottom:64px;width:auto;max-height:74vh}'
+    /*
+     * 讓位狀態：與縮放列／圖表工具列重疊時收起來。
+     * 用 opacity + transform 而不是 display:none —— 保留 transition，
+     * 使用者才看得出「它只是讓開」而不是「壞掉消失了」。
+     * pointer-events:none 是關鍵：淡出過程中若還能點，等於沒讓位。
+     */
+    + '  #dfRoot.df-yield{opacity:0;transform:translateY(8px);pointer-events:none}'
+    + '  #dfRoot{transition:opacity .16s ease,transform .16s ease}'
     + '}';
   var st = document.createElement('style');
   st.id = 'dfStyle';
@@ -193,7 +242,7 @@
   root.id = 'dfRoot';
   root.innerHTML = ''
     + '<button id="dfFab" type="button" aria-expanded="false">'
-    +   '<span>元件評分</span><span class="n" id="dfCount" hidden>0</span>'
+    +   '<span class="df-lab">元件評分</span><span class="n" id="dfCount" hidden>0</span>'
     + '</button>'
     + '<div id="dfPanel" role="dialog" aria-label="Demo 元件評分">'
     +   '<header>'
@@ -504,7 +553,23 @@
         marks = {};
         genEl.value = '';
         render();
-        toast('已存下 ' + j.added + ' 筆，謝謝');
+        /*
+         * ── 唯讀環境要說實話（v1.0.94 · 工單 §3-4 環境容錯）────────
+         * 伺服器會帶回 storage.persistent。Render 這類唯讀部署沒有可寫的
+         * 檔案系統，資料只在記憶體裡 —— 實例一閒置被回收就全部消失。
+         *
+         * 若照舊一律說「已存下」，使用者會以為意見交到了，
+         * 但我們其實一筆都沒留住。那不是容錯，是騙人。
+         * 所以分兩種講法，且**不拋錯、不紅字、console 乾淨**：
+         *   persistent=true  → 「已存下 N 筆，謝謝」
+         *   persistent=false → 「已記錄 N 筆（此環境無法存檔，重啟後會消失）」
+         */
+        var st = (j && j.storage) || null;
+        if (st && st.persistent === false) {
+          toast('已記錄 ' + j.added + ' 筆（此環境無法存檔，重啟後會消失）');
+        } else {
+          toast('已存下 ' + j.added + ' 筆，謝謝');
+        }
         loadExisting();
       })
       .catch(function (e) { toast('送出失敗：' + e.message); })
@@ -555,6 +620,71 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && panel.classList.contains('open')) close();
   });
+
+  /* ==================== 手機版安全區（§3-4 防遮擋）====================
+   *
+   * 為什麼固定 bottom 不夠：`bottom:96px` 對「捲到圖表剛好停在那裡」
+   * 是安全的，但實測 390×844 時 `#zoomBar` 落在 y 704–827 ——
+   * 浮鈕（y 712–748）直接壓在縮放列上，而那正是工單要求不能擋的地方。
+   *
+   * 為什麼不用 `bottom: calc(...)`：縮放列在同一個 document 裡會跟著
+   * 捲動移動，它的位置不是常數。唯一可靠的做法是**量測**：
+   * 浮鈕所在的矩形與「受保護元素」的矩形有沒有相交，相交就收起來。
+   *
+   * 收起的語意是「暫時讓位」，不是永久隱藏：
+   * 使用者一捲動、或視窗一改變，就重新量一次；一旦不再重疊就立刻回來。
+   * 這樣「手機版仍可回饋」與「不遮擋縮放列」兩個要求同時成立。
+   *
+   * ⚠ 只保護「真的位於視窗內」的元素 —— 捲到頁尾時縮放列在視窗外，
+   *   那時浮鈕回來是正確的，不是漏判。
+   * ⚠ 桌機不跑這段（由 CSS 的 fixed 定位解決）；這裡只處理 ≤820px。
+   */
+  var PROTECTED = ['#zoomBar', '#zoomGroup', '.zoom-group', '.chart-tools', '#fsBtn', '#zoomRange'];
+  var MQ_MOBILE = window.matchMedia ? window.matchMedia('(max-width: 820px)') : null;
+
+  function overlaps(a, b) {
+    return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
+  }
+
+  function syncFabSafeArea() {
+    if (!MQ_MOBILE) return;
+    if (!MQ_MOBILE.matches) {
+      root.classList.remove('df-yield');
+      return;
+    }
+    /* 面板開著時不讓位：使用者正在寫意見，把面板收掉比遮擋更糟。 */
+    if (panel.classList.contains('open')) {
+      root.classList.remove('df-yield');
+      return;
+    }
+    var fr = fab.getBoundingClientRect();
+    if (!fr.width) return;
+    var hit = false;
+    for (var i = 0; i < PROTECTED.length && !hit; i += 1) {
+      var nodes = document.querySelectorAll(PROTECTED[i]);
+      for (var j = 0; j < nodes.length; j += 1) {
+        var r = nodes[j].getBoundingClientRect();
+        if (r.width < 4 || r.height < 4) continue;
+        /* 只算「在視窗內」的：捲出畫面外的元素不構成遮擋 */
+        if (r.bottom <= 0 || r.top >= window.innerHeight) continue;
+        if (overlaps(fr, r)) { hit = true; break; }
+      }
+    }
+    root.classList.toggle('df-yield', hit);
+  }
+
+  var safeTimer = null;
+  function queueSafeArea() {
+    if (safeTimer) return;
+    safeTimer = setTimeout(function () {
+      safeTimer = null;
+      syncFabSafeArea();
+    }, 120);
+  }
+  window.addEventListener('scroll', queueSafeArea, { passive: true });
+  window.addEventListener('resize', queueSafeArea);
+  if (MQ_MOBILE && MQ_MOBILE.addEventListener) MQ_MOBILE.addEventListener('change', queueSafeArea);
+  queueSafeArea();
 
   /* 換頁 / 改變視窗大小 → 元件清單可能不同，重畫 */
   var rerender = function () {

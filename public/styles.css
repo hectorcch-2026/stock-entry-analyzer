@@ -14294,3 +14294,71 @@ body.cg-open { overflow: hidden; }
   #cgRestore { order: 4; flex: 1 1 100%; }
   #cgSave { order: 2; margin-left: auto; }
 }
+
+/* ============================================================
+   v1.0.94 · 標題直排修復（WB-20261210-03 §3-1）
+   ============================================================
+   症狀（回饋原話「股票名被擠成一字一行」）：
+     1440px 工作台、標的 Tencent Holdings Limited 時
+     `h2` 只有 130px 寬、70px 高 —— 名字斷成兩行、副標再斷兩行，
+     整個圖表頭被迫長高，K 線區直接被吃掉一段。
+
+   ── 根因不是 white-space ──────────────────────────────────
+   一開始以為是「少了 nowrap」，但實測 computed `white-space` 是
+   `normal`（本來就會正常折行，不是逐一字符直排）。真正的成因是
+   flex 預算分配：
+
+     13664 行 `.ck-chart-zone .chart-title-row > h2 { flex: 0 1 auto; min-width: 0; }`
+
+   `flex-shrink:1` + `min-width:0` 讓 h2 成為**唯一可壓縮**的子項，
+   而同一列的其餘子項全部不可壓：
+     · 搜尋框   flex: 0 0 268px
+     · 現價膠囊 flex: 0 0 auto
+     · 期間升跌 flex: 0 1 auto 但內部膠囊 min-width 撐住
+   於是寬度不足時，全部壓力都倒給 h2 —— 它就是被壓成一字一行的
+   那一個。只補 `white-space: nowrap` 會把「折行」換成「溢出」，
+   標題會直接蓋到右邊的膠囊上，比原本更糟。
+
+   ── 修法：兩件事一起做 ────────────────────────────────────
+   1. h2 自己不折行（nowrap）並在真的不夠時以省略號收尾。
+      名字是第一眼要認的東西，寧可截尾也不要斷行；
+      完整名稱仍在 `title` 屬性裡（app.js 的 renderChartTitle 會給）。
+   2. 讓搜尋框可以被壓縮（`flex-shrink:1` + 較小 basis），
+      把「該讓的空間」從 h2 移到搜尋框。
+      搜尋框是輸入框，壓縮只影響顯示密度，不影響可用性
+      （輸入中的內容會橫向捲動，不會被截掉）。
+
+   ⚠ 必須寫在檔案末尾：13664 / 13671 那兩條同特異度，
+     寫在前面會被靜默蓋掉（本專案反覆踩到的坑）。
+   ⚠ 只作用在桌面（min-width:821px）。≤820px 是手機版，
+     版位已由既有 media query 決定，不動。
+   ============================================================ */
+@media (min-width: 821px) {
+  /* 1. 標題不折行，空間不足時省略收尾 */
+  .chart-title-row > h2 {
+    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* 副標（「AAPL · 價格走勢與技術位」）同理：它是配角，不該比主角還高。
+     放在 h2 內，所以 h2 的 overflow 已能一併裁掉，這裡只補「不折行」。 */
+  .chart-title-row > h2 .chart-title-sub {
+    white-space: nowrap;
+  }
+
+  /* 2. 工作台標題列：讓搜尋框承擔壓縮，h2 保住最小可讀寬度 */
+  .ck-chart-zone .ck-title-search {
+    /* basis 由 268 降到 200（= 原本的 min-width，所以視覺下限不變），
+       shrink 由 0 改 1 —— 這一行就是「壓力從 h2 移到搜尋框」的開關。 */
+    flex: 1 1 200px;
+    min-width: 150px;
+    max-width: 268px;
+  }
+  /* h2 保住「至少放得下 8 個中文字」的寬度，其餘才讓給別人。
+     8 字 × 15.5px ≈ 124px；再窄就只剩兩三個字，認不出是哪一檔。 */
+  .ck-chart-zone .chart-title-row > h2 {
+    flex: 0 1 auto;
+    min-width: 8em;
+  }
+}

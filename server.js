@@ -1035,6 +1035,21 @@ const DEMO_FEEDBACK_MAX = 500;
 const demoFeedback = (() => {
   let items = null;
   let seq = 0;
+  /*
+   * ── 為什麼要記住「上次寫檔成不成功」（v1.0.94 · 環境容錯）──────
+   * 工單 §3-4 要求：正式環境（Render 唯讀或無本機檔案系統）不能拋
+   * 未處理錯誤、也不能讓 console 有 error。
+   *
+   * 現況是 persist() 把錯誤吞掉只寫 console.error —— 看起來「不會壞」，
+   * 但真正發生時危險的是**另一半**：items 已經 push 進記憶體，
+   * 於是 API 回 `ok:true, added:1`，使用者看到「已存下 1 筆」，
+   * 下一次冷啟動（Render 免費實例閒置就回收）全部消失。
+   * 那不是容錯，那是**靜默的資料遺失**。
+   *
+   * 所以改成：寫檔失敗要記得，回應時如實帶上，前端才能說
+   * 「這次只存在記憶體，重啟後會消失」。
+   */
+  let lastWriteError = null;
 
   function load() {
     if (items) return items;
@@ -1056,8 +1071,14 @@ const demoFeedback = (() => {
       const tmp = DEMO_FEEDBACK_FILE + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify(items, null, 2), 'utf8');
       fs.renameSync(tmp, DEMO_FEEDBACK_FILE);
+      lastWriteError = null;
+      return true;
     } catch (e) {
+      lastWriteError = e.message || String(e);
+      /* 仍然印出來：這是維運線索，不是使用者介面。
+         差別在於現在「有印」也「有回報」，而不是只有前者。 */
       console.error('[demo-feedback] 寫檔失敗：', e.message);
+      return false;
     }
   }
 
@@ -1114,8 +1135,8 @@ const demoFeedback = (() => {
       }
       items.push(item);
       if (items.length > DEMO_FEEDBACK_MAX) items = items.slice(-DEMO_FEEDBACK_MAX);
-      persist();
-      return { ok: true, item };
+      const saved = persist();
+      return { ok: true, item, saved, writeError: saved ? null : lastWriteError };
     },
     /** 批次：一次送出多個元件的評分，只寫一次檔 */
     addMany(list) {
@@ -1129,14 +1150,19 @@ const demoFeedback = (() => {
         return { ok: false, code: 'EMPTY', message: '沒有可送出的內容' };
       }
       if (items.length > DEMO_FEEDBACK_MAX) items = items.slice(-DEMO_FEEDBACK_MAX);
-      persist();
-      return { ok: true, items: out };
+      const saved = persist();
+      return { ok: true, items: out, saved, writeError: saved ? null : lastWriteError };
     },
     clear() {
       load();
       items = [];
       seq = 0;          // 清空後從 #1 重來，Demo 重新開始才不會看到 #7 這種沒頭沒尾的號
-      persist();
+      const saved = persist();
+      return { saved, writeError: saved ? null : lastWriteError };
+    },
+    /** 給 GET /api/demo-feedback 用：讓前端知道這台機器到底能不能落盤 */
+    storageState() {
+      return { persistent: lastWriteError === null, writeError: lastWriteError };
     },
   };
 })();
@@ -1219,7 +1245,13 @@ const server = http.createServer(async (req, res) => {
      */
     if (pathname === '/api/demo-feedback') {
       if (req.method === 'GET') {
-        return sendJSON(res, 200, { ok: true, items: demoFeedback.list() });
+        return sendJSON(res, 200, {
+          ok: true,
+          items: demoFeedback.list(),
+          /* 唯讀環境（Render 等）要讓前端知道它不能落盤，
+             否則使用者會以為留言存下來了，重整就消失。 */
+          storage: demoFeedback.storageState(),
+        });
       }
       if (req.method === 'POST') {
         let body;
@@ -1232,15 +1264,21 @@ const server = http.createServer(async (req, res) => {
         if (Array.isArray(body.items)) {
           const r = demoFeedback.addMany(body.items);
           if (!r.ok) return sendError(res, 400, r.code, r.message);
-          return sendJSON(res, 200, { ok: true, added: r.items.length, count: demoFeedback.list().length });
+          return sendJSON(res, 200, {
+            ok: true, added: r.items.length, count: demoFeedback.list().length,
+            storage: demoFeedback.storageState(),
+          });
         }
         const r = demoFeedback.add(body);
         if (!r.ok) return sendError(res, 400, r.code, r.message);
-        return sendJSON(res, 200, { ok: true, item: r.item, count: demoFeedback.list().length });
+        return sendJSON(res, 200, {
+          ok: true, item: r.item, count: demoFeedback.list().length,
+          storage: demoFeedback.storageState(),
+        });
       }
       if (req.method === 'DELETE') {
         demoFeedback.clear();
-        return sendJSON(res, 200, { ok: true, cleared: true });
+        return sendJSON(res, 200, { ok: true, cleared: true, storage: demoFeedback.storageState() });
       }
       return sendError(res, 405, 'METHOD_NOT_ALLOWED', '只接受 GET / POST / DELETE');
     }

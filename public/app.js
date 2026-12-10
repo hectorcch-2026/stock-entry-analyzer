@@ -872,6 +872,16 @@
      * （它刻意不重繪），所以要在這裡補一次。
      */
     renderRangeButtons();
+    /*
+     * 期間升跌幅（回饋 #18）。
+     * 放在 renderRangeButtons 之後、render() 之前：它讀的是 data，
+     * 與其他 render 無依賴關係；但必須在 render() 之前完成，
+     * 否則使用者會先看到圖、再看到標題區的數字跳一下。
+     */
+    renderPeriodChanges(data);
+    /* 標題改成這一檔的名稱（回饋 #16），與期間漲跌幅同批處理：
+       兩者都只依賴 data.meta，放在一起可以避免先後不一致。 */
+    renderChartTitle(data);
     if (data.assumedMarket === 'HK') {
       $('symbolInput').value = data.meta.symbol;
     }
@@ -8078,6 +8088,7 @@
     var fallback = '價格走勢與技術位';
     if (!sym && !nm) {
       nameEl.textContent = fallback;
+      nameEl.title = fallback;
       if (subEl) subEl.hidden = true;
       return;
     }
@@ -8085,6 +8096,16 @@
     var same = nm && sym && nm.toUpperCase() === sym.toUpperCase();
     var main = nm ? nm : sym;
     nameEl.textContent = main;
+    /*
+     * 標題在窄寬度下會以省略號收尾（styles.css 的 v1.0.94 標題直排修復：
+     * 寧可截尾也不折成兩行）。截尾之後「Tencent Holdings Li…」看不出是
+     * 哪一檔，所以完整名稱必須留在 title 屬性裡，滑鼠停留可讀。
+     *
+     * ⚠ 兩個分支都要設，包括下面 subEl 為 null 的早期 return ——
+     *   漏掉任一條，「省略號 + 沒有 tooltip」就會同時發生在最窄的版面，
+     *   而那正好是最需要 tooltip 的時候。
+     */
+    nameEl.title = main;
     if (subEl) {
       var tail = same ? '' : (sym ? sym + ' · ' : '');
       subEl.textContent = tail + '價格走勢與技術位';
