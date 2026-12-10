@@ -155,7 +155,13 @@ async function main() {
   ok(!g.cardInPanelTech, '圖卡已離開 #panel-tech（不再被分頁藏起來）');
   ok(g.dock && g.dock.h > 80, '下方內容艙有獨立高度', g.dock && g.dock.h + 'px');
   ok(g.right && g.right.w === 300, '右欄完整態寬 300px', g.right && g.right.w + 'px');
-  ok(g.idxRows === 5, '右欄股指列 5 檔', String(g.idxRows));
+  /* 回饋 #20：「除了這幾個，還需要添加其他股指（台股、韓股、日股等）
+     而且要用中文顯示」。INDICES 因此從 5 檔擴到 9 檔（美股 5 + 亞洲 4）。
+     這裡斷言「至少 5 檔」而不是精確值：這個測試要守的是「股指列有內容、
+     不是空的」，而不是把清單長度寫死——寫死的話每次擴充清單都要改測試，
+     而那種改動沒有任何資訊量，只會訓練人無腦改斷言。
+     真正該守的精確條件（每一檔都抓得到報價）在 e2e-merged-chart 驗。 */
+  ok(g.idxRows >= 5, '右欄股指列至少 5 檔', String(g.idxRows));
   ok(g.idxDash >= 1, 'Sparkline 帶昨收虛線（stroke-dasharray）', String(g.idxDash));
   ok(g.wtListInRight, '觀察清單已搬到右欄', 'right=' + g.wtListInRight);
   ok(!g.wtListInLeft, '觀察清單不再留在左欄');

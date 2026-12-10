@@ -983,6 +983,12 @@
             <button type="button" class="tab" data-overlay="fvg">FVG 缺口</button>
             <button type="button" class="tab" data-overlay="boll">布林</button>
             <button type="button" class="tab" data-overlay="vol">量能</button>
+            <!-- 消息層（回饋 #21）：把重要新聞的日期標在 K 線上。
+                 預設關閉 —— 它要另外打 /api/stock-news-ai，
+                 而多數時候使用者是來看技術面的，不該為了他沒開的
+                 圖層付一次網路請求。 -->
+            <button type="button" class="tab" data-overlay="news"
+                    title="消息層：把重要新聞的日期標在對應的 K 線上（紅點＝重要，灰點＝一般）">消息</button>
             <!-- 進場型態：四種「供給枯竭 → 需求出現」的進場訊號。
                  與見頂／見底刻意分成三個獨立圖層，因為三者回答的問題
                  不同（減碼／止跌／進場），合併會讓只想找進場點的人
@@ -1033,6 +1039,25 @@
       <div class="chart-wrap">
         <canvas id="priceChart" role="img" tabindex="0" aria-label="K 線圖，標示現價、決策線與技術位；左鍵拖曳可平移，按住 Shift 拖曳或先開啟 AI 分析可框選區間，滾輪縮放，F 切換全螢幕"></canvas>
         <div class="chart-tooltip" id="chartTooltip" hidden></div>
+        <!-- ── 圖例移進畫布容器（回饋 #12）──────────────────────────
+             使用者原話：「應該放到價格走勢和技術位互動圖表中」。
+
+             為什麼放在 .chart-wrap 內、canvas 之後：
+               ① .chart-wrap 是 position:relative，圖例用絕對定位就
+                  貼齊畫布，而不是貼齊整頁。
+               ② 放在 canvas 之後而不是之前，是為了讓 Tab 鍵的順序
+                  仍然是「先到 canvas（可互動）再到說明」——
+                  圖例是純說明，不該排在互動元素前面搶焦點。
+
+             為什麼不直接畫在 canvas 裡：
+               畫進 canvas 等於把圖例文字交給繪圖程式管理，
+               字型、換行、DPI 縮放都要自己算，而且無法被螢幕閱讀器讀到。
+               用 DOM 疊上去可以保留語意，也讓既有 11 個可評分元件
+               （demo-feedback.js 的 chartLegend）繼續有效。
+
+             ⚠ 工作台模式（body.is-cockpit）會把它搬到 #ckNotesBody，
+               那時 CSS 會取消絕對定位（見 styles.css 對應規則）。 -->
+        <div class="chart-legend" id="chartLegend"></div>
       </div>
       <!-- 手勢說明。這一行的內容必須與實際綁定的行為逐字一致：
            寫錯一行，使用者就會照著做錯事，然後以為功能壞了。
@@ -1046,7 +1071,6 @@
         <span class="cib-tag">選取</span>
         <span class="cib-body" id="chartInfoBody">點一下圖表查看該根 K 線資訊</span>
       </div>
-      <div class="chart-legend" id="chartLegend"></div>
       <!-- 趨勢信號的歷史表現。內容由 /api/trend-backtest 提供（批次回測結果），
            不是即時計算。沒有這一段，圖上的箭頭就只是裝飾——使用者會當成建議。 -->
       <div class="trend-stats" id="trendStats" hidden></div>

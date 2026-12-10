@@ -128,10 +128,37 @@
     + '.df-c .btns button.on.ok{background:#6b7280;border-color:#6b7280;color:#fff}'
     + '.df-c .btns button.on.bad{background:#dc2626;border-color:#dc2626;color:#fff}'
     + '.df-c .hint{font-size:11.5px;color:#6b7280;line-height:1.55;margin-top:5px}'
-    + '.df-c textarea{display:none;width:100%;box-sizing:border-box;margin-top:7px;min-height:42px;'
-    + 'border:1px solid #d7dbe0;border-radius:7px;padding:6px 8px;font-size:12.5px;line-height:1.5;'
-    + 'font-family:inherit;resize:vertical;color:#111827}'
-    + '.df-c.rated textarea{display:block}'
+    /*
+     * 「補充意見」欄位**一律顯示**。
+     *
+     * 原本這裡是 display:none，要等使用者按了好／普通／不好
+     * （.df-c.rated）才顯示。那個設計的目的可以理解——先評分、
+     * 想補充再寫——但它造成兩個實際問題：
+     *
+     *   ① 使用者打開面板只看到三顆按鈕，看不到任何可以打字的地方，
+     *      於是合理地認為「補充意見被刪掉了」。功能還在，只是被
+     *      CSS 藏著，而畫面上沒有任何線索指出它存在。
+     *   ② 只想留言、不想打分的人被擋在門外。可是資料層本來就接受
+     *      「有文字沒評分」（submit() 的 `if (!m.rating && !text) return;`
+     *      與 ratedCount() 都已經這樣算），是 UI 比資料層更嚴格。
+     *
+     * 所以改成預設就看得到，但用較淡的樣式（虛線邊）讓它不與
+     * 三顆評分鈕搶視覺。評分後再加強邊框（.df-c.rated）。
+     */
+    + '.df-c textarea{display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:38px;'
+    + 'border:1px dashed #d7dbe0;border-radius:7px;padding:6px 8px;font-size:12.5px;line-height:1.5;'
+    + 'font-family:inherit;resize:vertical;color:#111827;background:#fcfcfd}'
+    + '.df-c.rated textarea{border-style:solid;background:#fff}'
+    + '.df-c textarea:focus{outline:2px solid #bfdbfe;border-color:#3b82f6;background:#fff}'
+    /* 已送出的紀錄。用唯讀區塊而不是把文字塞回輸入框：
+       塞回輸入框的話，使用者再按一次「送出」就會重複送出同一段話。 */
+    + '.df-sent{margin-top:6px;padding:6px 8px;border-radius:7px;background:#f1f5f9;'
+    + 'border-left:3px solid #94a3b8;font-size:12px;line-height:1.55;color:#475569;white-space:pre-wrap;'
+    + 'word-break:break-word}'
+    + '.df-sent .lb{font-size:10.5px;font-weight:700;color:#64748b;letter-spacing:.04em;'
+    + 'margin-right:4px;text-transform:uppercase}'
+    + '.df-sent .rt{font-size:10.5px;font-weight:700;margin-left:4px}'
+    + '.df-sent .rt.good{color:#059669}.df-sent .rt.ok{color:#6b7280}.df-sent .rt.bad{color:#dc2626}'
     + '.df-c textarea:focus{outline:2px solid #bfdbfe;border-color:#3b82f6}'
     + '.df-empty{color:#9ca3af;font-size:12.5px;text-align:center;padding:30px 10px;line-height:1.8}'
     + '#dfFoot{flex:0 0 auto;border-top:1px solid #e5e7eb;padding:10px 12px 12px;background:#fafafa}'
@@ -172,13 +199,15 @@
     +   '<header>'
     +     '<div>'
     +       '<h3>元件評分</h3>'
-    +       '<div class="meta">點「好／普通／不好」就好，想補一句再寫。<br>只列這頁實際看得到的元件。</div>'
+    +       '<div class="meta">點「好／普通／不好」就好，想補一句再寫。<br>'
+    +         '每個元件下方都有「想補充？」欄位；只想留言、不想評分也可以。<br>'
+    +         '只列這頁實際看得到的元件。</div>'
     +     '</div>'
     +     '<button id="dfClose" type="button" aria-label="關閉">×</button>'
     +   '</header>'
     +   '<div id="dfBody"></div>'
     +   '<div id="dfFoot">'
-    +     '<textarea id="dfGeneral" placeholder="還有別的想法？（這頁或整體都可以，可留空）"></textarea>'
+    +     '<textarea id="dfGeneral" placeholder="還有別的想法？（這頁或整體都可以，可留空。只想留言不想評分也可以）"></textarea>'
     +     '<div id="dfRow">'
     +       '<button id="dfSend" type="button">送出</button>'
     +       '<button id="dfClear" type="button">重設</button>'
@@ -201,6 +230,25 @@
 
   /* 本輪評分：comp -> { rating, text } */
   var marks = {};
+
+  /**
+   * 這頁「已經送出過」的紀錄：comp -> [{ rating, text }]。
+   *
+   * ── 為什麼需要這一份（這是「補充意見好像被刪掉了」的真正原因）──
+   *
+   * 原本送出成功後做的事是：`marks = {}` 然後 render()。
+   * 於是使用者剛打完的那段話從面板上**完全消失** ——
+   * 資料確實存進 data/demo-feedback.json 了（loadExisting 還把
+   * 總筆數從 21 改成 22），但畫面上一個字都看不到。
+   *
+   * 使用者不會去讀那個檔案。他看到的是「我寫的東西不見了」，
+   * 最合理的推論就是「這個功能被刪掉了」。而 loadExisting() 只更新
+   * 底部那行「已累積 N 筆」，正好坐實了這個推論：數字變了，文字沒了。
+   *
+   * 所以送出後要保留「我剛寫了什麼」，以唯讀區塊顯示在元件卡片下方。
+   * 唯讀而不是回填輸入框，避免重複送出。
+   */
+  var sent = {};
 
   /* ==================== 工具 ==================== */
   function pageTag() {
@@ -314,6 +362,20 @@
       groups[g].forEach(function (c) {
         var m = marks[c.comp] || {};
         var has = !!m.rating;
+        /* 這頁已送出過的紀錄（見 sent 的註解）。
+           只顯示最新一筆：這是「確認我剛寫的話還在」的介面，
+           不是留言歷史。歷史在 data/demo-feedback.json 裡。 */
+        var prev = (sent[c.comp] && sent[c.comp].length)
+          ? sent[c.comp][sent[c.comp].length - 1] : null;
+        var prevHtml = '';
+        if (prev) {
+          var rtm = prev.rating && RATING_META[prev.rating] ? RATING_META[prev.rating] : null;
+          prevHtml = '<div class="df-sent">'
+            + '<span class="lb">已送出</span>'
+            + esc(prev.text || '（只評分，未留言）')
+            + (rtm ? '<span class="rt ' + rtm.cls + '">' + rtm.t + '</span>' : '')
+            + '</div>';
+        }
         html += '<div class="df-c' + (has ? ' rated' : '') + '" data-comp="' + esc(c.comp) + '">'
           + '<div class="row1">'
           + '<span class="nm">' + esc(c.label) + '</span>'
@@ -327,6 +389,7 @@
           + '</div>'
           + (c.hint ? '<div class="hint">' + esc(c.hint) + '</div>' : '')
           + '<textarea data-note="1" placeholder="想補充？（可留空）">' + esc(m.text || '') + '</textarea>'
+          + prevHtml
           + '</div>';
       });
     });
@@ -427,6 +490,17 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (!j || !j.ok) throw new Error((j && j.error && j.error.message) || '送出失敗');
+        /* 先記下「剛送出什麼」，再清空輸入區。
+           順序不能相反：清空之後就沒有東西可以記了，而記下來的內容
+           正是使用者回頭確認「我寫的話還在」的唯一依據。
+           注意這裡記的是**送出成功**的那批 items（伺服器已接受），
+           不是 marks —— 若中途有項目被伺服器拒絕，畫面不該說它已送出。 */
+        items.forEach(function (it) {
+          var key = it.comp;
+          if (!sent[key]) sent[key] = [];
+          sent[key].push({ rating: it.rating, text: it.text });
+          if (sent[key].length > 5) sent[key] = sent[key].slice(-5);
+        });
         marks = {};
         genEl.value = '';
         render();

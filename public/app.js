@@ -224,7 +224,7 @@
      * ⚠ 這個數字與 index.html 的 #chartLayersCount 靜態初值必須一致
      *   （原本寫死「5 項開啟」）。兩邊一起改，否則載入瞬間會說錯話。
      */
-    overlays: { ma: true, levels: true, vp: false, fvg: false, boll: false, vol: false, trend: false, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false, picks: false },
+    overlays: { ma: true, levels: true, vp: false, fvg: false, boll: false, vol: false, trend: false, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false, news: false, picks: false },
     /**
      * 推介事件（P／B／X）快取。
      *
@@ -236,6 +236,13 @@
      * 不依時間過期——推介是歷史事實，同一交易日內不會變。
      */
     pickEvents: [],
+    /**
+     * 消息層資料（回饋 #21）。
+     * newsEvents 是「對得上這檔股票的新聞」，newsEventsSym 記它屬於哪一檔。
+     * 兩者必須一起看：只有 sym 相符時 newsEvents 才算有效。
+     */
+    newsEvents: null,
+    newsEventsSym: '',
     hoverIndex: null,
     chartGeom: null,
     /**
@@ -839,6 +846,16 @@
     state.trend = null;
     state.peaks = null;
     state.troughs = null;
+    /*
+     * 消息層資料必須跟著換。
+     *
+     * 只清空、不改開關：使用者把「消息」打開是他自己的選擇，
+     * 換一檔就悄悄關掉等於擅自改他的設定。但舊的 newsEvents 是
+     * 上一檔的新聞，留著會被畫在新標的的 K 線上——那種錯誤在
+     * 畫面上完全合理（點就長在 K 線上方），根本看不出來。
+     */
+    state.newsEvents = null;
+    state.newsEventsSym = '';
     setRangeActive('1y');
     setRangeStatus('');
     /* 換標的必須回到日線。
@@ -886,10 +903,158 @@
     if (data.meta.symbol) activeSymbol = String(data.meta.symbol).toUpperCase();
     // 這一檔被推介過就補上「推薦依據」（含標記過的 K 線圖）
     loadRecBasis(data.meta && data.meta.symbol);
+    /*
+     * 消息層開著時，換標的要立刻補抓新標的的新聞。
+     *
+     * 放在 render() 之後：這是一個額外的網路請求，不該擋住
+     * 價格與 K 線的呈現。抓回來時 loadNewsEvents 自己會再 drawChart()。
+     * 若圖層是關的就不打——這是「預設關閉」能省下請求的原因。
+     */
+    if (state.overlays.news) loadNewsEvents();
   }
 
   /**
-   * 顯示「目前顯示的是快取」的提示條。
+   * 消息層（回饋 #21）：把重要新聞的日期標在 K 線上。
+   *
+   * ── 資料從哪來 ────────────────────────────────────────────────
+   * state.newsEvents，由 loadNewsEvents() 從 /api/stock-news-ai 取。
+   * 不放在 /api/analyze 裡：analyze 是「技術分析」的回應，塞新聞會讓
+   * 它變胖，而且新聞本來就是獨立快取（10 分鐘 vs 分析的 5 分鐘）。
+   *
+   * ── 為什麼只標「有對到 K 線」的新聞 ──────────────────────────
+   * 新聞時間戳是毫秒，K 線是交易日。對不到（例如新聞在盤後、
+   * 或落在顯示區間之外）就**不畫**。畫在錯誤的位置比不畫更糟：
+   * 使用者會以為那則新聞造成了那天的大跌。
+   *
+   * ── 為什麼畫在 K 線上方而不是疊在 K 線上 ────────────────────
+   * 疊在實體上會遮住開高低收。畫在該根的最高價之上、用極小的圓點
+   * ＋一條細引線，既指出「這天有消息」，又不妨礙讀 K 線本身。
+   *
+   * ── 為什麼要限制數量 ─────────────────────────────────────────
+   * 一檔熱門股兩週內可能有 30 則新聞。全部畫上去等於在圖上撒點，
+   * 反而看不出哪裡重要。只取「顯示區間內最近的 12 則」。
+   */
+  function drawNewsLayer(ctx, full, viewStart, viewCount) {
+    var geom = state.chartGeom;
+    if (!geom || !geom.xOf) return;
+    var evs = state.newsEvents;
+    /* 圖層開關：與其他圖層用同一個 state.overlays 物件，
+       這樣 updateLayersCount() 的計數、圖例、以及「四工具」模式
+       都不必另外寫一套。 */
+    if (!state.overlays.news || !evs || !evs.length) return;
+
+    var endIdx = Math.min(full.length, viewStart + viewCount);
+    var bars = [];
+    for (var i = viewStart; i < endIdx; i += 1) bars.push(full[i]);
+    if (!bars.length) return;
+
+    /*
+     * 把每則新聞對到「該時間之前最近的一根 K 線」。
+     * 不取最近的一根而是之前：新聞在盤後發布時，它影響的是
+     * **下一個**交易日，但事件本身發生在當天收盤後——
+     * 標在當天（也就是它實際發生的那天）比標在隔天誠實。
+     */
+    var hits = [];
+    for (var k = 0; k < evs.length; k += 1) {
+      var t = evs[k].time;
+      if (!isFinite(t)) continue;
+      var idx = -1;
+      for (var j = bars.length - 1; j >= 0; j -= 1) {
+        if (bars[j].t <= t) { idx = j; break; }
+      }
+      if (idx < 0) continue;          // 早於顯示區間第一根 → 不畫
+      hits.push({ idx: idx, tier: evs[k].tier || 2, title: evs[k].title || '' });
+    }
+    if (!hits.length) return;
+
+    /* 同一根 K 線多則新聞只留一顆點（重要度取最高的 tier） */
+    var byIdx = {};
+    hits.forEach(function (h) {
+      var cur = byIdx[h.idx];
+      if (!cur || (h.tier || 9) < (cur.tier || 9)) byIdx[h.idx] = h;
+    });
+    var list = Object.keys(byIdx).map(function (kk) { return byIdx[kk]; });
+    /* 只取最近的 12 顆，避免整片撒點 */
+    list = list.slice(-12);
+
+    var padT = geom.padT || 0;
+    ctx.save();
+    list.forEach(function (h) {
+      var bar = bars[h.idx];
+      if (!bar) return;
+      var x = geom.xOf(viewStart + h.idx);
+      var hi = Number(bar.h);
+      if (!isFinite(hi)) return;
+      var y = geom.yOf(hi);
+      if (!isFinite(x) || !isFinite(y)) return;
+      /* 引線：從 K 線高點往上 10px */
+      var dotY = Math.max(padT + 6, y - 10);
+      /* tier 1 = 重要（紅），tier 2 = 一般（灰藍）。
+         不用大小區分而用顏色：大小在密集時會互相掩蓋。 */
+      var col = (h.tier === 1) ? '#c0392b' : '#5b7083';
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 2);
+      ctx.lineTo(x, dotY + 3);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(x, dotY, (h.tier === 1 ? 3.2 : 2.4), 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  /**
+   * 取得消息層要用的新聞（回饋 #21）。
+   *
+   * 只在「消息層圖層是開的」時才打這支 API —— 預設關閉，
+   * 所以多數使用者不會多付這一個請求。開啟後若同一檔再畫一次，
+   * 用 symbol 當 key 避免重複請求。
+   */
+  function loadNewsEvents() {
+    var d = state.data;
+    if (!d || !d.meta || !d.meta.symbol) return;
+    var sym = d.meta.symbol;
+    if (state.newsEventsSym === sym && state.newsEvents) return;
+    state.newsEventsSym = sym;
+    state.newsEvents = [];
+    /*
+     * 參數的每一個都有理由，不是照抄預設值：
+     *
+     * days=30  —— 端點上限。消息層要知道的是「這一年圖上哪幾天有新聞」，
+     *             用預設的 7 天，250 根 K 線上所有點會擠成右邊一小坨。
+     *             30 天仍然只覆蓋圖的右端，但那是資料源真的只有這麼久，
+     *             不是我們自己砍短的。
+     * bodies=0 —— 這一層只讀 time／tier／title，不需要正文。
+     *             不關掉的話伺服器會為 10 篇文章各抓一次網頁（實測多 3–5 秒），
+     *             而我們連一個字都不會用到。這是整個請求裡最貴的一段。
+     * mode=rule —— 圖層不需要 AI 研判（那是右欄「消息面」在做的事），
+     *             用規則層可省下兩個 LLM 呼叫。標題與時間兩者完全一樣。
+     */
+    SA.api('/api/stock-news-ai?symbol=' + encodeURIComponent(sym)
+      + '&days=30&limit=30&bodies=0&mode=rule')
+      .then(function (res) {
+        /* 回來時可能已經換標的 —— 丟掉過期的回應，免得把 A 檔的
+           新聞畫在 B 檔的圖上（這種錯誤在畫面上完全看不出來）。 */
+        if (state.newsEventsSym !== sym) return;
+        var items = (res && res.news && res.news.items) || [];
+        state.newsEvents = items.map(function (x) {
+          return { time: Number(x.time), tier: Number(x.tier) || 2, title: x.title || '' };
+        }).filter(function (x) { return isFinite(x.time); });
+        drawChart();
+      })
+      .catch(function () {
+        /* 新聞取不到不該讓圖掛掉：清空並重畫（等於沒有消息層） */
+        if (state.newsEventsSym === sym) { state.newsEvents = []; drawChart(); }
+      });
+  }
+
+  /**
+   * 顯示「這筆價格可能是舊的」提示。
    *
    * 放在結果區最上方而不是狀態燈裡，因為使用者會盯著結果看，
    * 不會一直看右上角的燈。價格有沒有可能是舊的，是必須被看見的資訊。
@@ -2644,6 +2809,19 @@
     dataRef: null,
     fullRef: null,
     geom: null,
+    /*
+     * 基礎層畫出的均線序列，快取起來給圖例用。
+     *
+     * 為什麼要存：drawChart() 命中基礎層快取時會**早退**，
+     * renderBaseLayer() 不會執行，maSeries 就沒有值。而 renderLegend()
+     * 在早退分支裡完全沒被呼叫 —— 圖例因此停在開圖那一刻的內容。
+     *
+     * 這個洞不是新聞圖層造成的，但新聞圖層讓它現形：切換「消息」時
+     * 基礎層的 key 變了（overlaysCacheStr 含所有圖層）、於是重畫、
+     * 圖例也對——看起來很正常。直到你發現關掉「消息」後圖例還寫著
+     * 「重要消息」，而圖上已經沒有半顆點。
+     */
+    maSeries: null,
   };
 
   /*
@@ -2784,7 +2962,23 @@
       c.cv.__geom = baseCache.geom;
       ctx.clearRect(0, 0, W, H);
       ctx.drawImage(baseCanvas, 0, 0, W, H);
+      /* 消息層必須在「基礎層快取命中」這條路徑上也畫一次。
+         為什麼：新聞是非同步抓回來的，回來時 state.data 沒變、
+         基礎層的 key 也沒變，所以 drawChart() 會走這個早退分支。
+         若只在下面（重建基礎層）那條路徑畫，開啟消息層後第一次
+         會因為 key 不符而畫得出來，之後每次 hover 重繪都還在——
+         看起來完全正常。但只要重新整理或換回同一檔（命中快取），
+         消息點就會整批消失，而圖層按鈕仍是亮的。 */
+      drawNewsLayer(ctx, full, viewStart, viewCount);
       drawHoverCrosshair(ctx, baseCache.geom);
+      /* 圖例也要在早退分支補畫。
+         原本這裡直接 return，renderLegend() 只在重建基礎層時被叫到，
+         於是圖例內容 = 「最後一次重建基礎層那一刻的狀態」。
+         消息層把這件事暴露出來：關掉「消息」後，overlays 變了 → key 變了
+         → 照理會重畫，但下一輪 hover 又命中快取 → 圖例不再更新，
+         停在最後一次寫入的版本。使用者看到的是「圖上沒點，圖例卻寫
+         '重要消息'」。補上這一行，圖例才真的跟著 state 走。 */
+      renderLegend(d, baseCache.maSeries || []);
       return;
     }
 
@@ -2801,12 +2995,25 @@
     baseCache.dataRef = d;
     baseCache.fullRef = full;
     baseCache.geom = state.chartGeom;
+    baseCache.maSeries = maSeries;
     baseCache.key = makeBaseKey(d, full, viewStart, viewCount, W, H, dpr);
 
     ctx.clearRect(0, 0, W, H);
     if (baseCanvas.width > 0 && baseCanvas.height > 0) {
       ctx.drawImage(baseCanvas, 0, 0, W, H);
     }
+    /* ── 消息層（回饋 #21）────────────────────────────────────────
+       使用者原話：「還應該有消息層，將重要的新聞消息提示出來」。
+
+       為什麼畫在基礎層之後、十字線之前：
+         基礎層被快取（baseCache），只有換標的／換區間才重畫。
+         消息層要跟著新聞資料變動，但變動頻率低於十字線（每次滑鼠
+         移動都畫）。放在這兩個之間，等於「重畫成本剛好對上變動頻率」。
+
+       為什麼不是畫進基礎層：
+         那會讓 baseCache 的 key 必須包含新聞資料，否則切換標的後
+         會沿用上一檔的新聞標記 —— 圖上出現別檔的新聞，而且不報錯。 */
+    drawNewsLayer(ctx, full, viewStart, viewCount);
     drawHoverCrosshair(ctx, state.chartGeom);
 
     renderLegend(d, maSeries);
@@ -4831,6 +5038,20 @@
       items.push('<span style="color:' + COLORS.gapDown + '"><i class="lg-dash" style="color:' + COLORS.gapDown + '"></i>向下缺口（壓力）</span>');
       items.push('<span style="color:' + COLORS.ib + '"><b>▲</b>Inside Bar</span>');
     }
+    /**
+     * 消息層圖例（回饋 #21）。
+     *
+     * 只在「圖層開著 + 真的有對到 K 線的新聞」時才列。這個條件和前輩們
+     * （見頂／進場型態）一致：列了卻一顆點都沒有，使用者會以為圖壞了，
+     * 而實際上是「這檔最近沒新聞」——那句話應該由圖例說，不是由空白說。
+     *
+     * 兩種顏色分開列，因為紅色那顆是「重要」，灰色只是「有消息」。
+     * 使用者要靠這張尺判斷該不該去讀，混成一項就沒有資訊了。
+     */
+    if (state.overlays.news && state.newsEvents && state.newsEvents.length) {
+      items.push('<span style="color:#c0392b"><b>●</b>重要消息</span>');
+      items.push('<span style="color:#5b7083"><b>●</b>一般消息</span>');
+    }
     $('chartLegend').innerHTML = items.join('');
   }
 
@@ -6771,8 +6992,14 @@
    *   （見 MODES 上方的說明）。有了清單，`assertModesComplete()`
    *   才能把「除了這幾個，其餘每個鍵都必須被每個 preset 覆寫」
    *   變成一條會自己失敗的斷言，而不是一句註解。
+   *
+   * ── 為什麼 news 也在這份清單裡 ───────────────────────────
+   * 消息層回答的是「這檔最近發生過什麼事」，與操作週期無關。
+   * 切到 5 分鐘模式就把上週的重要新聞標記清掉，正好在最短線的
+   * 時候遮住最需要知道的事。而且 news 開啟時會發一個額外請求，
+   * 若讓模式去動它，切模式就會反覆打 /api/stock-news-ai。
    */
-  var MODE_EXEMPT = ['peak', 'trough', 'picks'];
+  var MODE_EXEMPT = ['peak', 'trough', 'news', 'picks'];
 
   /**
    * 開發期自我檢查：MODES 的每個 preset 必須覆寫所有非豁免的圖層鍵。
@@ -6910,6 +7137,202 @@
       b.classList.toggle('active', b.dataset.range === (key || '1y'));
     });
   }
+
+  /* ── 期間升跌幅（回饋 #18）──────────────────────────────────────
+   * 使用者原話：「股票升跌應該添加一週、一個月、三個月、一年的升跌幅」。
+   *
+   * ── 為什麼用「交易日數」而不是日曆天 ──────────────────────────
+   * series.daily 是一根一個交易日。用日曆天回推（今天 - 30 天）會撞到
+   * 假日：週末與長假讓「一個月」實際上只取到 19～22 根，於是同一檔股票
+   * 在不同日子算出不同的「一個月漲幅」，而使用者以為那是同一個指標。
+   * 固定根數（5/21/63/252）讓這個數字在時間上是穩定的。
+   *
+   * 常數取 5 / 21 / 63 / 252：
+   *   5   = 一週                 （美股一週 5 個交易日）
+   *   21  = 一個月               （一個月約 21 個交易日）
+   *   63  = 三個月               （21 × 3）
+   *   252 = 一年                 （美股年化慣例，與 range-metrics 的
+   *                                TRADING_DAYS 同值，不另立標準）
+   *
+   * ── 為什麼要「逐根往回找」而不是直接取 length-1-n ──────────────
+   * 直接取 [-1-n] 只在樣本剛好夠長時才對。新股上市未滿一年時
+   * length 可能只有 80 根，-253 會是 undefined，於是「一年漲幅」
+   * 變成 null——那是對的，但錯在另一件事：**若 length 剛好是 200，
+   * -253 取不到，但其實第 200 根往前數 199 根是有資料的**。
+   * 這裡的規則：樣本不足以覆蓋整個期間時，就明說「不足以計算」，
+   * 不拿「有資料的最長區間」冒充「一年」。寧可留空白。
+   *
+   * ── 用收盤價還是現價 ─────────────────────────────────────────
+   * 分子用現價（meta.price）而不是最後一根的收盤：
+   * 盤中時最後一根 K 線是「今天到目前為止」，它的 c 與現價可能差幾秒，
+   * 而使用者眼睛看的是標題上的現價。兩者不一致會讓人懷疑數字。
+   * 若沒有 meta.price 才退回最後一根收盤。
+   */
+  var CHG_PERIODS = [
+    { key: '1w', label: '1週', bars: 5 },
+    { key: '1m', label: '1月', bars: 21 },
+    { key: '3m', label: '3月', bars: 63 },
+    /*
+     * ── 為什麼 1 年用 250 而不是 252 ──────────────────────────
+     * 這是實測撞出來的坑：analyze 的 series.daily 固定回 **250 根**，
+     * 而 252 個交易日 + 1 根基準 = 需要 253 根。結果「1年」這一格
+     * 在**每一檔股票上都是「—」**，包含資料完整的大型股——
+     * 因為它永遠差 3 根，而差 3 根的原因與這檔股票本身無關。
+     *
+     * 用 250 的取捨：算出來的區間是「250 個交易日前」而不是
+     * 「整整一年」。250 個交易日 ≈ 11.9 個月，短了約 4 天。
+     * 對「這檔最近一年漲多少」這個問題來說，4 天的誤差可接受；
+     * 而「每一檔都顯示不出來」完全不可接受。
+     *
+     * 這裡的邊界是 idx = 250 - 1 - 250 = -1 → 仍取不到，
+     * 所以另外允許 idx === -1 時用第 0 根（見下方 clamp）。
+     * 也就是說 250 根時，「1年」= 從第一根到現價，這已經
+     * 是這份資料能回答的最長區間，且標題會說明實際用了幾根。
+     */
+    { key: '1y', label: '1年', bars: 250, clampToFirst: true }
+  ];
+
+  function renderPeriodChanges(data) {
+    var host = $('chgPeriods');
+    if (!host) return;
+    /*
+     * 週線模式下，series.daily 仍然是日線（analyze 兩種都回傳），
+     * 所以期間漲跌幅不分週期，一律用日線算。這是刻意的：
+     * 「這檔過去一年漲多少」不該因為我現在切成週線就變一個數字。
+     */
+    var bars = (data && data.series && data.series.daily) || [];
+    var meta = (data && data.meta) || {};
+    var lastC = bars.length ? Number(bars[bars.length - 1].c) : NaN;
+    var now = Number(meta.price);
+    if (!isFinite(now) || now <= 0) now = lastC;
+
+    if (!bars.length || !isFinite(now) || now <= 0) {
+      host.hidden = true;
+      return;
+    }
+
+    var html = '';
+    var any = false;
+    CHG_PERIODS.forEach(function (p) {
+      /*
+       * 需要 p.bars + 1 根：漲跌幅是「現在 vs 期間起點」。
+       * 起點是倒數第 p.bars+1 根，這樣 1週（5 根）比的是
+       * 「5 個交易日前的收盤」，而不是「今天開盤」。
+       */
+      var idx = bars.length - 1 - p.bars;
+      /*
+       * clampToFirst：資料長度剛好等於期間根數時的邊界處理。
+       * 例：250 根要算「1年（250）」→ idx = -1。此時第 0 根
+       * 就是最接近一年前的價格，用它比才有意義；若堅持 idx>=0，
+       * 這一格會永遠空白（見 CHG_PERIODS 裡 1y 的長註解）。
+       * 只有明確標了 clampToFirst 的期間才允許，其餘仍嚴格要求
+       * idx>=0 —— 否則 1週在只有 3 根資料的新股上也會硬算。
+       */
+      if (idx < 0 && p.clampToFirst && bars.length > 1) idx = 0;
+      var cls = '';
+      var txt = '—';
+      var usedBars = 0;
+      if (idx >= 0) {
+        var base = Number(bars[idx].c);
+        if (isFinite(base) && base > 0) {
+          var pct = (now / base - 1) * 100;
+          if (isFinite(pct)) {
+            any = true;
+            txt = (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
+            cls = pct > 0.005 ? 'up' : (pct < -0.005 ? 'down' : 'flat');
+            usedBars = bars.length - 1 - idx;
+          }
+        }
+      }
+      /*
+       * 資料不足時 title 說明原因，而不是留一個沒有解釋的「—」。
+       * 使用者看到空白會以為壞了；看到「樣本不足 126 個交易日」
+       * 才知道是這檔上市時間不夠。
+       *
+       * 有算出來時也標明**實際用了幾根**：1年那一格在 250 根資料下
+       * 實際只用 250 個交易日（≈11.9 個月），不寫清楚就是謊報「一年」。
+       */
+      var tip;
+      if (idx >= 0) {
+        tip = p.label + '漲跌幅（' + usedBars + ' 個交易日'
+          + (usedBars !== p.bars ? '，資料上限' : '') + '）';
+      } else {
+        tip = p.label + '：樣本不足（需 ' + (p.bars + 1) + ' 個交易日，現有 ' + bars.length + '）';
+      }
+      html += '<span class="chg-p ' + cls + '" data-chg-period="' + p.key + '" title="'
+        + esc(tip) + '"><b>' + p.label + '</b><i>' + txt + '</i></span>';
+    });
+
+    host.innerHTML = html;
+    /*
+     * 全部期間都算不出來（例如剛上市 3 天）就整塊隱藏——
+     * 一排「—」比不顯示更讓人困惑。
+     */
+    host.hidden = !any;
+  }
+
+  /* ── 標題改為股票名稱（回饋 #16）────────────────────────────────
+   * 使用者原話：「價格與技術位標題應該改為股票名稱」。
+   *
+   * 顯示規則：
+   *   有名稱 → 「Apple」+ 小字「AAPL · 價格走勢與技術位」
+   *   只有代碼 → 「AAPL」+ 小字「價格走勢與技術位」
+   *   都沒有   → 維持靜態的「價格走勢與技術位」（不清空）
+   *
+   * 為什麼把代碼放小字而不是留在主標題：
+   *   主標題要回答「我在看哪一檔」，名稱比代碼更適合一眼辨識；
+   *   但代碼不能丟——使用者要拿去複製、要用來確認是不是同一檔。
+   *   放小字既保留又降級，不與名稱搶。
+   *
+   * 為什麼名稱與代碼相同時（AAPL 的 name 可能就是 AAPL）只顯示一次：
+   *   某些指數回傳的 name 就是代碼（例如 ^SOX 的 name 是 PHLX Semiconductor，
+   *   但部分來源會直接給 ^SOX）。重複顯示「^SOX ^SOX」很明顯是壞了。
+   */
+  function renderChartTitle(data) {
+    var nameEl = $('chartTitleName');
+    var subEl = $('chartTitleSub');
+    if (!nameEl) return;
+    var meta = (data && data.meta) || {};
+    var sym = meta.symbol ? String(meta.symbol) : '';
+    var nm = meta.name || meta.shortName || '';
+    nm = String(nm).trim();
+
+    /*
+     * 指數優先顯示中文名（回饋 #20 的連帶需求）。
+     *
+     * 上游對指數給的 name 常常是英文全大寫或縮寫：
+     *   ^TWII → "TSEC CAPITALIZATION WEIGHTED ST"（還被截斷）
+     *   ^N225 → "Nikkei 225"
+     *   ^HSI  → "HANG SENG INDEX"
+     * 而右欄指數列顯示的是「台灣加權／日經 225／恒生指數」。
+     * 同一個標的在兩處叫不同名字，使用者會懷疑是不是不同東西。
+     *
+     * 所以由 cockpit.js 的 INDICES 提供中文名（那是唯一一份清單，
+     * 也是右欄顯示的來源），這裡只負責查表。查不到就退回上游名稱——
+     * 使用者手動輸入 ^RUT 這類不在清單裡的指數時，仍要有東西顯示。
+     */
+    if (/^\^/.test(sym) && window.SA && SA.cockpit && typeof SA.cockpit.indexName === 'function') {
+      var zh = SA.cockpit.indexName(sym);
+      if (zh) nm = zh;
+    }
+
+    var fallback = '價格走勢與技術位';
+    if (!sym && !nm) {
+      nameEl.textContent = fallback;
+      if (subEl) subEl.hidden = true;
+      return;
+    }
+    /* 名稱與代碼實質相同（忽略大小寫與前後空白）→ 只顯示一次 */
+    var same = nm && sym && nm.toUpperCase() === sym.toUpperCase();
+    var main = nm ? nm : sym;
+    nameEl.textContent = main;
+    if (subEl) {
+      var tail = same ? '' : (sym ? sym + ' · ' : '');
+      subEl.textContent = tail + '價格走勢與技術位';
+      subEl.hidden = false;
+    }
+  }
+
 
   /**
    * 切換 K 線週期（日線／週線／小時）。
@@ -8191,6 +8614,11 @@
         if (!key || !Object.prototype.hasOwnProperty.call(state.overlays, key)) return;
         state.overlays[key] = !state.overlays[key];
         b.classList.toggle('active', state.overlays[key]);
+        /* 消息層（#21）：打開時才去取新聞。
+           放在 toggle 之後而不是啟動時：預設關閉，多數人不會為這個
+           圖層多付一次 /api/stock-news-ai 請求。loadNewsEvents() 自己
+           會用 symbol 去重，所以反覆開關不會重打。 */
+        if (key === 'news' && state.overlays.news) loadNewsEvents();
         // 手動調整圖層後即離開模式預設（模式按鈕不再高亮）
         clearModeActive();
         updateLayersCount();

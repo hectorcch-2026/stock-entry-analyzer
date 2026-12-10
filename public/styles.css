@@ -1077,6 +1077,67 @@ body {
 }
 .chart-title-row h2 { flex: none; }
 
+/* 標題 = 股票名（回饋 #16），功能名降級為旁邊的小字。
+   為什麼小字用 --text-3 而不是更淡：
+     #8b95a8 這一級的對比度在白底只有 3.0:1，11.5px 下幾乎讀不到。
+     用 --text-3（#5f6b7d，5.4:1）雖然低調但可讀。 */
+.chart-title-sub {
+  margin-left: 8px; font-size: 11.5px; font-weight: 500;
+  color: var(--text-3); letter-spacing: 0;
+}
+.chart-title-sub[hidden] { display: none; }
+/* 代碼與名稱並排時，代碼略淡，名稱才是主角 */
+.chart-title-row h2 .ct-sym { color: var(--text-3); font-weight: 600; margin-left: 6px; }
+
+/* ── 期間升跌幅（回饋 #18）────────────────────────────────────────
+   四組「1週／1月／3月／1年」的漲跌百分比，擺在標題右側、模式鈕之前。
+
+   為什麼用 inline-flex + 固定順序而不是表格：
+     它是掃一眼就走的資訊，不是要逐格閱讀的資料。表格會給人
+     「這需要細看」的暗示，反而放慢視線。
+
+   為什麼數字用 <i> 包起來而不是純文字：
+     JS 更新時只改 <i> 的內容，不重建整個結構——重建會讓
+     transition 失效，數字變成硬跳。而且 <b>標籤</b> 與 <i>數值</i>
+     分開後，CSS 可以用不同字重，標籤不搶數字。
+
+   顏色沿用全站漲跌慣例（.up 紅漲 / .down 綠跌），與脈動條、
+   報價用的是同一組 class，不另立一套。 */
+.chg-periods {
+  display: inline-flex; align-items: center; gap: 2px; flex: none;
+  margin-left: auto; margin-right: 4px;
+}
+.chg-periods[hidden] { display: none; }
+.chg-p {
+  display: inline-flex; align-items: baseline; gap: 4px;
+  padding: 3px 8px; border-radius: var(--r);
+  font-size: 11.5px; line-height: 1; white-space: nowrap;
+}
+.chg-p b { font-weight: 500; color: var(--text-3); }
+.chg-p i { font-style: normal; font-weight: 700; color: var(--text-2); }
+/* 漲跌色：只在有方向時上色，持平／缺值維持灰（不假裝有方向） */
+.chg-p.up i { color: var(--up); }
+.chg-p.down i { color: var(--down); }
+.chg-p.flat i { color: var(--text-3); }
+/* 期間越短越常被看，1週與1月給一點底色，長期的不搶 */
+.chg-p[data-chg-period="1w"] { background: var(--surface-2); }
+
+/* ── 手機端（≤820px）一律不出現 ────────────────────────────────
+   這是本專案的一條硬約束：行動端版面必須與改動前完全一致。
+   期間漲跌幅是桌面端的密度改善（#18），不是手機需要的東西——
+   手機的標題列本來就只有兩行、空間已被報價佔滿，
+   硬塞四組百分比會直接把標題列擠成三行，反而更糟。
+
+   用 display:none 而不是靠 JS 判斷視窗寬：
+   JS 判斷會在旋轉螢幕時出現「已渲染但不該顯示」的中間狀態，
+   而 CSS 媒體查詢是宣告式的、沒有中間狀態。 */
+@media (max-width: 820px) {
+  .chg-periods { display: none !important; }
+  .chart-title-sub { display: none !important; }
+}
+
+
+
 .tab-group { display: flex; gap: 4px; background: var(--surface-2); padding: 3px; border-radius: var(--r); border: 1px solid var(--border); flex-wrap: wrap; }
 .tab {
   font-size: 12.5px; font-family: inherit; color: var(--text-2);
@@ -1119,6 +1180,68 @@ body {
 .chart-legend {
   display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px;
   font-size: 12px; color: var(--text-2);
+}
+
+/* ── 圖例進圖表（回饋 #12）───────────────────────────────────────
+   使用者原話：「應該放到價格走勢和技術位互動圖表中」。
+
+   原本在 y=552 —— 畫布底部是 484，圖例在**圖下方 68px**。
+   看圖時眼睛在畫布內，圖例在畫布外，等於要來回掃視才知道
+   哪條線是什麼顏色。
+
+   做法：絕對定位到畫布左下角，並讓它「只在圖表卡片內生效」。
+   .chart-wrap 已經是 position:relative，所以 8px/8px 是相對
+   畫布容器而不是整頁。
+
+   ⚠ 為什麼要排除工作台模式（body.is-cockpit）：
+     工作台會把 #chartLegend **搬到 #ckNotesBody**（cockpit.js:343），
+     那時它的定位父層變成下艙的面板，8px/8px 會把它黏在下艙左下角、
+     壓在別的元素上。所以在 is-cockpit 下取消絕對定位，
+     回到文件流的原位——這正是工作台「圖例屬於說明區」的設計。
+     這不是打補丁，是同一個元素在兩種版面下的正確行為。
+
+   ⚠ 為什麼不遮住 K 線：貼在左下角，而 K 線主體與支撐壓力線
+     集中在畫布中上段；左下角通常是近期價格的低位區，被遮到的是
+     空白背景而不是資料。真被遮住時使用者仍可全螢幕（F）看。
+   下面用 padding-bottom 給畫布讓出空間，不讓圖例真的壓在繪圖區上。 */
+.chart-wrap .chart-legend {
+  position: absolute; left: 8px; bottom: 4px; right: 8px;
+  margin: 0; z-index: 2;
+  padding: 3px 8px; border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, .82);
+  backdrop-filter: blur(2px);
+  /* 圖例字級略縮，避免在畫布內佔太多橫向空間 */
+  font-size: 11px; line-height: 1.35;
+  pointer-events: none;   /* 不攔截拖曳框選：圖例是說明，不該吃掉滑鼠 */
+}
+body.is-cockpit .chart-wrap .chart-legend {
+  position: static; background: none; backdrop-filter: none;
+  padding: 0; font-size: 12px; pointer-events: auto;
+}
+/* ── 手機版圖例還原成「畫布下方的獨立區塊」（回饋 #12 的回歸修正）──
+   回饋 #12「圖例應該放到價格走勢和技術位互動圖表中」只針對桌面。
+   為了把它疊進畫布左下角，上面那條規則把 #chartLegend 改成
+   position:absolute。桌面上那是對的（畫布夠大、圖例只是角落註腳）。
+
+   但手機上這是錯的，而且錯得很具體：
+     390px 時畫布 336×372（y 2059–2431），圖例 320×71 落在 y 2357 ——
+     確定疊在 K 線右下角上。71px 高、半透明底，正好蓋住最後幾根
+     K 線與價格刻度，而手機本來就是最沒有空間讓它疊的地方。
+
+   在 b4ac694（已驗收）之前，圖例是 .chart-wrap **之後**的獨立區塊，
+   手機上是正常的一整塊。這裡把它還原成那個樣子：取消絕對定位、
+   改回靜態、去掉背景與模糊（疊在畫布上才需要那層半透明白，
+   單獨一塊時它只會多一個看得到的灰框）。
+
+   ⚠ 這條必須寫在 .chart-wrap .chart-legend 之後。
+     寫在前面會被那條（同特異度、後者勝）蓋掉——我第一次就是這樣，
+     媒體查詢完全沒生效，圖例照樣壓在 K 線上。 */
+@media (max-width: 820px) {
+  .chart-wrap .chart-legend {
+    position: static; left: auto; right: auto; bottom: auto;
+    background: none; backdrop-filter: none; padding: 0;
+    margin-top: 8px; font-size: 11.5px; pointer-events: auto;
+  }
 }
 .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
 /* L0-L3 層級圖例：略淡一階，讓「現價／決策線／目標」三組視覺上先成群 */
@@ -12923,6 +13046,45 @@ body.is-chart-fs #chartTooltip { z-index: 20; }
   .ck-lbl { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ck-tools.is-expanded .ck-lbl { display: inline; }
 
+  /* ── 圖表標題列的搜尋欄（回饋 #19）─────────────────────────
+     使用者原話：「在**圖表標題處**放搜尋欄，需要可以提示股票那種」。
+
+     ── 為什麼不是放在左側工具欄 ─────────────────────────────
+     第一版把它搬進工具欄的「查詢」槽，而工具欄預設收窄（56px）、
+     槽位在收窄時 display:none —— 結果搜尋框在 1181px 以上
+     寬高都是 0、座標 (0,0)，等於把「換一檔」的唯一入口封死。
+     #symbolInput 也被一起搬走，連鍵盤都到不了。
+     e2e-merged-chart 正是卡在「找不到 #symbolInput」而紅燈。
+
+     ── 這裡的尺寸怎麼來的 ─────────────────────────────────
+     標題列現有內容：h2（212px）+ ck-quote（145px）+ chg-periods（323px）。
+     實測 1528px 時標題列寬 1041px、已用 680px；1340px 時寬 860px。
+     搜尋欄取 240–300px 可容納，且 flex-wrap 已開，
+     1200px 這種較窄的寬度會自然換到第二行，不會擠壞任何既有元素。
+     placeholder 縮短（見 cockpit.js），避免在 240px 內被截斷。 */
+  .ck-title-search {
+    /* 覆寫首頁那張大搜尋卡的樣式，變成標題列裡的一顆膠囊 */
+    display: flex; align-items: center; gap: 4px;
+    width: 268px; min-width: 200px; flex: 0 1 268px;
+    margin: 0; padding: 0; background: none; border: 0; box-shadow: none;
+  }
+  .ck-title-search .chips { display: none; }
+  .ck-title-search .search-field {
+    flex: 1 1 auto; min-width: 0; min-height: 30px; border-radius: 8px;
+  }
+  .ck-title-search #symbolInput {
+    font-size: 12px; padding: 5px 8px 5px 24px; min-height: 30px;
+  }
+  .ck-title-search .search-icon { font-size: 11px; left: 7px; }
+  .ck-title-search .primary-btn {
+    flex: 0 0 auto; min-height: 30px; font-size: 12px; padding: 4px 10px;
+    white-space: nowrap;
+  }
+  /* 建議清單要浮在圖上面，不被標題列的 overflow 裁掉 */
+  .ck-title-search #suggestions {
+    min-width: 260px; font-size: 12.5px; z-index: 80;
+  }
+
   /* 模式預設集：從圖卡標題列搬來，收窄時仍要讀得懂四個字 */
   .ck-tools .mode-group {
     display: flex; flex-direction: column; gap: 2px;
@@ -13096,6 +13258,22 @@ body.is-chart-fs #chartTooltip { z-index: 20; }
   }
   .ck-sec-note { font-weight: 500; }
   .ck-rows { display: flex; flex-direction: column; }
+
+  /* ── 指數分組（回饋 #20）───────────────────────────────────────
+     美股／亞洲兩個小標題。用的是「極輕的分隔線 + 小字」而不是
+     卡片或底色：這一欄本身已經在一個面板裡，再加一層框會讓
+     九列變成三層巢狀，視覺上更吵（#6 已經在抱怨太亂）。
+
+     小標題 sticky 是刻意的：指數列是會捲動的（#ckIdxRows 在
+     .ck-rail-body 內），捲到亞洲組時標題跟著黏在頂端，
+     使用者才不會忘了自己在看哪一組。 */
+  .ck-idx-grp + .ck-idx-grp { border-top: 1px solid var(--border); }
+  .ck-idx-grp-t {
+    display: block; position: sticky; top: 0; z-index: 1;
+    padding: 4px 10px; background: var(--surface);
+    font-size: 10px; font-weight: 700; letter-spacing: .6px;
+    color: var(--text-3); text-transform: uppercase;
+  }
 
   .ck-row {
     width: 100%; display: flex; align-items: center; gap: 8px;

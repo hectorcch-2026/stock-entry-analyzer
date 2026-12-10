@@ -133,6 +133,34 @@ function section(t) { console.log('\n' + t); }
    */
   await page.goto(BASE + '/#/home', { waitUntil: 'domcontentloaded' });
 
+  /*
+   * ⚠ 先讓 Service Worker 接管並穩定下來。
+   *
+   * 為什麼需要這一段（這不是產品 bug，是測試的時序問題）：
+   *   app.js 自 v1.0.82 起會在 sw 的 controllerchange 事件上
+   *   主動 location.reload() 一次，讓新版本立刻生效（用旗標防迴圈）。
+   *   所以在「sw.js 剛升版」的那一次執行裡，頁面會在載入後幾秒
+   *   自己重載一次。若測試正好在那一刻呼叫 page.evaluate，
+   *   Playwright 會拋 "Execution context was destroyed"。
+   *
+   *   這個行為本身是對的、也必須保留（否則使用者要手動重整兩次）。
+   *   測試要做的是等它穩定，而不是假設「載入後就不會再變」。
+   */
+  await page.waitForFunction(() => !!navigator.serviceWorker
+    && !!navigator.serviceWorker.controller, null, { timeout: 30000 }).catch(() => {});
+  await page.waitForLoadState('load').catch(() => {});
+  await page.waitForTimeout(1500);
+  /* 若剛剛被重載掉，這裡的 evaluate 會拋；拋了就再等一輪 */
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      await page.evaluate(() => 1);
+      break;
+    } catch (e) {
+      await page.waitForLoadState('load').catch(() => {});
+      await page.waitForTimeout(1500);
+    }
+  }
+
   /* 等 digest 區塊真的出現（不是等固定秒數） */
   let rendered = true;
   try {

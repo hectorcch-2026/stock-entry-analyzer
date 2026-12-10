@@ -62,13 +62,107 @@
 
   /* 與上欄市場脈動同一組指數。key 只給 `SA.homeKline.selectKey` 用，
      sym 才是 /api/quote 的代碼。 */
+  /*
+   * ── 為什麼改用「現貨指數」而不是期貨（D20261209 · 主圖合一）──────
+   * 原本 ES / NQ / YM 用的是 CME 期貨（ES=F / NQ=F / YM=F）。那在
+   * 「只看報價與 Sparkline」的年代沒問題，但要接主圖就撞牆了：
+   *
+   *   /api/analyze?symbol=ES=F  →  INVALID_FORMAT
+   *
+   * 因為 `=` 不在 normalizeSymbol 的任何字符集裡。而 drawChart 需要
+   * 完整的 analyze payload（levels / buyZone / pred / meta），不是
+   * 一組 OHLC 就能畫 —— 所以期貨代碼根本進不了主圖。
+   *
+   * 改用現貨指數後，同一個代碼同時支援兩件事：
+   *   /api/quote?symbols=^GSPC     → 報價 + Sparkline ✓
+   *   /api/analyze?symbol=^GSPC    → 250 根日線 + 支撐壓力 + 買區 ✓
+   *
+   * 這才是「合一」的真正含義：**一份代碼、一份資料源**，而不是
+   * 右欄顯示期貨、主圖顯示別的東西（那正是使用者抱怨的「兩個圖」）。
+   *
+   * ⚠ 語意差異要說清楚，不能默默換掉：
+   *   期貨（ES=F）含盤前盤後、有基差，現貨（^GSPC）只有交易時段。
+   *   對「看趨勢、找支撐壓力」這件事兩者結論一致，但**價格數字
+   *   不同**。所以列名從「標普 500 期貨」改成「標普 500」，
+   *   不冒充期貨。
+   */
+  /*
+   * 排序用市值（美元，粗量級，不是精確值）。
+   *
+   * ── 為什麼是市值而不是漲跌幅 ──────────────────────────────
+   * 使用者原話（#2）：「應該按市值大小排序，第一個不應該排 VIX」。
+   * 若按漲跌幅排，每天順序都不一樣 —— 早上看到的第一列下午就跑了，
+   * 而這一欄的用途是「掃一眼大盤」，不是「找今天動最多的」。
+   * 市值排序穩定，且「越大越重要」符合直覺。
+   *
+   * ── 為什麼 VIX 排最後而不是中間 ──────────────────────────
+   * VIX 不是市值概念（它是波動率），硬塞一個市值只會誤導。
+   * 給 0 讓它沉底，但**不能移除** —— 它是最常被看的指標之一。
+   * 0 也讓「非市值標的沉底」變成一個可預測的規則，
+   * 以後加債券殖利率、美元指數之類的非市值標的也照此處理。
+   *
+   * ⚠ 數字粗到只剩量級差異（兆對兆、千億對千億），這樣就夠了：
+   *   這些數值會隨行情變動，寫太精確反而要一直回來改，
+   *   而排序只需要「誰比誰大」不會翻轉。
+   */
   var INDICES = [
-    { sym: 'ES=F', key: 'ES', name: '標普 500 期貨' },
-    { sym: 'NQ=F', key: 'NQ', name: '那斯達克 100 期貨' },
-    { sym: 'YM=F', key: 'YM', name: '道瓊期貨' },
-    { sym: '^SOX', key: 'SOX', name: '費城半導體' },
-    { sym: '^VIX', key: 'VIX', name: '波動率指數' }
+    { sym: '^GSPC', key: 'ES', name: '標普 500', region: 'us', capUsd: 5.2e13 },
+    { sym: '^NDX', key: 'NQ', name: '納斯達克 100', region: 'us', capUsd: 2.6e13 },
+    { sym: '^DJI', key: 'YM', name: '道瓊工業', region: 'us', capUsd: 1.6e13 },
+    { sym: '^SOX', key: 'SOX', name: '費城半導體', region: 'us', capUsd: 2.8e12 },
+    { sym: '^VIX', key: 'VIX', name: '波動率指數', region: 'us', capUsd: 0 },
+    /*
+     * ── 亞洲股指（回饋 #20）──────────────────────────────────────
+     * 使用者原話：「除了這幾個，還需要添加其他股指（台股、韓股、日股等）
+     * 而且要用中文顯示」。
+     *
+     * 為什麼這四個（而不是更多）：
+     *   台／韓／日是華語使用者最常拿來與美股對照的三個市場，
+     *   加上港股是同一時區的參照點。再多就成了行情牆，不是脈動條。
+     *   每一檔都實測過 /api/analyze 回 250 根日線（見提交訊息），
+     *   所以點進去和美股指數一樣能看主圖，不是只能看報價的死資料。
+     *
+     * ⚠ key 必須唯一，而且**不能**與上面五個撞號：
+     *   key 同時是 `data-ck-index` 的值與點擊後查 INDICES 的鍵。
+     *   撞號的後果不是報錯，是「點台股跑到費半」——而且畫面上
+     *   一切正常，只有懂的人看得出來。用 TW/KR/JP/HK 前綴避免。
+     *
+     * ⚠ region: 'asia' 是給分組顯示用的，不是分類學癖好：
+     *   把九檔平鋪在一列，使用者要自己找「哪個是台股」；
+     *   分組後「美股／亞洲」一眼可辨，也讓 VIX 這種非股票指數
+     *   不會跟日經混在一起看。
+     *
+     * ⚠ 港股（^HSI）的中文名寫「恒生指數」，歸在亞洲組——
+     *   它是中國香港的指數，不與台／韓／日並列成「國家」概念。
+     */
+    { sym: '^TWII', key: 'TW', name: '台灣加權', region: 'asia', capUsd: 2.4e12 },
+    { sym: '^KS11', key: 'KR', name: '韓國綜合', region: 'asia', capUsd: 2.1e12 },
+    { sym: '^N225', key: 'JP', name: '日經 225', region: 'asia', capUsd: 4.5e12 },
+    { sym: '^HSI', key: 'HK', name: '恒生指數', region: 'asia', capUsd: 3.8e12 }
   ];
+
+  /*
+   * 依市值由大到小排序，同值時保持原宣告順序。
+   *
+   * 為什麼用 slice() 而不是直接 sort：
+   *   Array.prototype.sort 是就地排序，直接對 INDICES 排會把
+   *   「宣告順序」永久改掉 —— 而 indexName() 之類的查表雖然不受
+   *   影響，但之後有人在宣告順序上做假設（例如「VIX 一定在第五個」）
+   *   就會踩到。排序是「顯示時的行為」，不該改動資料本身。
+   *
+   * 為什麼同值要穩定：
+   *   美股與亞洲各自內部若有同市值（或都給 0），順序不該每次渲染
+   *   都跳動。這一代 V8 的 sort 已穩定，但用比較函式明確表達
+   *   「相等就維持原序」比依賴引擎實作安全。
+   */
+  function sortByCap(list) {
+    return list.slice().sort(function (a, b) {
+      var ca = a.capUsd || 0;
+      var cb = b.capUsd || 0;
+      if (cb !== ca) return cb - ca;
+      return 0;
+    });
+  }
 
   var S = {
     built: false,
@@ -131,6 +225,20 @@
         if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.node, m.next);
         else m.parent.appendChild(m.node);
       } catch (e) { /* 節點被外部移除就跳過 */ }
+      /* 搬移時改過的東西要還原。
+         目前只有搜尋框的 placeholder（進標題列時縮短成
+         「代碼／名稱，如 AAPL」）與 .ck-title-search 這個樣式類別。
+         不還原的後果是回首页後搜尋框仍帶著工作台的窄寬度與短
+         placeholder——首頁那張大搜尋卡看起來縮水了，而且沒有報錯。 */
+      try {
+        if (m.node && m.node.classList) m.node.classList.remove('ck-title-search');
+        var inp = m.node && m.node.querySelector ? m.node.querySelector('#symbolInput') : null;
+        if (inp) {
+          var full = inp.getAttribute('data-full-ph');
+          if (full) inp.setAttribute('placeholder', full);
+          inp.removeAttribute('data-full-ph');
+        }
+      } catch (e) { /* 還原失敗不該讓 unmount 中斷 */ }
     }
     S.moves = [];
   }
@@ -170,6 +278,16 @@
       + '  <button type="button" class="ck-t-btn" id="ckToolsToggle" title="收窄／展開工具欄（[）">'
       + '    <span class="ck-ico">⇔</span><span class="ck-lbl">收窄工具欄</span></button>'
       + '  <div class="ck-sep"></div>'
+      /*
+       * ── 查詢（回饋 #19）──────────────────────────────────────
+       * 使用者原話：「在圖表標題處放搜尋欄，需要可以提示股票那種」。
+       *
+       * 搜尋表單在下面（標題列那一段）被搬進去，這裡**不設槽位**。
+       * 曾經在工具欄放過一個「查詢」槽，但工具欄預設收窄（56px）、
+       * 槽位在收窄時是 display:none，於是搜尋框在 1181px 以上
+       * 完全消失——那不是位置不理想，是把唯一的換股入口封死。
+       * 詳見下方搬移處的註解。
+       */
       + '  <div class="ck-cap">互動</div>'
       + '  <div class="ck-slot" id="ckSlotTool"></div>'
       + '  <div class="ck-sep"></div>'
@@ -264,6 +382,58 @@
         remember(raBtn);
         raBtn.classList.add('ck-ra-btn');
         $('ckSlotTool').appendChild(raBtn);
+      }
+
+      /*
+       * 搜尋表單搬到**圖表標題列**（回饋 #19）。
+       *
+       * ── 原本搬錯地方（這是一個真的被測試抓到的回歸）──────────────
+       *
+       * 使用者原話：「在**圖表標題處**放搜尋欄，需要可以提示股票那種」。
+       *
+       * 第一次實作把表單搬進左側工具欄的「查詢」槽（#ckSlotSearch）。
+       * 結果是：工具欄預設收窄（56px，S.left 預設 false），那個槽的
+       * CSS 是 `.ck-slot-search { display: none }`、只有展開時才顯示，
+       * 於是整條搜尋框在 1181px 以上**完全不存在於畫面上**——
+       * 寬度 0、高度 0、座標 (0,0)。而它正是「換一檔」的唯一入口
+       * （#symbolInput 也被一起搬走，連鍵盤都到不了）。
+       *
+       * 這比「位置不理想」嚴重得多：不是搬家，是把門封起來。
+       * e2e-merged-chart 就是卡在「找不到 #symbolInput」而紅燈。
+       *
+       * 所以搬回使用者說的地方：標題列。那也正是他一直想要的位置——
+       * 標題回答「我在看哪一檔」，搜尋欄就在旁邊回答「換哪一檔」。
+       *
+       * ⚠ 搬的是整個 #searchForm，而它原本在 #searchCard 裡。
+       *   表單被搬走後 #searchCard 會剩下 chips 與提示文字，
+       *   在首頁（#/home）看起來會像「表單不見了」。
+       *   但工作台只在 detail / predict 路由成立（見 routeKey），
+       *   而 #searchCard 只在首頁顯示——兩者不會同時出現。
+       *   unmount 時 restoreAll() 會把它放回原位（含 nextSibling），
+       *   首頁因此完全復原。
+       *
+       * 為什麼不「兩邊各放一個」：
+       *   建議清單（#suggestions）、驗證（validateInput）、送出後的
+       *   analyze() 全都綁在那一個表單上。複製一份 = 兩套狀態，
+       *   遲早出現「上面的有建議、下面的沒有」這種修不完的問題。
+       *   用既有節點搬移（remember + appendChild），id 與監聽全部沿用。
+       */
+      var sForm = document.getElementById('searchForm');
+      var sHost = card.querySelector('.chart-title-row');
+      if (sForm && sHost) {
+        remember(sForm);
+        sForm.classList.add('ck-title-search');
+        /* placeholder 在 268px 的寬度裡會被截斷成「輸入股票代碼或名稱，例如
+           AAPL、07…」——截在一個逗號上，看起來像壞掉。縮短成短句。
+           存回 data.fullPh 讓 restoreAll() 之後的首頁能還原原文。 */
+        var sInp = sForm.querySelector('#symbolInput');
+        if (sInp) {
+          sInp.setAttribute('data-full-ph', sInp.getAttribute('placeholder') || '');
+          sInp.setAttribute('placeholder', '代碼／名稱，如 AAPL');
+        }
+        /* 插在標題列最前面：搜尋「換哪一檔」比讀標題更常發生，
+           且放最前面在窄寬度換行時也排得下（見 styles.css）。 */
+        sHost.insertBefore(sForm, sHost.firstChild);
       }
 
       /* 標題列補一行「代碼 · 現價 · 漲跌」，與 DEMO 的 chart-header 對齊。
@@ -478,8 +648,11 @@
     var chg = (pct === null || pct === undefined || !isFinite(pct))
       ? '<span class="ck-row-chg flat">—</span>'
       : '<span class="ck-row-chg ' + cls + '">' + (pct > 0 ? '+' : '') + Number(pct).toFixed(2) + '%</span>';
+    /* tooltip 說明現在的實際行為。
+       舊版寫「切到首頁指數圖（主圖合一下一單）」——那個「下一單」
+       已經在 v1.0.84 做完了，留著會讓下一個人以為還有未完成的工作。 */
     return '<button type="button" class="ck-row" data-ck-index="' + esc(it.key) + '"'
-      + ' title="' + esc(it.name) + '：切到首頁指數圖（主圖合一下一單）">'
+      + ' title="' + esc(it.name + '（' + it.sym + '）：在主圖載入這檔指數') + '">'
       + '<span class="ck-row-info">'
       + '  <span class="ck-row-sym">' + esc(it.key) + '</span>'
       + '<span class="ck-row-name">' + esc(it.name) + '</span>'
@@ -489,6 +662,19 @@
       + '  <span class="ck-row-px">' + (q ? fmtPx(q.price) : '…') + '</span>'
       + chg
       + '</span></button>';
+  }
+
+  /* 分組標題。
+     為什麼需要它：九檔平鋪在一列時，使用者要自己找「哪個是台股」，
+     而 VIX（波動率）與日經（股價指數）性質完全不同，混在一起讀
+     很容易把「波動率漲 5%」當成「市場漲 5%」。分組讓性質相近的
+     東西待在一起，也讓「美股／亞洲」一眼可辨。 */
+  function indexGroupHtml(label, items) {
+    if (!items.length) return '';
+    return '<div class="ck-idx-grp">'
+      + '<span class="ck-idx-grp-t">' + esc(label) + '</span>'
+      + items.map(indexRowHtml).join('')
+      + '</div>';
   }
 
   function renderRail() {
@@ -503,7 +689,15 @@
     if (wtSec) wtSec.hidden = !showWt;
 
     if (showIdx) {
-      idxBox.innerHTML = INDICES.map(indexRowHtml).join('');
+      /*
+       * 分兩組：美股（含 VIX）與亞洲。
+       * 用 filter 而不是寫死兩段 HTML，是因為 INDICES 是唯一的資料源——
+       * 以後只加一筆 { region: 'asia' } 就會自動落到亞洲組，
+       * 不必再回來改這裡。
+       */
+      var us = sortByCap(INDICES.filter(function (x) { return x.region !== 'asia'; }));
+      var asia = sortByCap(INDICES.filter(function (x) { return x.region === 'asia'; }));
+      idxBox.innerHTML = indexGroupHtml('美股', us) + indexGroupHtml('亞洲', asia);
     }
 
     var tabs = document.querySelectorAll('.ck-rail-tab');
@@ -857,7 +1051,25 @@
     sync: sync,
     get state() { return S; },
     setSplit: function (pct) { setSplit(pct); },
-    setRight: function (mode) { S.right = mode; lsSet(KEY.right, mode); apply(); }
+    setRight: function (mode) { S.right = mode; lsSet(KEY.right, mode); apply(); },
+    /*
+     * 指數代碼 → 中文名。
+     *
+     * 為什麼由這裡提供、而不是 app.js 自己再存一份：
+     *   INDICES 是「右欄顯示什麼」與「點下去載入什麼」的唯一來源。
+     *   若 app.js 再表一份，兩邊遲早不同步——而那種不同步不會報錯，
+     *   只會讓右欄寫「日經 225」、標題寫「Nikkei 225」，
+     *   使用者以為是兩個不同的東西。
+     *
+     * 查不到回空字串（不是 null），呼叫端用 falsy 判斷即可。
+     */
+    indexName: function (sym) {
+      var s = String(sym || '').toUpperCase();
+      for (var i = 0; i < INDICES.length; i += 1) {
+        if (String(INDICES[i].sym).toUpperCase() === s) return INDICES[i].name;
+      }
+      return '';
+    }
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
