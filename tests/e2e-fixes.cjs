@@ -112,8 +112,18 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
         .filter((t) => t.classList.contains('active'))
         .map((t) => t.dataset.overlay).sort()
     );
+    /*
+     * ⚠ v1.0.93 起模式按鈕改用 data-mode-id（回饋 #28／#35 自訂工具組），
+     *   不再是 data-mode。這裡保留兩者：先找新的，找不到再退回舊的 ——
+     *   若只改成新的，這支測試在舊版程式上會直接爆掉而不是給出斷言。
+     */
     const clickMode = async (m) => {
-      await page.evaluate((name) => document.querySelector('.mode-btn[data-mode="' + name + '"]').click(), m);
+      await page.evaluate((name) => {
+        const b = document.querySelector('.mode-btn[data-mode-id="mode:' + name + '"]')
+          || document.querySelector('.mode-btn[data-mode="' + name + '"]');
+        if (!b) throw new Error('找不到模式按鈕：' + name);
+        b.click();
+      }, m);
       await page.waitForTimeout(650);
       return read();
     };

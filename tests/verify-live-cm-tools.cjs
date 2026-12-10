@@ -215,7 +215,17 @@ async function getText(p) {
       ok(`index.html 有 data-overlay="${k}" 按鈕`,
         html.indexOf(`data-overlay="${k}"`) >= 0);
     }
-    ok('index.html 有「四工具」模式按鈕', html.indexOf('data-mode="tools"') >= 0);
+    /*
+     * ⚠ v1.0.93 起模式按鈕由 app.js 的 cgRender() 產生（回饋 #28／#35
+     *   要求可自訂、可保存），index.html 只剩一個 #modeGroup 容器。
+     *   所以「index.html 有 data-mode=\"tools\"」這條不再成立 ——
+     *   要驗的是「容器在」＋「出廠預設仍定義了 tools」。
+     *   若只把字串換成 modeGroup 而不驗 MODES，那麼「四工具模式被
+     *   整個刪掉」也會通過。
+     */
+    ok('index.html 有模式列容器 #modeGroup', html.indexOf('id="modeGroup"') >= 0);
+    ok('app.js 仍定義 tools 出廠模式',
+      (await getText('/app.js')).indexOf('tools: {') >= 0);
   }
 
   /* ---------------------------------------------------------
@@ -1182,7 +1192,7 @@ async function getText(p) {
      * 這正是最容易壞的一條：按鈕存在、MODES 存在，
      * 但 drawChart 若沒讀 overlays 的新 key，畫面完全不動也不報錯。
      */
-    await page.click('.mode-btn[data-mode="tools"]');
+    await page.click('.mode-btn[data-mode-id="mode:tools"]');
     await page.waitForTimeout(700);
 
     const ovState = await page.evaluate(() => {

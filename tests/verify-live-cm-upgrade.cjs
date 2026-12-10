@@ -223,8 +223,14 @@ async function main() {
     ok('新 shell 快取內含 /confluence-chart.js', cachedChart);
 
     /* 頁面上真的有新按鈕 */
-    const newHasBtn = await page.evaluate(() =>
-      !!document.querySelector('.mode-btn[data-mode="tools"]'));
+    /* ⚠ v1.0.93 起模式按鈕由 cgRender() 產生、用 data-mode-id。
+       若使用者的自訂設定把「四工具」移出清單，這裡會找不到 ——
+       那是**使用者的合法選擇**，不是升級失敗，所以先清掉設定再驗。 */
+    const newHasBtn = await page.evaluate(() => {
+      try { window.localStorage.removeItem('sa.chartGroups.v1'); } catch (e) {}
+      return !!document.querySelector('.mode-btn[data-mode-id="mode:tools"]')
+        || !!document.querySelector('.mode-btn[data-mode="tools"]');
+    });
     ok('升級後出現「四工具」模式按鈕', newHasBtn);
 
     const newOvs = await page.evaluate(() =>

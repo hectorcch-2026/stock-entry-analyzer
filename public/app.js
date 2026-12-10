@@ -224,6 +224,7 @@
      * ⚠ 這個數字與 index.html 的 #chartLayersCount 靜態初值必須一致
      *   （原本寫死「5 項開啟」）。兩邊一起改，否則載入瞬間會說錯話。
      */
+    modeId: null,
     overlays: { ma: true, levels: true, vp: false, fvg: false, boll: false, vol: false, trend: false, peak: false, trough: false, cmma: false, fib: false, chan: false, gaps: false, pattern: false, news: false, picks: false },
     /**
      * 推介事件（P／B／X）快取。
@@ -7173,13 +7174,34 @@
     el.textContent = on ? on + ' 項開啟' : '全關';
   }
 
-  function applyMode(name) {
-    var preset = MODES[name];
+  /**
+   * 套用一個工具組。
+   *
+   * @param {string} idOrName  工具組 id（'mode:structure' / 'cg_xxx'）。
+   *   也接受舊的裸名（'structure'），因為既有的測試與 cockpit 都還在用它。
+   */
+  function applyMode(idOrName) {
+    var id = String(idOrName || '');
+    if (id.indexOf('mode:') !== 0 && id.indexOf('cg_') !== 0) id = 'mode:' + id;
+
+    var preset = null;
+    if (id.indexOf('mode:') === 0) {
+      preset = MODES[id.slice(5)] || null;
+    } else {
+      var hit = cgList().filter(function (g) { return g.id === id; })[0];
+      preset = hit ? hit.preset : null;
+    }
     if (!preset) return;
+
     /* 逐鍵覆寫 preset 的內容；若某鍵只存在於 state.overlays 而不在
        preset（且不在豁免清單），代表 MODES 漏寫——assertModesComplete
        會在啟動時警告。這裡不主動補 false，因為那會把「漏寫」掩蓋掉，
-       讓同一個錯誤安靜地繼續存在。 */
+       讓同一個錯誤安靜地繼續存在。
+
+       ⚠ 自訂模式走的是同一段程式。它的 preset 在 cgRead 裡已驗證
+         「12 個鍵都是布林」，所以不會有缺鍵。這正是刻意的地方：
+         出廠與自訂共用一條套用路徑，就不會出現「只有自己存過的模式
+         才會漏套某個圖層」這種無法重現的 bug。 */
     Object.keys(preset).forEach(function (k) { state.overlays[k] = preset[k]; });
     // 同步 tab 按鈕的高亮狀態
     // 只同步「資料圖層」鈕：`#raToolBtn` 雖然也是 .tab，但它代表的是
@@ -7191,8 +7213,9 @@
       if (!key || !Object.prototype.hasOwnProperty.call(state.overlays, key)) return;
       b.classList.toggle('active', !!state.overlays[key]);
     });
+    state.modeId = id;
     Array.prototype.forEach.call(document.querySelectorAll('.mode-btn'), function (b) {
-      b.classList.toggle('active', b.dataset.mode === name);
+      b.classList.toggle('active', b.dataset.modeId === id);
     });
     updateLayersCount();
     drawChart();
@@ -7201,6 +7224,494 @@
   function clearModeActive() {
     Array.prototype.forEach.call(document.querySelectorAll('.mode-btn'), function (b) {
       b.classList.remove('active');
+    });
+  }
+
+  /* ============================================================
+     自訂工具組（回饋 #28 / #35）
+     ------------------------------------------------------------
+     使用者原話：
+       #28「可不可以將四種模式改為自定義的模型, 將自己定好的工具自由組合?」
+       #35「將工具欄的四個模式改為可以由使用者自定義的模式,可以自行將
+            圖層組合並保存模式」
+
+     也就是說：不是「再多給我三個模式」，而是「讓我刪掉你的、存我自己的」。
+
+     ── 為什麼改的是 MODES 的來源，不是新增一組按鈕 ─────────────
+     原本四個模式是 MODES 這個字面物件，applyMode 直接查它。
+     若另外做一組「自訂模式」按鈕，使用者會同時看到「結構／確認／
+     執行／四工具」+「我的1／我的2」，而 #28 的訴求正是「把四個模式
+     改為自定義」—— 兩組並存等於沒解決。
+
+     所以做法是：MODES 保留為**出廠預設**（不可刪，作為「恢復預設」
+     的依據），實際渲染與套用一律走 groups() —— 它回傳
+     「出廠預設 + 使用者自訂」合併後、且經使用者改名／排序／刪除的結果。
+
+     ── 為什麼要能刪掉出廠的 ───────────────────────────────────
+     使用者的原話是「將四個模式改為自定義」。若出廠四個不能動，
+     那就還是「你的四個 + 我的」，不是「我的」。所以允許隱藏
+     （hidden 清單），但資料本身留在 MODES 裡 ——
+     「恢復預設」才有東西可還原，而且不必碰 localStorage 的相容性。
+
+     ── 存哪裡 ────────────────────────────────────────────────
+     localStorage。跟 SUB_TAB_KEY 同一套處理（try/catch，隱私模式下
+     拿不到就退回出廠值，絕不因此報錯）。
+     不寫進後端：這是純顯示偏好，且每位使用者的圖層組合只對他本人
+     有意義；為它加一張表、一支 API、一次 migration 不划算。
+
+     ── 一個模式存的是什麼 ────────────────────────────────────
+     就是那 12 個圖層鍵的布林值（不含 MODE_EXEMPT 的 peak/trough/news）。
+     與 MODES 的 preset 同一個形狀 —— 這樣 applyMode 完全不必改，
+     自訂模式與出廠模式走同一條路徑，不會出現「自訂的某個鍵漏套用」
+     這種只在使用者自己存過的模式上才會發生的 bug。
+     ============================================================ */
+
+  var CG_KEY = 'sa.chartGroups.v1';
+  /** 可被模式控制的圖層鍵（與 MODES 的 preset 同構，MODE_EXEMPT 除外） */
+  var CG_LAYER_KEYS = [
+    'ma', 'trend', 'levels', 'vp', 'fvg', 'boll', 'vol',
+    'cmma', 'fib', 'chan', 'gaps', 'pattern',
+  ];
+  /** 圖層的中文短名（給編輯器勾選清單用；沒列到的用 key 本身） */
+  var CG_LAYER_LABEL = {
+    ma: '均線', trend: '趨勢', levels: '支撐壓力', vp: '籌碼分佈',
+    fvg: 'FVG 缺口', boll: '布林', vol: '量能',
+    cmma: '五均線', fib: 'Fib 八階', chan: '通道', gaps: '缺口／內包',
+    pattern: '進場型態',
+  };
+
+  /**
+   * 讀取使用者設定。
+   *
+   * 回傳形狀一律補齊，呼叫端不必到處判斷 null：
+   *   { version:1, hidden:[], custom:[{id,name,preset}], order:[] }
+   *
+   * ⚠ 這裡一定要「壞資料就整份丟掉、退回預設」。
+   *   localStorage 是使用者可以手改的，也可能是上一個版本寫的。
+   *   半殘的設定（例如 custom[0].preset 少了 keys）會讓某個模式
+   *   切換時只套用一半圖層 —— 那正是 MODES 註解裡記載過的
+   *   「切模式後殘留上一模式圖層」的老 bug，只是這次發生在
+   *   使用者自己存過的模式上，更難重現。
+   */
+  function cgRead() {
+    var empty = { version: 1, hidden: [], custom: [], order: [] };
+    var raw = null;
+    try { raw = window.localStorage.getItem(CG_KEY); } catch (e) { return empty; }
+    if (!raw) return empty;
+    var d = null;
+    try { d = JSON.parse(raw); } catch (e) { return empty; }
+    if (!d || typeof d !== 'object') return empty;
+
+    var out = { version: 1, hidden: [], custom: [], order: [] };
+    if (Object.prototype.toString.call(d.hidden) === '[object Array]') {
+      out.hidden = d.hidden.filter(function (id) { return typeof id === 'string'; });
+    }
+    if (Object.prototype.toString.call(d.order) === '[object Array]') {
+      out.order = d.order.filter(function (id) { return typeof id === 'string'; });
+    }
+    if (Object.prototype.toString.call(d.custom) === '[object Array]') {
+      d.custom.forEach(function (g) {
+        if (!g || typeof g !== 'object') return;
+        if (typeof g.id !== 'string' || !/^cg_[A-Za-z0-9_]+$/.test(g.id)) return;
+        if (typeof g.name !== 'string' || !g.name) return;
+        var p = g.preset;
+        /* preset 必須「每一個鍵都是布林」才算完整 —— 缺鍵就整組丟掉 */
+        if (!p || typeof p !== 'object') return;
+        for (var i = 0; i < CG_LAYER_KEYS.length; i += 1) {
+          if (typeof p[CG_LAYER_KEYS[i]] !== 'boolean') return;
+        }
+        var preset = {};
+        CG_LAYER_KEYS.forEach(function (k) { preset[k] = p[k]; });
+        out.custom.push({ id: g.id, name: String(g.name).slice(0, 12), preset: preset });
+      });
+    }
+    return out;
+  }
+
+  function cgWrite(cfg) {
+    try { window.localStorage.setItem(CG_KEY, JSON.stringify(cfg)); } catch (e) { /* 忽略 */ }
+  }
+
+  /** 目前這台機器上「看得到」的工具組（出廠未隱藏 + 自訂），依 order 排序 */
+  function cgList() {
+    var cfg = cgRead();
+    var all = [];
+
+    // 出廠預設：id 用 'mode:xxx'，避免與自訂的 'cg_xxx' 撞
+    Object.keys(MODES).forEach(function (name) {
+      if (cfg.hidden.indexOf('mode:' + name) >= 0) return;
+      all.push({ id: 'mode:' + name, name: MODE_LABEL[name] || name, preset: MODES[name], builtin: name });
+    });
+    cfg.custom.forEach(function (g) {
+      if (cfg.hidden.indexOf(g.id) >= 0) return;
+      all.push({ id: g.id, name: g.name, preset: g.preset, builtin: null });
+    });
+
+    /* order 只決定「有列到的」的先後；沒列到的（新加的出廠模式、
+       剛存的自訂模式）接在後面，保持它們的存在感 ——
+       若照 order 嚴格排序，新存一個模式會不知道跑到哪裡去。 */
+    if (cfg.order.length) {
+      var rank = {};
+      cfg.order.forEach(function (id, i) { rank[id] = i; });
+      all.sort(function (a, b) {
+        var ra = rank[a.id] === undefined ? 1e6 : rank[a.id];
+        var rb = rank[b.id] === undefined ? 1e6 : rank[b.id];
+        return ra - rb;
+      });
+    }
+    return all;
+  }
+
+  var MODE_LABEL = { structure: '結構', confirm: '確認', execute: '執行', tools: '四工具' };
+
+  /**
+   * 依目前設定重畫模式列。
+   *
+   * ── 為什麼是「重畫」而不是「隱藏既有 DOM」 ──────────────────
+   * 順序可自訂、可以刪除、可以新增，隱藏式做法要處理
+   * 「隱藏→又恢復」時原本的順序已經不對了。整組重建比較短，
+   * 而且 cockpit 是**搬移節點**（不是複製），重建後必須重新
+   * 交回 ckSlotMode —— 見下方 host 判斷。
+   *
+   * ⚠ 事件用委派，不逐顆綁。
+   *   本專案已經在同一個地方踩過：renderRangeButtons 用 innerHTML
+   *   重寫時間區間按鈕後，舊的 addEventListener 隨節點一起消失，
+   *   新的按鈕完全沒有反應（而且要點一次才會發現）。
+   */
+  function cgRender() {
+    var host = $('modeGroup');
+    if (!host) return;
+    var list = cgList();
+    var cur = state.modeId || null;
+
+    var html = '';
+    list.forEach(function (g) {
+      html += '<button type="button" class="mode-btn' + (g.id === cur ? ' active' : '')
+        + '" data-mode-id="' + g.id + '" title="' + cgEsc(g.name) + '：'
+        + cgSummary(g.preset) + '">' + cgEsc(g.name) + '</button>';
+    });
+    /* 一顆「自訂…」入口。刻意放在同一列最右，因為使用者的動作
+       起點是「我想調一組」而不是「我要去設定頁」。
+       它的 class 是 mode-btn 但沒有 data-mode-id —— 委派處理器
+       靠這一點區分，不需要額外狀態。 */
+    html += '<button type="button" class="mode-btn mode-btn-cfg" '
+      + 'title="自訂工具組：勾選圖層、命名、儲存">自訂…</button>';
+    host.innerHTML = html;
+
+    /*
+     * 重建後節點是新的。若現在處於 workbench（cockpit 已啟動），
+     * 這組按鈕必須還待在 ckSlotMode 裡 —— innerHTML 只換了內容，
+     * host 本身沒被搬走，所以位置是對的；這裡不必重搬。
+     * 但 `is-expanded` 之類由 cockpit 加在祖先上的 class 仍有效。
+     */
+  }
+
+  /** 一行摘要：把 preset 裡開啟的圖層名字串起來（給 title 用） */
+  function cgSummary(preset) {
+    var on = CG_LAYER_KEYS.filter(function (k) { return preset[k]; });
+    if (!on.length) return '全部圖層關閉';
+    return on.map(function (k) { return CG_LAYER_LABEL[k] || k; }).join('、');
+  }
+
+  function cgEsc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /* ── 編輯器狀態 ────────────────────────────────────────────
+     只存「正在編輯哪一組、那一組目前的勾選」。與 localStorage
+     完全分離：沒按儲存就關掉，什麼都不會留下 —— 這是對話框應有的
+     語意（相對於「即時生效」的圖層按鈕）。 */
+  var cgEdit = null; /* { id, name, preset, builtin } */
+
+  function openGroupEditor() {
+    var modal = $('cgModal');
+    if (!modal) return;
+    /* 預設編輯「目前套用的那一組」，沒有就編輯第一組 */
+    var list = cgList();
+    var start = list.filter(function (g) { return g.id === state.modeId; })[0] || list[0];
+    cgEditSelected(start ? start.id : null);
+    modal.hidden = false;
+    document.body.classList.add('cg-open');
+    /* 焦點移到名稱輸入：使用者的第一個動作通常是改名或勾圖層 */
+    var nm = $('cgName');
+    if (nm) { try { nm.focus(); nm.select(); } catch (e) {} }
+  }
+
+  function closeGroupEditor() {
+    var modal = $('cgModal');
+    if (modal) modal.hidden = true;
+    document.body.classList.remove('cg-open');
+    cgEdit = null;
+  }
+
+  /**
+   * 選取某一組來編輯。
+   *
+   * ⚠ 這裡刻意「複製」preset 而不是引用。
+   *   若直接引用 MODES.structure，勾選的瞬間就改了出廠預設 ——
+   *   關掉對話框不儲存也不會還原，因為出廠值已經被就地改掉了。
+   *   那種 bug 在使用者重新整理後才發現「結構模式怎麼跟我印象不同」。
+   */
+  function cgEditSelected(id) {
+    var list = cgList();
+    var hit = list.filter(function (g) { return g.id === id; })[0] || null;
+    if (!hit) { cgEdit = null; cgPaint(); return; }
+    var preset = {};
+    CG_LAYER_KEYS.forEach(function (k) { preset[k] = !!hit.preset[k]; });
+    cgEdit = { id: hit.id, name: hit.name, preset: preset, builtin: hit.builtin };
+    cgPaint();
+  }
+
+  /** 把 cgEdit 畫到編輯器上（清單 + 勾選 + 按鈕狀態） */
+  function cgPaint() {
+    var listEl = $('cgList');
+    var layersEl = $('cgLayers');
+    var nameEl = $('cgName');
+    var delBtn = $('cgDelete');
+    var saveBtn = $('cgSave');
+    var hintEl = $('cgHint');
+
+    if (listEl) {
+      var list = cgList();
+      var html = '';
+      list.forEach(function (g) {
+        var on = cgEdit && cgEdit.id === g.id;
+        html += '<li><button type="button" class="cg-item' + (on ? ' is-on' : '')
+          + '" data-cg-pick="' + g.id + '">'
+          + '<span class="cg-item-n">' + cgEsc(g.name) + '</span>'
+          + (g.builtin ? '<span class="cg-badge">出廠</span>' : '')
+          + '</button></li>';
+      });
+      if (!list.length) html = '<li class="cg-empty">還沒有任何工具組</li>';
+      listEl.innerHTML = html;
+    }
+
+    if (nameEl) nameEl.value = cgEdit ? cgEdit.name : '';
+    if (nameEl) nameEl.disabled = !cgEdit;
+
+    if (layersEl) {
+      var lh = '';
+      CG_LAYER_KEYS.forEach(function (k) {
+        var on = cgEdit ? !!cgEdit.preset[k] : false;
+        lh += '<label class="cg-layer' + (on ? ' is-on' : '') + '">'
+          + '<input type="checkbox" data-cg-layer="' + k + '"'
+          + (on ? ' checked' : '') + (cgEdit ? '' : ' disabled') + '>'
+          + '<span>' + cgEsc(CG_LAYER_LABEL[k] || k) + '</span></label>';
+      });
+      layersEl.innerHTML = lh;
+    }
+
+    /* 出廠模式可以「隱藏」（等於刪掉），但不能真的消滅 ——
+       恢復出廠模式靠的就是它還在 MODES 裡。所以按鈕文字要說清楚。 */
+    if (delBtn) {
+      delBtn.disabled = !cgEdit;
+      delBtn.textContent = cgEdit && cgEdit.builtin ? '從清單移除' : '刪除這一組';
+      delBtn.title = cgEdit && cgEdit.builtin
+        ? '從你的清單移除（可用「恢復出廠模式」找回）'
+        : '永久刪除這一組自訂工具組';
+    }
+    if (saveBtn) saveBtn.disabled = !cgEdit;
+
+    if (hintEl) {
+      if (!cgEdit) {
+        hintEl.textContent = '按左邊「新增一組」開始，或選一組現有的來改。';
+      } else if (cgEdit.builtin) {
+        hintEl.textContent = '這是出廠模式。儲存會建立一份你自己的副本，不會改動出廠預設。';
+      } else {
+        var n = CG_LAYER_KEYS.filter(function (k) { return cgEdit.preset[k]; }).length;
+        hintEl.textContent = n
+          ? '已勾 ' + n + ' 個圖層。'
+          : '還沒勾任何圖層 —— 存成空白組合也是合法的（等於「全部關掉」）。';
+      }
+    }
+  }
+
+  /** 儲存：新組 → 建新 id；出廠模式 → 另存副本；自訂組 → 就地更新 */
+  function cgSave() {
+    if (!cgEdit) return;
+    var nameEl = $('cgName');
+    var name = (nameEl ? String(nameEl.value || '') : '').trim().slice(0, 12);
+    if (!name) {
+      /* 不讓空名字存進去：按鈕會變成一個點不出東西的空白。
+         用提示而不是 alert —— alert 會鎖住整個頁面，而且在
+         使用者只是想清空重打時特別煩人。 */
+      if (nameEl) { nameEl.focus(); nameEl.classList.add('is-bad'); }
+      var hintEl = $('cgHint');
+      if (hintEl) hintEl.textContent = '請先給這一組一個名字（1～12 字）。';
+      return;
+    }
+    if (nameEl) nameEl.classList.remove('is-bad');
+
+    var cfg = cgRead();
+
+    /*
+     * ⚠ 三種情況，不是兩種。
+     *
+     * 一開頭只寫了「出廠 → 另存副本 / 其他 → 就地更新」，於是
+     * 「新增一組」的 cgEdit.id 是 null，走進更新分支後在
+     * cfg.custom 裡找不到 id === null 的項目，`if (!found) return;`
+     * 就直接返回了 —— 按鈕有按下去的反應（樣式沒變、對話框沒關），
+     * 但**什麼都沒存**，localStorage 仍是 null。
+     *
+     * 這個 bug 是 e2e 抓到的：斷言「存好後模式列出現『我的短線』」
+     * 轉紅，而此時 console 完全乾淨。純手動測試時很容易誤判成
+     * 「我是不是沒按到儲存」。
+     */
+    if (cgEdit.builtin) {
+      /* 出廠模式 → 建一份自訂副本，並把出廠那一個從清單隱藏。
+         為什麼要隱藏而不是留著：使用者的訴求是「把四個模式改為
+         自定義」，留著就還是「你的四個 + 我的」。 */
+      var nid = 'cg_' + Date.now().toString(36);
+      cfg.custom.push({ id: nid, name: name, preset: cgEdit.preset });
+      if (cfg.hidden.indexOf(cgEdit.id) < 0) cfg.hidden.push(cgEdit.id);
+      cgWrite(cfg);
+      cgEditSelected(nid);
+    } else if (!cgEdit.id) {
+      /* 新增一組（id 還是 null）—— 直接建一個新 id */
+      var nid2 = 'cg_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      cfg.custom.push({ id: nid2, name: name, preset: cgEdit.preset });
+      cgWrite(cfg);
+      cgEditSelected(nid2);
+    } else {
+      var found = false;
+      cfg.custom.forEach(function (g) {
+        if (g.id !== cgEdit.id) return;
+        g.name = name;
+        g.preset = cgEdit.preset;
+        found = true;
+      });
+      if (!found) return;
+      cgWrite(cfg);
+      cgEdit.name = name;
+      cgPaint();
+    }
+    cgRender();
+    /* 存完立刻套用 —— 使用者剛設定的組合就是他想看的東西，
+       還要再回去按一下按鈕才生效，是一個沒有理由的多餘步驟。 */
+    applyMode(cgEdit.id);
+  }
+
+  function cgDelete() {
+    if (!cgEdit) return;
+    var cfg = cgRead();
+    if (cgEdit.builtin) {
+      if (cfg.hidden.indexOf(cgEdit.id) < 0) cfg.hidden.push(cgEdit.id);
+      cgWrite(cfg);
+      var wasActive = state.modeId === cgEdit.id;
+      var list = cgList();
+      cgEditSelected(list.length ? list[0].id : null);
+      cgRender();
+      /* 被移除的正好是套用中的那一組 → 退回第一組，不要留下
+         「沒有高亮但圖層還是舊的」這種半套狀態 */
+      if (wasActive && list.length) applyMode(list[0].id);
+      return;
+    }
+    cfg.custom = cfg.custom.filter(function (g) { return g.id !== cgEdit.id; });
+    cfg.order = cfg.order.filter(function (id) { return id !== cgEdit.id; });
+    cgWrite(cfg);
+    var rest = cgList();
+    cgEditSelected(rest.length ? rest[0].id : null);
+    cgRender();
+    if (state.modeId === cgEdit.id && rest.length) applyMode(rest[0].id);
+  }
+
+  function cgRestore() {
+    var cfg = cgRead();
+    /* 只清 hidden，不動 custom。
+       「恢復出廠模式」的語意是「把出廠那幾個找回來」，
+       不是「把我存的全部刪掉」—— 後者使用者沒要求，
+       而且刪掉就救不回來了。 */
+    cfg.hidden = cfg.hidden.filter(function (id) { return id.indexOf('mode:') !== 0; });
+    cgWrite(cfg);
+    cgRender();
+    var list = cgList();
+    cgEditSelected(list.length ? list[0].id : null);
+  }
+
+  /** 綁定編輯器（只綁一次；節點由 index.html 提供，不會被重建） */
+  function bindGroupEditor() {
+    var modal = $('cgModal');
+    if (!modal) return;
+
+    var closeBtn = $('cgClose');
+    if (closeBtn) closeBtn.addEventListener('click', closeGroupEditor);
+
+    /* 點背景關閉：只在「按下的點就是背景本身」時關。
+       用 click 而不是 mousedown 判斷，否則從對話框內拖到背景放開
+       也會被當成「點背景」而關掉 —— 使用者在選字時很容易這樣。 */
+    modal.addEventListener('click', function (ev) {
+      if (ev.target === modal) closeGroupEditor();
+    });
+
+    var listEl = $('cgList');
+    if (listEl) {
+      listEl.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-cg-pick]') : null;
+        if (!btn) return;
+        cgEditSelected(btn.dataset.cgPick);
+      });
+    }
+
+    var layersEl = $('cgLayers');
+    if (layersEl) {
+      layersEl.addEventListener('change', function (ev) {
+        var cb = ev.target;
+        if (!cb || !cb.dataset || !cb.dataset.cgLayer) return;
+        if (!cgEdit) return;
+        cgEdit.preset[cb.dataset.cgLayer] = !!cb.checked;
+        /* 立即反映勾選樣式與說明文字，但不重畫整份（重畫會讓
+           checkbox 失焦，鍵盤使用者會被迫重新 Tab 到那一格） */
+        var lab = cb.parentNode;
+        if (lab && lab.classList) lab.classList.toggle('is-on', !!cb.checked);
+        var hintEl = $('cgHint');
+        if (hintEl) {
+          var n = CG_LAYER_KEYS.filter(function (k) { return cgEdit.preset[k]; }).length;
+          hintEl.textContent = n ? '已勾 ' + n + ' 個圖層。'
+            : '還沒勾任何圖層 —— 存成空白組合也是合法的（等於「全部關掉」）。';
+        }
+      });
+    }
+
+    var nameEl = $('cgName');
+    if (nameEl) {
+      nameEl.addEventListener('input', function () {
+        if (cgEdit) cgEdit.name = String(nameEl.value || '').slice(0, 12);
+        nameEl.classList.remove('is-bad');
+      });
+    }
+
+    var newBtn = $('cgNew');
+    if (newBtn) {
+      newBtn.addEventListener('click', function () {
+        /* 新組的起點是「目前畫面上的圖層」——使用者通常是看到
+           某個組合不錯，想把它存下來，而不是從空白開始勾 12 次。 */
+        var preset = {};
+        CG_LAYER_KEYS.forEach(function (k) { preset[k] = !!state.overlays[k]; });
+        cgEdit = { id: null, name: '', preset: preset, builtin: null };
+        cgPaint();
+        var nm = $('cgName');
+        if (nm) { nm.focus(); }
+        var hintEl = $('cgHint');
+        if (hintEl) hintEl.textContent = '這組的起點是「畫面上目前的圖層」，改完按儲存。';
+        if (nm) nm.classList.remove('is-bad');
+      });
+    }
+
+    var saveBtn = $('cgSave');
+    if (saveBtn) saveBtn.addEventListener('click', cgSave);
+    var delBtn = $('cgDelete');
+    if (delBtn) delBtn.addEventListener('click', cgDelete);
+    var resBtn = $('cgRestore');
+    if (resBtn) resBtn.addEventListener('click', cgRestore);
+
+    /* Esc 關閉。綁在 document 而不是 modal 上：
+       焦點可能在對話框外（例如使用者剛按過圖表）。 */
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      var m = $('cgModal');
+      if (m && !m.hidden) { closeGroupEditor(); }
     });
   }
 
@@ -8980,21 +9491,36 @@
         if (key === 'news' && state.overlays.news) loadNewsEvents();
         // 手動調整圖層後即離開模式預設（模式按鈕不再高亮）
         clearModeActive();
+        state.modeId = null;
         updateLayersCount();
         drawChart();
       });
     });
 
     /**
-     * A1：模式切換。
-     * 模式是「圖層組合的預設」，使用者手動改圖層後即視為自訂，
-     * 模式按鈕取消高亮——避免介面顯示「結構模式」但實際已不符。
+     * A1：模式切換（回饋 #28／#35 改為可自訂）。
+     *
+     * ── 為什麼是事件委派，而不是逐顆 addEventListener ──────────
+     * cgRender() 會在「儲存／刪除／改名／恢復預設」之後用 innerHTML
+     * 整組重建。逐顆綁的話，重建後的新按鈕完全沒有監聽器 ——
+     * 而且要**點一次才會發現**（按鈕看起來正常、hover 有反應）。
+     * 本專案已經在 renderRangeButtons 上踩過同一個坑，那次也是
+     * 「切到小時線後時間區間按鈕全部按不動」。
+     *
+     * 委派掛在 modeGroup 這個**不會被重建的容器**上，就沒有這個問題。
      */
-    Array.prototype.forEach.call(document.querySelectorAll('.mode-btn'), function (b) {
-      b.addEventListener('click', function () {
-        applyMode(b.dataset.mode);
+    var modeHost = $('modeGroup');
+    if (modeHost) {
+      modeHost.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest
+          ? ev.target.closest('.mode-btn') : null;
+        if (!btn || !modeHost.contains(btn)) return;
+        /* 沒有 data-mode-id 的那一顆是「自訂…」入口 */
+        var id = btn.dataset.modeId;
+        if (!id) { openGroupEditor(); return; }
+        applyMode(id);
       });
-    });
+    }
 
     /* ---------------- 時間區間切換 ----------------
      *
@@ -9578,6 +10104,27 @@
        這裡會直接說出是哪個鍵漏了。放在 init 而非每次 applyMode，
        因為漏寫是「程式碼問題」，修一次就好，不必每次切模式都檢查。 */
     assertModesComplete();
+
+    /* 自訂工具組（回饋 #28／#35）。
+       順序很重要：
+         ① bindGroupEditor — 先把編輯器接上
+         ② cgRender       — 再畫出模式列（會重建 innerHTML）
+         ③ applyMode      — 最後套用預設那一組，讓 state.modeId 與
+                            高亮一致
+       若把 ②③ 顛倒，高亮會在 cgRender 之後被洗掉（cgRender 依
+       state.modeId 畫 class，而 applyMode 才是設定它的人）。
+       若把 ①放到最後，第一次點「自訂…」不會有反應。 */
+    bindGroupEditor();
+    cgRender();
+    /* 預設套用「結構」——與 HTML 靜態版的行為一致（原本那顆帶 active）。
+       若使用者把結構從清單移除了，退回清單第一組，不要留下
+       「沒有任何一組高亮」的空狀態。 */
+    (function initGroup() {
+      var list = cgList();
+      var want = list.filter(function (g) { return g.id === 'mode:structure'; })[0]
+        || list[0];
+      if (want) applyMode(want.id);
+    }());
 
     registerServiceWorker();
     maybeShowIOSTip();

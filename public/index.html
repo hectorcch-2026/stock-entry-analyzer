@@ -900,16 +900,53 @@
     <section class="card chart-card" aria-label="價格走勢圖">
       <header class="card-head chart-head">
         <div class="chart-title-row">
-          <h2>價格走勢與技術位</h2>
-          <!-- A1：分析模式預設集。切換模式即切換對應的圖層組合。 -->
-          <div class="mode-group" role="group" aria-label="分析模式">
-            <button type="button" class="mode-btn active" data-mode="structure" title="結構模式：結構與成本分佈圖層（趨勢／支撐壓力／籌碼／FVG）">結構</button>
-            <button type="button" class="mode-btn" data-mode="confirm" title="確認模式：支撐壓力、FVG 缺口與成交量確認圖層">確認</button>
-            <button type="button" class="mode-btn" data-mode="execute" title="執行模式：精簡決策線（支撐壓力與 FVG 缺口）">執行</button>
-            <!-- 四工具：五均線 + 八階 Fib + 平行通道 + 缺口／內包，一次開齊。
-                 與首頁指數圖使用同一套判讀法與同一支計算模組。 -->
-            <button type="button" class="mode-btn" data-mode="tools" title="四工具模式：五均線／八階斐波那契／平行通道／缺口與內包">四工具</button>
+          <!-- ── 標題改為股票名稱（回饋 #16）────────────────────────
+               使用者原話：「價格與技術位標題應該改為股票名稱」。
+
+               原本 h2 寫死「價格走勢與技術位」——那是一個**功能名**，
+               不是「我現在在看什麼」。而同一張卡片裡，報價區已經在顯示
+               代碼與價格，標題卻還在講功能，等於標題沒有回答使用者
+               最想知道的那件事（這一頁是哪一檔）。
+
+               現在：h2 保留一個 #chartTitleName 的 span 讓 JS 填股票名，
+               功能名降級成旁邊的小字（.chart-title-sub）。
+               這樣既回答了「哪一檔」，也還留著「這張圖在幹嘛」。
+
+               ⚠ 靜態預設值留「價格走勢與技術位」，是給 JS 還沒跑完
+                 或 analyze 失敗時用的。不能留空——空白標題比功能名更糟。 -->
+          <h2><span id="chartTitleName">價格走勢與技術位</span><span class="chart-title-sub" id="chartTitleSub" hidden></span></h2>
+          <!-- ── 期間升跌幅（回饋 #18）──────────────────────────────
+               使用者原話：「股票升跌應該添加一週、一個月、三個月、一年的升跌幅」。
+               原本標題區只有 meta.changePercent，那是**當日**漲跌，
+               看不到「這檔最近一個月在幹嘛」。想看就得自己切區間鈕、
+               再目視比較左右兩端的高度——那不是讀數字，是猜。
+
+               為什麼放標題列而不是圖上：
+                 它是「這檔的概況」，屬於標題資訊；畫在圖上會與
+                 支撐壓力線、現價線搶注意力（#6 已經在抱怨圖太亂）。
+
+               為什麼預設 hidden：
+                 資料來自 series.daily，要等 analyze 回來才有。
+                 先隱藏再由 JS 填，避免載入瞬間出現一排「—」破版。
+
+               ⚠ 這一組是**純顯示**，不帶 data-tf / data-range，
+                 不會被週期或區間按鈕的事件委派誤觸。 -->
+          <div class="chg-periods" id="chgPeriods" role="group" aria-label="期間升跌幅" hidden>
+            <span class="chg-p" data-chg-period="1w"><b>1週</b><i>—</i></span>
+            <span class="chg-p" data-chg-period="1m"><b>1月</b><i>—</i></span>
+            <span class="chg-p" data-chg-period="3m"><b>3月</b><i>—</i></span>
+            <span class="chg-p" data-chg-period="1y"><b>1年</b><i>—</i></span>
           </div>
+          <!-- A1：分析模式預設集。切換模式即切換對應的圖層組合。
+               ⚠ 這幾顆按鈕由 app.js 的 cgRender() 依「出廠預設 +
+                 使用者自訂」動態產生（回饋 #28／#35 要求可自訂、
+                 可保存），HTML 裡只留這個容器。
+                 刻意**不留**靜態按鈕：留著就會出現「JS 還沒跑時看到
+                 四個舊模式、跑完之後變成使用者自己的」的閃動，
+                 而閃動的那一瞬間如果有人正好點下去，點的是一個
+                 即將被替換掉的節點。 -->
+          <div class="mode-group" id="modeGroup" role="group" aria-label="分析模式"></div>
+
         </div>
 
         <!-- 時間區間切換 + 縮放控制 -->
@@ -3230,6 +3267,70 @@
 
 <!-- 框選中的即時提示（跟著游標，顯示已選幾根） -->
 <div class="ra-drag-hint" id="raDragHint" hidden></div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     自訂工具組編輯器（回饋 #28 / #35）
+     ══════════════════════════════════════════════════════════════
+
+     使用者訴求原文：
+       #28「可不可以將四種模式改為自定義的模型, 將自己定好的工具自由組合?」
+       #35「將工具欄的四個模式改為可以由使用者自定義的模式,可以自行將
+            圖層組合並保存模式」
+
+     ── 為什麼是對話框，不是下拉選單或第二排按鈕 ────────────────
+     這個動作要做三件事：勾 12 個圖層、命名、儲存／覆蓋。
+     下拉選單放不下 12 個勾選；第二排按鈕會讓圖表頭多 30px，
+     而垂直預算是 e2e-layout-budget 的硬契約。
+     對話框是唯一「開啟時不佔版面、關閉後完全消失」的容器。
+
+     ── 為什麼放在 body 直屬層級 ────────────────────────────────
+     與 #raPanel 同一個理由：祖先若有 transform 或 overflow:hidden，
+     position:fixed 會退回成「相對該祖先定位」，對話框就會被裁掉。
+     圖表卡內有 overflow 樣式，放進去一定會出事。
+
+     ── 內容由 JS 產生 ─────────────────────────────────────────
+     清單要依「目前有哪些工具組」而變，寫死在 HTML 會與 cgList()
+     漂移。這裡只留骨架與按鈕。
+     ══════════════════════════════════════════════════════════════ -->
+<div class="cg-modal" id="cgModal" role="dialog" aria-modal="true"
+     aria-labelledby="cgTitle" hidden>
+  <div class="cg-dialog">
+    <header class="cg-head">
+      <h3 class="cg-title" id="cgTitle">自訂工具組</h3>
+      <button type="button" class="cg-close" id="cgClose"
+              aria-label="關閉（Esc）" title="關閉（Esc）">×</button>
+    </header>
+
+    <div class="cg-body">
+      <!-- 左：現有工具組（選一組來編輯／刪除，或新建） -->
+      <section class="cg-col cg-col-list">
+        <div class="cg-col-h">我的工具組</div>
+        <ul class="cg-list" id="cgList"></ul>
+        <button type="button" class="cg-new" id="cgNew">＋ 新增一組</button>
+      </section>
+
+      <!-- 右：編輯中的那一組 -->
+      <section class="cg-col cg-col-edit">
+        <div class="cg-col-h">圖層組合</div>
+        <label class="cg-name-row">
+          <span>名稱</span>
+          <input type="text" id="cgName" maxlength="12" placeholder="例如：我的短線"
+                 autocomplete="off" spellcheck="false">
+        </label>
+        <div class="cg-layers" id="cgLayers" role="group" aria-label="圖層組合"></div>
+        <p class="cg-hint" id="cgHint">勾選要一起顯示的圖層，存起來就是一個工具組。</p>
+      </section>
+    </div>
+
+    <footer class="cg-foot">
+      <button type="button" class="cg-btn cg-btn-danger" id="cgDelete">刪除這一組</button>
+      <span class="cg-foot-spacer"></span>
+      <button type="button" class="cg-btn" id="cgRestore"
+              title="把出廠的四個模式恢復回來（不會動到自訂的）">恢復出廠模式</button>
+      <button type="button" class="cg-btn cg-btn-primary" id="cgSave">儲存</button>
+    </footer>
+  </div>
+</div>
 
 <script src="/common.js"></script>
 <!-- 冷啟動緩衝層：必須排在 app.js 之前。

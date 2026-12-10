@@ -14109,3 +14109,188 @@ body.is-cockpit .ck-notes .chart-legend { display: none; }
 @media (min-width: 1181px) {
   .tf-btn.tf-intraday { display: inline-block; }
 }
+
+/* ================================================================
+   自訂工具組編輯器（v1.0.93 · 回饋 #28 / #35）
+   ================================================================
+
+   ── 為什麼是「置中對話框 + 半透明遮罩」而不是浮動面板 ────────
+   圖表頁已經有一個浮動面板（#raPanel，框選後的區域分析）。
+   兩者若長得一樣，使用者分不清「我剛才框了什麼」與「我在改設定」。
+   對話框帶遮罩，視覺上明確表示「先處理完這件事」，
+   而且遮罩順便解決了「按到後面的圖層按鈕」的誤觸。
+
+   ── 為什麼寬度寫 620px 而不是百分比 ──────────────────────────
+   左邊清單（工具組名稱，最長 12 字）與右邊 12 個勾選要並排。
+   實測：清單 190px + 間隙 16px + 勾選區 380px ≈ 586px，
+   加上左右內距 18px×2 = 622px。用百分比在 1528px 會拉到 900px 以上，
+   兩欄之間出現一大片空白；在 1000px 又會擠成兩行。
+
+   ── 手機怎麼辦 ──────────────────────────────────────────────
+   ≤640px 改成單欄、上下堆疊、貼齊螢幕邊緣（見下方 @media）。
+   對話框的內容是「12 個勾選 + 一行輸入」，不需要橫向空間。
+
+   ⚠ 放在檔案最末：.cg-btn 之類的規則沒有任何後續覆寫，
+     但 .cg-layer input 的 accent-color 需要蓋過全域 input 樣式，
+     同特異度下後寫的才贏。
+   ================================================================ */
+.cg-modal {
+  position: fixed; inset: 0; z-index: 400;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, .42);
+  /* 遮罩本身不滾動；內容溢出時由 .cg-dialog 自己滾 */
+  overflow: hidden;
+}
+.cg-modal[hidden] { display: none; }
+
+.cg-dialog {
+  width: 622px; max-width: 100%;
+  max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, .28);
+  overflow: hidden;
+}
+
+.cg-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 13px 16px; border-bottom: 1px solid var(--border);
+}
+.cg-title {
+  flex: 1 1 auto; margin: 0;
+  font-size: 14.5px; font-weight: 700; color: var(--text);
+}
+.cg-close {
+  flex: none; width: 26px; height: 26px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px; line-height: 1; font-family: inherit;
+  color: var(--text-2); background: transparent;
+  border: 1px solid transparent; border-radius: 7px; cursor: pointer;
+}
+.cg-close:hover { background: var(--surface-2); color: var(--text); }
+
+.cg-body {
+  display: flex; gap: 16px; padding: 16px;
+  overflow-y: auto; min-height: 0;
+}
+.cg-col { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.cg-col-list { flex: 0 0 190px; }
+.cg-col-edit { flex: 1 1 auto; }
+
+.cg-col-h {
+  font-size: 11px; font-weight: 700; letter-spacing: .04em;
+  color: var(--text-3, #8b95a5);
+}
+
+/* ── 清單 ── */
+.cg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.cg-empty { font-size: 12px; color: var(--text-2); padding: 8px 2px; }
+.cg-item {
+  width: 100%; display: flex; align-items: center; gap: 6px;
+  padding: 7px 9px; font-family: inherit;
+  font-size: 12.5px; font-weight: 600; color: var(--text-2);
+  text-align: left; background: transparent;
+  border: 1px solid transparent; border-radius: 8px; cursor: pointer;
+  transition: background .13s, color .13s, border-color .13s;
+}
+.cg-item:hover { background: var(--surface-2); color: var(--text); }
+/* 選中的那一組：用品牌淡底 + 左側色條，不只看顏色深淺 */
+.cg-item.is-on {
+  background: var(--brand-soft); color: var(--brand);
+  border-color: #c9d9fb;
+}
+.cg-item-n { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-badge {
+  flex: none; padding: 1px 5px;
+  font-size: 9.5px; font-weight: 700; letter-spacing: .02em;
+  color: var(--text-3, #8b95a5); background: var(--surface-2);
+  border-radius: 999px;
+}
+
+.cg-new {
+  padding: 7px 9px; font-family: inherit;
+  font-size: 12.5px; font-weight: 600; color: var(--brand);
+  background: transparent; border: 1px dashed #c2d4f7;
+  border-radius: 8px; cursor: pointer;
+}
+.cg-new:hover { background: var(--brand-soft); border-style: solid; }
+
+/* ── 編輯區 ── */
+.cg-name-row { display: flex; align-items: center; gap: 8px; }
+.cg-name-row > span { flex: none; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.cg-name-row input {
+  flex: 1 1 auto; min-width: 0;
+  padding: 6px 9px; font-family: inherit; font-size: 13px;
+  color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 7px;
+}
+.cg-name-row input:focus { outline: 2px solid var(--brand); outline-offset: -1px; }
+/* 空名字按儲存時閃一下紅框：不彈 alert（會鎖住整頁），
+   但一定要有可見回饋，否則使用者以為按鈕壞了 */
+.cg-name-row input.is-bad { border-color: #dc2626; box-shadow: 0 0 0 2px rgba(220,38,38,.15); }
+
+.cg-layers {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  padding: 10px; background: var(--surface-2);
+  border-radius: 9px;
+}
+.cg-layer {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 7px; font-size: 12.5px; color: var(--text-2);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 7px; cursor: pointer;
+  transition: background .13s, border-color .13s, color .13s;
+}
+.cg-layer:hover { border-color: #c2d4f7; }
+.cg-layer.is-on { color: var(--brand); border-color: #c9d9fb; background: #f4f8ff; font-weight: 600; }
+.cg-layer input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--brand); cursor: pointer; }
+.cg-layer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cg-hint { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--text-2); }
+
+/* ── 底部 ── */
+.cg-foot {
+  display: flex; align-items: center; gap: 8px;
+  padding: 11px 16px; border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.cg-foot-spacer { flex: 1 1 auto; }
+.cg-btn {
+  padding: 7px 13px; font-family: inherit;
+  font-size: 12.5px; font-weight: 600; color: var(--text-2);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; cursor: pointer;
+  transition: background .13s, color .13s, border-color .13s;
+}
+.cg-btn:hover { background: var(--surface-2); color: var(--text); }
+.cg-btn:disabled { opacity: .45; cursor: not-allowed; }
+.cg-btn-primary { color: #fff; background: var(--brand); border-color: var(--brand); }
+.cg-btn-primary:hover { background: #1a4fd0; color: #fff; }
+/* 刪除是破壞性動作：平時低調，hover 才轉紅。
+   一直紅著會讓人不敢按旁邊的「儲存」。 */
+.cg-btn-danger { color: #b91c1c; border-color: #f0c9c9; }
+.cg-btn-danger:hover { background: #fdf2f2; color: #991b1b; border-color: #e6a8a8; }
+
+/* 開啟對話框時鎖住背景捲動。
+   ⚠ 只在 body 上加 overflow:hidden，不動 position ——
+     用 position:fixed 鎖 body 會讓頁面跳回頂端（捲動位置歸零），
+     使用者在圖表下半部按「自訂…」之後會發現自己被丟回頁首。 */
+body.cg-open { overflow: hidden; }
+
+@media (max-width: 640px) {
+  .cg-modal { padding: 12px; align-items: flex-end; }
+  .cg-dialog { max-height: calc(100vh - 24px); border-radius: 12px; }
+  .cg-body { flex-direction: column; gap: 12px; padding: 13px; }
+  .cg-col-list { flex: none; }
+  /* 手機上清單用橫向捲動，避免把編輯區推到螢幕外 */
+  .cg-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .cg-item { width: auto; flex: none; }
+  .cg-layers { grid-template-columns: 1fr; }
+  .cg-foot { flex-wrap: wrap; padding: 10px 13px; }
+  .cg-foot-spacer { display: none; }
+  #cgDelete { order: 3; }
+  #cgRestore { order: 4; flex: 1 1 100%; }
+  #cgSave { order: 2; margin-left: auto; }
+}
