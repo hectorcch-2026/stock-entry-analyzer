@@ -358,18 +358,37 @@ function ok(name, cond, detail) {
     await p.close();
   }
 
-  /* ==================== 錯誤處理 ==================== */
+  /* ==================== 錯誤處理 ====================
+   *
+   * ── 為什麼用 context.route 而不是 page.route（v1.0.94 修正）──────
+   * 原本是 errPage.route（glob 比對 api/tracker，回 500），結果這一項在
+   * 有 Service Worker 的環境下**必然紅**，而且看起來像前端壞了。
+   *
+   * 實測（tests/_probe-swroute.cjs，三種掛法對照）：
+   *   A. page.route    ＋ SW 啟用 → 攔到 2 次、錯誤區塊**沒出現**
+   *   B. context.route ＋ SW 啟用 → 攔到 4 次、錯誤區塊出現
+   *   C. page.route    ＋ SW 封鎖 → 攔到 2 次、錯誤區塊出現
+   *
+   * C 是關鍵：把 SW 關掉之後前端錯誤處理**完全正常**，所以這不是產品
+   * 缺陷。真正的原因是 sw.js 的 handleDataRequest 在 **Service Worker
+   * 裡** fetch(req)，而 page.route 只攔 page 自己的網路層 —— 攔到了
+   * 請求，但那不是真正送出去的那一份；SW 的 fetch 照樣打到伺服器拿 200。
+   *
+   * 提升到 context 層級（B）就攔得到 SW 發出的請求，而且不必封鎖 SW，
+   * 所以仍然測到「有 SW 的真實情境」，不會把 SW 相關的問題測掉。
+   */
   console.log('\n[4] 錯誤處理');
-  const errPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  await errPage.route('**/api/tracker**', (route) =>
+  const errCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await errCtx.route('**/api/tracker**', (route) =>
     route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":{"code":"X","message":"模擬失敗"}}' }));
+  const errPage = await errCtx.newPage();
   await errPage.goto(BASE + '/#/tracker', { waitUntil: 'domcontentloaded' });
-  await errPage.waitForTimeout(1500);
+  await errPage.waitForTimeout(2500);
   const errShown = await errPage.isVisible('#trError');
   ok('API 失敗時顯示錯誤區塊', errShown);
   const errMsg = errShown ? await errPage.$eval('#trErrorMessage', (e) => e.textContent) : '';
   ok('錯誤訊息有說明原因', /模擬失敗|失敗/.test(errMsg), errMsg);
-  await errPage.close();
+  await errCtx.close();
 
   /* ==================== 前端數字必須與 API 一致 ====================
    *

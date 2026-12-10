@@ -17,7 +17,17 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const BASE = process.env.BASE_URL || 'http://127.0.0.1:5600';
+/*
+ * ── 為什麼預設埠從 5600 改成 5177（v1.0.94）──────────────
+ * 原本是 `BASE_URL || 'http://127.0.0.1:5600'`，而 5600 沒有出現在
+ * `scripts/run-e2e-suite.cjs` 的 PORTS 裡，也不在 DEFAULT_E2E 清單裡
+ * —— 也就是說這支**從來不會被任何自動化跑到**。工單 §4 卻明文要求
+ * `e2e-merged-chart.mjs` 跑綠，於是它只能靠人工單獨執行，
+ * 一旦壞掉沒有任何閘門會發現。這正是該跑手開頭警告的那個坑。
+ *
+ * 改成 5177（跑手一定會起）並納入 DEFAULT_E2E，之後改壞了會真的轉紅。
+ */
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:5177';
 const profile = mkdtempSync(join(tmpdir(), 'merge-verify-'));
 
 const results = [];
