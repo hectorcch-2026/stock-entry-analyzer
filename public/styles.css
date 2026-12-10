@@ -13903,3 +13903,147 @@ body.pulse-collapsed .pulse-toggle-i { transform: rotate(-90deg); }
     display: none;
   }
 }
+
+/* ============================================================
+   圖例回到主圖區（v1.0.90 · 修回饋 #12 的回歸）
+   ============================================================
+   回饋 #12（v1.0.80 修過）：「圖例應該放到價格走勢和技術位互動圖表中」。
+   v1.0.75 建立看盤工作台時，cockpit.js 的 noteIds 清單把
+   #chartLegend 一起搬進下艙（#ckNotesBody）—— 於是圖例又回到了
+   使用者抱怨的位置，而且 console 完全乾淨：節點存在、有內容、
+   只是不在他要求的地方。
+
+   ── 為什麼不能直接套用上面那條 position:absolute ──────────
+   那條是為「圖例疊在畫布左下角」設計的。實測圖例 723×18px、
+   畫布只有 1041×219px —— 疊進去會蓋掉一大段 K 線。
+   而回饋 #15／#17 正是在抱怨這類遮擋（「這個圖層會擋住我視線」、
+   「放到標題那裡去」）。所以：
+     · 搬回圖表卡內  → 滿足 #12
+     · 放在畫布下方  → 不重疊，滿足 #15／#17
+   兩條意見本來看似衝突，其實是「放進圖表」與「不要擋」的差別。
+
+   ⚠ 必須放在檔案末尾：上面 1233 行那條 `.chart-wrap .chart-legend`
+     與本區塊同特異度，寫在前面會被蓋掉（本專案踩過這個坑）。
+   ============================================================ */
+
+/* 底部一列：圖例（左，可換行）＋ 導覽條（右，固定 34px） */
+body.is-cockpit .ck-chart-zone .chart-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+body.is-cockpit .ck-chart-zone .chart-wrap .chart-legend {
+  position: static;
+  left: auto; right: auto; bottom: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
+  font-size: 11px;
+  line-height: 1.35;
+  /* ⚠ 必須是 auto，不能沿用舊規則的 none（v1.0.90 修）。
+     舊的 position:absolute 版本要 none，因為它疊在畫布上，
+     放行滑鼠會讓「拖曳框選」失效。
+     但圖例現在脫離畫布了，而均線圖例是**可點的**（回饋 #28）：
+     app.js 的 bindLegendMa() 把 click 監聽器掛在 #chartLegend 本身
+     （事件委派）。父層只要 pointer-events:none，點擊就穿透到
+     .chart-foot，監聽器永遠收不到 —— 圖例上那四個 MA 會變成
+     「看起來是可按鈕、按下去毫無反應」。
+     我第一次照抄了舊的 none，實測 1440px 全部 MISS、top=DIV.chart-foot。
+     改回 auto 後 1440px 的 MA 才真的點得動。 */
+  pointer-events: auto;
+}
+
+/* 導覽條在這一列裡不自己撐高，跟著圖例的高度對齊。
+   ⚠ 用 flex-basis 而不是固定 width：固定 360px 加上圖例的自然寬
+     671px 會變成 1031，超過容器 1041 的可用寬（扣 gap 後更少），
+     於是兩個元素互相重疊 —— 而頁面完全不報錯。
+     改成「圖例可壓縮、導覽條拿固定比例」才不會打架。 */
+body.is-cockpit .ck-chart-zone .chart-foot .chart-nav-wrap {
+  flex: 0 0 38%;
+  width: auto;
+  min-width: 220px;
+  margin-top: 0;
+}
+
+/* 圖例在並排時允許收窄並換行：它在左側，空間不夠就先讓它壓縮，
+   導覽條屬於互動控制，寬度不足就無法精準拖曳，優先權較高。 */
+body.is-cockpit .ck-chart-zone .chart-foot .chart-legend {
+  overflow: hidden;
+}
+
+/* 下艙的 .ck-notes 不再有圖例，那條 margin-top 現在是多餘的。
+   留著不會出錯（沒有子節點就沒有 margin），但會讓下一位讀者
+   以為圖例還在裡面 —— 明示取代。 */
+body.is-cockpit .ck-notes .chart-legend { display: none; }
+
+/* ── 821–1180px：工作台關閉，但圖例同樣必須離開絕對定位 ─────────
+   （v1.0.90 補漏）
+
+   這裡是一個我自己製造出來的 bug，而且第一輪測試完全沒抓到：
+   我原本只改了 body.is-cockpit 下的樣式，因為回饋 #12 的實測
+   都在 1181px 以上。但 cockpit 在 min-width:1181px 才啟動，
+   所以 821–1180px 這段仍然是「桌面版 + 舊的絕對定位」。
+
+   舊的絕對定位是 position:absolute; bottom:4px —— 在只有畫布的
+   .chart-wrap 裡，它貼的是畫布左下角。我把 34px 導覽條放進同一個
+   容器之後，它貼的就是**導覽條**。實測（改動後、未修前）：
+
+     1180px  legend y1305–1326  nav y1296–1330   → 壓在導覽條上
+     1100px  legend y1380–1421  nav y1391–1425   → 導覽條 + 畫布都壓
+     1000px  legend y1369–1411  nav y1381–1415   → 同上
+      900px  legend y1501–1542  nav y1512–1546   → 同上
+      821px  legend y1501–1542  nav y1512–1546   → 同上
+
+   五個寬度無一倖免，而 console 全程乾淨、沒有任何斷言會紅 ——
+   因為導覽條只是被蓋住，它仍然「存在、有尺寸、有畫出像素」。
+
+   ⚠ 為什麼會漏測：我測了 1181/1366/1440/1528（工作台開）和
+     390/820（手機），剛好空出中間那段。這一類「只在某個寬度區間
+     壞掉」的 bug，光看頭尾兩種狀態是看不出來的。
+
+   修法：把靜態圖例 + 同列的做法從 body.is-cockpit 專屬提升成
+   「桌面版通用」。圖例從此在所有桌面寬度都不疊畫布，
+   順帶也真正滿足 #15／#17「不要擋著我看」。
+
+   ⚠ 特異度：`.chart-wrap .chart-foot .chart-legend`（3 個類別）
+     勝過 1233 行那條 `.chart-wrap .chart-legend`（2 個類別），
+     所以不必依賴書寫順序。但仍放在檔案末尾，與上面幾條一致。 */
+@media (min-width: 821px) {
+  .chart-wrap .chart-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+  }
+
+  .chart-wrap .chart-foot .chart-legend {
+    position: static;
+    left: auto; right: auto; bottom: auto;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    backdrop-filter: none;
+    overflow: hidden;
+    font-size: 11px;
+    line-height: 1.35;
+    /* 脫離絕對定位後就不再壓在畫布上，可以放心讓它接滑鼠 ——
+       均線圖例是可點的（回饋 #28），在 821–1180px 這段原本因為
+       pointer-events:none 而完全點不動，是同一批改動順手修掉的。 */
+    pointer-events: auto;
+  }
+
+  .chart-wrap .chart-foot .chart-nav-wrap {
+    flex: 0 0 38%;
+    width: auto;
+    min-width: 220px;
+    margin-top: 0;
+  }
+}

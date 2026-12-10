@@ -365,7 +365,30 @@
       notes.setAttribute('aria-label', '圖表說明與訊號統計');
       notes.innerHTML = '<div class="ck-notes-hdr">圖表圖例與訊號統計</div><div id="ckNotesBody"></div>';
       dock.insertBefore(notes, dock.firstChild);
-      var noteIds = ['chartLegend', 'trendStats', 'peakStats', 'troughStats', 'researchDigest', 'chartInfoBar'];
+      /* ── #chartLegend 刻意不在這份清單裡（v1.0.90）──────────────
+         回饋 #12：「圖例應該放到價格走勢和技術位互動圖表中」。
+         v1.0.75 建立工作台時把它跟著這些「說明類」節點一起搬進下艙，
+         於是 CSS 裡那條 `.chart-wrap .chart-legend { position:absolute }`
+         變成永不生效的死規則 —— 圖例確實回到了使用者抱怨的位置
+         （下艙，要往下捲才看得到），而 console 完全乾淨。
+
+         為什麼現在搬到主圖區而不是留在下艙：
+           統計類節點（trendStats / peakStats / troughStats …）是
+           「想知道細節時往下捲」的補充資訊，放進下艙是對的。
+           但圖例是「這一堆線是什麼顏色」的解碼表，看圖的當下就要
+           讀得到 —— 它跟統計不是同一類東西。
+
+         ⚠ 為什麼放在畫布「下方」而不是像 CSS 原本設想的
+           絕對定位疊在畫布裡：
+           回饋 #15／#17 說「這個圖層會擋住我視線」、「放到標題那裡去」。
+           實測圖例是 723×18px，畫布只有 1041×219px ——
+           疊進去會蓋掉大半條 K 線，正是 #15 抱怨的事。
+           放在畫布正下方：屬於同一張圖表卡（滿足 #12），
+           但完全不重疊（滿足 #15／#17）。
+
+         搬走之後下艙少掉 18px，CK_NOTES_RESERVE 會跟著收，
+         所以主圖區拿到的高度不變。 */
+      var noteIds = ['trendStats', 'peakStats', 'troughStats', 'researchDigest', 'chartInfoBar'];
       var notesBody = $('ckNotesBody');
       for (var ni = 0; ni < noteIds.length; ni += 1) {
         var nn = $(noteIds[ni]);

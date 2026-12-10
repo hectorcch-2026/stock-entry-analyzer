@@ -1078,29 +1078,39 @@
              ⚠ 手機（≤820px）必須完全不顯示，見 styles.css 的
                @media 區塊。這裡不加任何可推高版面的東西：
                CSS 用 display:none，不是 visibility:hidden。 -->
-        <div class="chart-nav-wrap" id="chartNavWrap">
-          <canvas id="chartNav" aria-label="全歷史導覽條；拖曳左右把手縮放，拖曳中間平移，點空白處跳至該處"></canvas>
+        <!-- ── 導覽條與圖例同一列（v1.0.90）──────────────────────
+             為什麼要並排：
+               兩個都要在主圖區內（#12 要求圖例放進圖表；導覽條是縮放
+               控制），但各自佔一整列會吃掉 34+15=49px 的畫布高度。
+               實測主圖區只有 379px，扣掉表頭、導覽條、圖例之後
+               畫布只剩 200px —— 比加導覽條之前（219px）還矮。
+               並排後兩者共用一列，高度 max(34,15)=34px。
+
+             ⚠ 圖例在左、導覽條在右：圖例是「這些線是什麼顏色」，
+               緊接著 K 線讀；導覽條是全域控制，靠右不擋閱讀動線。
+               圖例設 flex:1 讓它自己吃掉剩餘寬度並可換行，
+               窄螢幕時圖例先壓縮，導覽條維持可拖的寬度。 -->
+        <div class="chart-foot">
+          <!-- ── 圖例（回饋 #12）────────────────────────────────
+               使用者原話：「應該放到價格走勢和技術位互動圖表中」。
+
+               v1.0.80 曾把圖例做成 position:absolute 疊在畫布左下角，
+               但實測圖例 723×18px、畫布只有 1041×219px ——
+               疊進去會蓋掉一大段 K 線，正是回饋 #15／#17 抱怨的
+               「這個圖層會擋住我視線」。所以改成與導覽條同一列：
+               仍在圖表卡內（滿足 #12）、完全不重疊（滿足 #15／#17）。
+
+               為什麼不直接畫進 canvas：
+                 畫進 canvas 等於把圖例文字交給繪圖程式管理，
+                 字型、換行、DPI 縮放都要自己算，而且無法被螢幕閱讀器
+                 讀到。用 DOM 保留語意，也讓既有 11 個可評分元件
+                 （demo-feedback.js 的 chartLegend）繼續有效。 -->
+          <div class="chart-legend" id="chartLegend"></div>
+          <div class="chart-nav-wrap" id="chartNavWrap">
+            <canvas id="chartNav" aria-label="全歷史導覽條；拖曳左右把手縮放，拖曳中間平移，點空白處跳至該處"></canvas>
+          </div>
         </div>
         <div class="chart-tooltip" id="chartTooltip" hidden></div>
-        <!-- ── 圖例移進畫布容器（回饋 #12）──────────────────────────
-             使用者原話：「應該放到價格走勢和技術位互動圖表中」。
-
-             為什麼放在 .chart-wrap 內、canvas 之後：
-               ① .chart-wrap 是 position:relative，圖例用絕對定位就
-                  貼齊畫布，而不是貼齊整頁。
-               ② 放在 canvas 之後而不是之前，是為了讓 Tab 鍵的順序
-                  仍然是「先到 canvas（可互動）再到說明」——
-                  圖例是純說明，不該排在互動元素前面搶焦點。
-
-             為什麼不直接畫在 canvas 裡：
-               畫進 canvas 等於把圖例文字交給繪圖程式管理，
-               字型、換行、DPI 縮放都要自己算，而且無法被螢幕閱讀器讀到。
-               用 DOM 疊上去可以保留語意，也讓既有 11 個可評分元件
-               （demo-feedback.js 的 chartLegend）繼續有效。
-
-             ⚠ 工作台模式（body.is-cockpit）會把它搬到 #ckNotesBody，
-               那時 CSS 會取消絕對定位（見 styles.css 對應規則）。 -->
-        <div class="chart-legend" id="chartLegend"></div>
       </div>
       <!-- 手勢說明。這一行的內容必須與實際綁定的行為逐字一致：
            寫錯一行，使用者就會照著做錯事，然後以為功能壞了。
