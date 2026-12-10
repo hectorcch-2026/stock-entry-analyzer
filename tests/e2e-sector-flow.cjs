@@ -356,9 +356,23 @@ async function waitReady(ms = 40000) {
      * 複選而誤報。
      */
     const sumGates = counts.slice(1, -1).reduce((a, b) => a + b, 0);
-    ok('各關淘汰數之和 >= 通過數（可複選，只會多不會少）',
-      sumGates >= passed,
-      `各關 ${sumGates} vs 通過 ${passed}`);
+    /*
+     * 為什麼是 >= excluded（被淘汰數）而不是 >= passed（通過數）：
+     * 上面 ① 寫的性質是「各關之和 >= 被淘汰的檔數」，因為各關是可複選
+     * 加總，只可能多不會少。寫成「>= 通過數」是把兩個不同的量搞混了。
+     *
+     * 實例（母體 500 / 通過 350 / 各關 150）：
+     *   excluded = 500 - 350 = 150，所以 ① 是 150 >= 150 → 成立
+     *   但 150 >= 350 不成立 → 斷言翻紅，而程式完全正確
+     *
+     * 這正是本段註解一直在講的「代理斷言」：前提（互斥）不成立時，
+     * 斷言會在程式正常的情況下報錯。b75c420 修了 ② ③ 與註解，
+     * ① 的右邊漏改，於是它繼續紅。
+     */
+    const excluded = universe - passed;
+    ok('各關淘汰數之和 >= 被淘汰數（可複選，只會多不會少）',
+      sumGates >= excluded,
+      `各關 ${sumGates} vs 被淘汰 ${excluded}（＝母體 ${universe} − 通過 ${passed}）`);
     ok('通過數不超過母體', passed <= universe, `${passed} <= ${universe}`);
     /*
      * 真正的「沒有消失」檢查：母體一定 <= 各關之和 + 通過。
