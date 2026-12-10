@@ -2515,8 +2515,31 @@ select.sf-input { cursor: pointer; }
 .screen-table th.st-sort.sorted { color: var(--brand); font-weight: 700; }
 /* 排序箭頭：9px 是為了讓它不搶過表頭文字，但 9px 的 ▼ 在螢幕上幾乎
    只剩一個灰點，看不出指向上或下。改用 12.5px + 降色來做「次要」，
-   而不是用縮小字級——小到不可辨識就不是次要，是失效。 */
-.sort-ind { font-size: 12.5px; margin-left: 3px; opacity: .75; }
+   而不是用縮小字級——小到不可辨識就不是次要，是失效。
+
+   ⚠ margin-left 改成 inline-block + 固定寬度（v1.0.91 修回饋 #9
+     「標題沒有對齊內容」）。原本是 `margin-left:3px`，而箭頭在
+     未被排序的欄位裡是**空的**（textContent 為空字串）——
+     空的行內元素配上 margin-left 仍然佔 3px 的橫向空間：
+
+       被排序欄   箭頭 10.8px 有內容   → 欄頭右緣 = 資料右緣   Δ 0
+       未排序欄   箭頭 0px 但 margin 3px → 欄頭右緣比資料右緣多 3px
+
+     結果是 9 個數值欄裡有 8 個的欄頭比下面的數字往左偏 3px，
+     只有當前列（被排序的那一欄）是準的。而點欄頭改排序時，
+     偏移會**跟著搬到另一欄** —— 使用者每點一次排序，就有兩欄
+     在原地跳 3px。這比固定的 3px 更難忽略，但因為每次只動 3px、
+     又不報錯，很容易被歸因成「看錯了」。
+
+     修法：inline-block + width:1em + text-align:center。
+     箭頭有無都佔同樣寬度，欄頭右緣永遠等於資料右緣，
+     排序切換時不再有任何位移。
+     1em 在 12.5px 字級下約 12.5px，比原本 10.8px 略寬 ——
+     但那是**看不見的空白**，換來的是「切換排序時不會抖」。 */
+.sort-ind {
+  font-size: 12.5px; opacity: .75;
+  display: inline-block; width: 1em; text-align: center;
+}
 
 .screen-table tbody td {
   padding: 9px; border-bottom: 1px solid var(--border); vertical-align: middle;

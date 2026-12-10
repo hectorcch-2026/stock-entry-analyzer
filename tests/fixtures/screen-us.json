@@ -1,0 +1,3798 @@
+{
+ "ok": true,
+ "opts": {
+  "market": "us",
+  "minScore": 55,
+  "maxDistAtr": 3,
+  "minPrice": 1,
+  "minAvgVol": 0,
+  "maxAtrPct": 12,
+  "requirePred": false,
+  "requireTroughQuality": false,
+  "minTroughScore": 0,
+  "limit": 8,
+  "sortBy": "aiScore",
+  "sortDir": "desc",
+  "enforceGate": true,
+  "topN": 2,
+  "diversifySector": true,
+  "equity": 100000,
+  "riskPct": 1,
+  "vcpEnabled": false,
+  "requirePattern": false,
+  "includeNear": false,
+  "patternTypes": []
+ },
+ "rows": [
+  {
+   "symbol": "ABNB",
+   "name": "Airbnb, Inc.",
+   "market": "US",
+   "currency": "USD",
+   "price": 189.58,
+   "changePct": 2.06,
+   "score": 59,
+   "verdict": {
+    "level": "watch-buy",
+    "label": "偏多，等回檔",
+    "tone": "positive"
+   },
+   "atrPct": 3.09,
+   "distAtr": 1.45,
+   "rrRatio": 0.5,
+   "zoneLower": 177.14,
+   "zoneUpper": 181.09,
+   "zoneStop": 171.29,
+   "zoneTarget": 198.66,
+   "targetSource": "atr",
+   "atrTarget": 198.66,
+   "nearestResistance": 193.45,
+   "zoneRiskReward": 1.79,
+   "avgVol": 4764950,
+   "adtvUsd": 903339231,
+   "rvol": 1.43,
+   "adrPct": 3.1,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 180.366,
+    "ma50": 174.231,
+    "ma150": 160.621,
+    "ma200": 153.895,
+    "pctFrom52wHigh": 0.48,
+    "pctAbove52wLow": 63.49
+   },
+   "distMa20Atr": 1.57,
+   "ret63": 0.122933,
+   "vcpTightening": 0.333,
+   "vcpPairs": 6,
+   "vcpFallback": false,
+   "vcpRangePct": 17.21,
+   "highConvPct": 1.35,
+   "distFrom52wHighNow": 4.19,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": 0.72,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.3571,
+   "samples": 20,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 189.58 USD。下方支撐依序為 148.88（6 次觸及）、136.72（9 次觸及）、127.09（9 次觸及）；上方壓力依序為 193.45（1 次觸及）、197.87（2 次觸及）。現價距離最近支撐約 27.34%。 距離最近壓力約 2.04%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 184.43（上彎 0.57%）；MA10 182.04（上彎 0.90%）；MA20 180.37（上彎 0.07%）；MA60 171.86（上彎 0.21%）；MA120 167.04（上彎 0.24%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 0.81 倍。 最近一個交易日漲跌 +2.06%；近 5 日累計 +2.85%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 5.86，佔股價 3.09%。 布林通道寬度 11.76%，屬正常波動區間。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 177.14 ~ 181.09 的樣本共 20 次。 其後 20 個交易日上漲機率為 35.7%（同期基準機率 55.1%，相對優勢 -19.4 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 59.4 / 100。建議買入區間 177.14 ~ 181.09 USD（依據：MA20 月線、布林中軌、斐波 50% 回撤）。停損 171.29，目標 198.66，盈虧比約 1.79（盈虧比一般，建議輕倉）。 20 日上漲機率 47.5%，獲利機率（報酬 > 1%）38.7%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 22,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 9.6,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 7,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 10.5,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 3.1,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 5.4,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.4755,
+   "probProfit": 0.3867,
+   "baseRate20": 0.5509,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無完整型態，但最接近的差 3 條（共 2 檔在 3 條內）",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": [
+    {
+     "type": "VCP",
+     "label": "VCP 突破",
+     "short": "VCP",
+     "color": "#c2410c",
+     "met": 5,
+     "total": 8,
+     "remaining": 3,
+     "missingLabels": [
+      "ATR5 / ATR20 波幅遞減",
+      "5 日內縮量天數",
+      "當日放量倍數（SMA50）"
+     ]
+    },
+    {
+     "type": "HTF",
+     "label": "高緊旗形",
+     "short": "HTF",
+     "color": "#a21caf",
+     "met": 3,
+     "total": 6,
+     "remaining": 3,
+     "missingLabels": [
+      "旗桿急升漲幅",
+      "旗面 / 旗桿 均量比",
+      "突破放量倍數（SMA20）"
+     ]
+    }
+   ],
+   "troughQualified": false,
+   "troughScore": null,
+   "troughStage": "STRUCT",
+   "troughStageLabel": "結構修復",
+   "troughBarsSince": 0,
+   "troughReason": "波動未收斂（近 10 根振幅 14.3% / 近 40 根 20.8% = 0.69，需 < 0.6）",
+   "actionCode": "NEUTRAL_WATCH",
+   "actionLabel": "中性觀望",
+   "actionIcon": "⚪",
+   "actionTone": "mute",
+   "actionSummary": "評分 59.4，條件未齊備；但現價高於進場區 +4.7%",
+   "actionVetoed": false,
+   "bundleBias": "bullish",
+   "bundleRisk": "elevated",
+   "_reasons": [],
+   "sector": "Consumer Discretionary",
+   "sectorLabel": "非必需消費",
+   "sectorGics": "Consumer Discretionary",
+   "sectorKey": "XLY",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Hotels, Resorts & Cruise Lines",
+   "subIndustry": "酒店度假與郵輪",
+   "subIndustryKey": "hotels-resorts-and-cruise-lines",
+   "chinaAdr": false,
+   "rsPct": 74.8,
+   "rsPctGateOnly": 34.1,
+   "rsRet": 0.122933,
+   "aiScore": 74.4,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 22.4,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 74.8 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 19.3,
+     "max": 20,
+     "note": "20 日均額 $903M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 18.6,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 1.43 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 10.4,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 33%（6 次比較）；距 52 週高點 20 日內縮小 1.4 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 3.7,
+     "max": 5,
+     "note": "距 20 日均線 1.57 ATR — 偏離均線但在合理範圍（突破型可接受）"
+    }
+   ],
+   "position": {
+    "shares": 51,
+    "riskPerShare": 9.8,
+    "riskBudget": 500,
+    "positionValue": 9235.59,
+    "positionPct": 9.2,
+    "actualRisk": 499.8,
+    "actualRiskPct": 0.5,
+    "capped": false,
+    "note": "實際風險 0.50%，符合 0.5% 預算"
+   },
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 190.89（+1R）",
+     "action": "停損上移至成本價 181.09",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 180.37（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 200.69（10.8%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "downgrade",
+   "confluenceLabel": "指數偏空，建議縮小部位",
+   "confluenceTag": "[ES 偏空]",
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 0.6
+  },
+  {
+   "symbol": "HAS",
+   "name": "Hasbro, Inc.",
+   "market": "US",
+   "currency": "USD",
+   "price": 120.2,
+   "changePct": 2.66,
+   "score": 66,
+   "verdict": {
+    "level": "watch-buy",
+    "label": "偏多，等回檔",
+    "tone": "positive"
+   },
+   "atrPct": 2.78,
+   "distAtr": 1.35,
+   "rrRatio": 0.54,
+   "zoneLower": 113.39,
+   "zoneUpper": 115.69,
+   "zoneStop": 110.06,
+   "zoneTarget": 125.71,
+   "targetSource": "atr",
+   "atrTarget": 125.71,
+   "nearestResistance": 123.88,
+   "zoneRiskReward": 1.78,
+   "avgVol": 2314933,
+   "adtvUsd": 278254903,
+   "rvol": 1.21,
+   "adrPct": 2.8,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 115.23,
+    "ma50": 109.711,
+    "ma150": 94.977,
+    "ma200": 94.21,
+    "pctFrom52wHigh": 2.5,
+    "pctAbove52wLow": 60.59
+   },
+   "distMa20Atr": 1.49,
+   "ret63": 0.293503,
+   "vcpTightening": 0.5,
+   "vcpPairs": 4,
+   "vcpFallback": false,
+   "vcpRangePct": 25.21,
+   "highConvPct": -1.21,
+   "distFrom52wHighNow": 2.97,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": -0.07,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0,
+   "samples": 5,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 120.20 USD。下方支撐依序為 96.65（6 次觸及）、85.75（8 次觸及）、81.69（5 次觸及）；上方壓力依序為 123.88（3 次觸及）。現價距離最近支撐約 24.37%。 距離最近壓力約 3.06%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 115.16（上彎 1.27%）；MA10 113.12（上彎 0.71%）；MA20 115.23（下彎 -0.04%）；MA60 106.00（上彎 0.48%）；MA120 97.00（上彎 0.32%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 1.14 倍。 最近一個交易日漲跌 +2.66%；近 5 日累計 +6.37%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 3.34，佔股價 2.78%。 布林通道寬度 13.94%，屬正常波動區間。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 113.39 ~ 115.69 的樣本共 5 次。 其後 20 個交易日上漲機率為 0.0%（同期基準機率 63.8%，相對優勢 -63.8 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 65.9 / 100。建議買入區間 113.39 ~ 115.69 USD（依據：MA20 月線、布林中軌）。停損 110.06，目標 125.71，盈虧比約 1.78（盈虧比一般，建議輕倉）。 20 日上漲機率 49.4%，獲利機率（報酬 > 1%）12.4%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 22,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 9.6,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 10.5,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 12,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 4.6,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 5.4,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.4942,
+   "probProfit": 0.1236,
+   "baseRate20": 0.6383,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無完整型態，但最接近的差 3 條（共 2 檔在 3 條內）",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": [
+    {
+     "type": "VCP",
+     "label": "VCP 突破",
+     "short": "VCP",
+     "color": "#c2410c",
+     "met": 5,
+     "total": 8,
+     "remaining": 3,
+     "missingLabels": [
+      "ATR5 / ATR20 波幅遞減",
+      "5 日內縮量天數",
+      "當日放量倍數（SMA50）"
+     ]
+    },
+    {
+     "type": "HTF",
+     "label": "高緊旗形",
+     "short": "HTF",
+     "color": "#a21caf",
+     "met": 3,
+     "total": 6,
+     "remaining": 3,
+     "missingLabels": [
+      "旗桿急升漲幅",
+      "旗面 / 旗桿 均量比",
+      "突破放量倍數（SMA20）"
+     ]
+    }
+   ],
+   "troughQualified": true,
+   "troughScore": 77.9,
+   "troughStage": "FAILED_BD",
+   "troughStageLabel": "失敗破底",
+   "troughBarsSince": 7,
+   "troughDate": "2026-11-30",
+   "troughPrice": 107.55,
+   "troughAbovePct": 11.8,
+   "troughStopLoss": 106.47,
+   "troughStopLossPct": 12.9,
+   "troughContraction": {
+    "recentPct": 12.3,
+    "basePct": 33.7,
+    "ratio": 0.37,
+    "shrinkPct": 37
+   },
+   "troughBadges": [
+    {
+     "key": "spring",
+     "label": "破底翻"
+    }
+   ],
+   "troughBreakdown": {
+    "stage": 74,
+    "contraction": 79,
+    "freshness": 67,
+    "above": 100,
+    "rvolExtra": 0,
+    "ppExtra": 0,
+    "weighted": 77.9
+   },
+   "troughRvol": null,
+   "troughPocketPivot": null,
+   "actionCode": "TROUGH_RECOVERY",
+   "actionLabel": "見底修復",
+   "actionIcon": "🟢",
+   "actionTone": "pos",
+   "actionSummary": "見底品質 77.9 分（失敗破底），距底僅 +11.8%；但現價高於進場區 +3.9%",
+   "actionVetoed": false,
+   "bundleBias": "bearish",
+   "bundleRisk": "elevated",
+   "_reasons": [],
+   "sector": "Consumer Discretionary",
+   "sectorLabel": "非必需消費",
+   "sectorGics": "Consumer Discretionary",
+   "sectorKey": "XLY",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Leisure Products",
+   "subIndustry": "休閒產品",
+   "subIndustryKey": "leisure-products",
+   "chinaAdr": false,
+   "rsPct": 98.5,
+   "rsPctGateOnly": 93.2,
+   "rsRet": 0.293503,
+   "aiScore": 71,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 29.6,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 98.5 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 11.5,
+     "max": 20,
+     "note": "20 日均額 $278M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 14.2,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 1.21 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 11.9,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 50%（4 次比較）；距 52 週高點 20 日內擴大 1.2 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 3.8,
+     "max": 5,
+     "note": "距 20 日均線 1.49 ATR — 貼近均線（回檔型進場）"
+    }
+   ],
+   "position": {
+    "shares": 88,
+    "riskPerShare": 5.63,
+    "riskBudget": 500,
+    "positionValue": 10180.72,
+    "positionPct": 10.2,
+    "actualRisk": 495.44,
+    "actualRiskPct": 0.5,
+    "capped": false,
+    "note": "實際風險 0.50%，符合 0.5% 預算"
+   },
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 121.32（+1R）",
+     "action": "停損上移至成本價 115.69",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 115.23（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 126.95（9.7%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "pass",
+   "confluenceLabel": "大盤未阻擋空方",
+   "confluenceTag": null,
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 1
+  },
+  {
+   "symbol": "MAS",
+   "name": "Masco Corporation",
+   "market": "US",
+   "currency": "USD",
+   "price": 85.36,
+   "changePct": 0.14,
+   "score": 57,
+   "verdict": {
+    "level": "watch",
+    "label": "中性觀望",
+    "tone": "neutral"
+   },
+   "atrPct": 2.7,
+   "distAtr": 0.04,
+   "rrRatio": 1.88,
+   "zoneLower": 84.04,
+   "zoneUpper": 85.27,
+   "zoneStop": 81.73,
+   "zoneTarget": 92.19,
+   "targetSource": "atr",
+   "atrTarget": 92.19,
+   "nearestResistance": 88.24,
+   "zoneRiskReward": 1.95,
+   "avgVol": 1861955,
+   "adtvUsd": 158936481,
+   "rvol": 1.38,
+   "adrPct": 2.52,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 85.306,
+    "ma50": 79.095,
+    "ma150": 74.702,
+    "ma200": 72.151,
+    "pctFrom52wHigh": 2.92,
+    "pctAbove52wLow": 47.57
+   },
+   "distMa20Atr": 0.02,
+   "ret63": 0.236503,
+   "vcpTightening": 0.4,
+   "vcpPairs": 5,
+   "vcpFallback": false,
+   "vcpRangePct": 23.11,
+   "highConvPct": -0.54,
+   "distFrom52wHighNow": 3.66,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": -0.08,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.75,
+   "samples": 14,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 85.36 USD。下方支撐依序為 73.88（10 次觸及）、69.93（11 次觸及）、66.82（8 次觸及）；上方壓力依序為 88.24（3 次觸及）。現價距離最近支撐約 15.53%。 距離最近壓力約 3.38%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 86.25（下彎 -0.23%）；MA10 86.43（上彎 0.03%）；MA20 85.31（上彎 0.03%）；MA60 77.26（上彎 0.36%）；MA120 76.06（上彎 0.13%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 1.11 倍。 最近一個交易日漲跌 +0.14%；近 5 日累計 -1.17%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 2.30，佔股價 2.70%。 布林通道寬度 6.63%，屬收斂整理，突破方向未定，適合在區間下緣佈局。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 84.04 ~ 85.27 的樣本共 14 次。 其後 20 個交易日上漲機率為 75.0%（同期基準機率 54.5%，相對優勢 +20.5 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 56.6 / 100。建議買入區間 84.04 ~ 85.27 USD（依據：MA20 月線、布林中軌、布林下軌）。停損 81.73，目標 92.19，盈虧比約 1.95（盈虧比一般，建議輕倉）。 20 日上漲機率 63.1%，獲利機率（報酬 > 1%）53.3%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 11,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 10.9,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 10.5,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 12,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 5.1,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 5.4,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.6307,
+   "probProfit": 0.5327,
+   "baseRate20": 0.5447,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無進場型態訊號",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": null,
+   "troughQualified": true,
+   "troughScore": 98.3,
+   "troughStage": "STRUCT",
+   "troughStageLabel": "結構修復",
+   "troughBarsSince": 3,
+   "troughDate": "2026-12-04",
+   "troughPrice": 79.715,
+   "troughAbovePct": 7.1,
+   "troughStopLoss": 78.92,
+   "troughStopLossPct": 8.2,
+   "troughContraction": {
+    "recentPct": 6.5,
+    "basePct": 30,
+    "ratio": 0.22,
+    "shrinkPct": 22
+   },
+   "troughBadges": [
+    {
+     "key": "pocket_pivot",
+     "label": "口袋支點"
+    }
+   ],
+   "troughBreakdown": {
+    "stage": 78,
+    "contraction": 100,
+    "freshness": 100,
+    "above": 100,
+    "rvolExtra": 0,
+    "ppExtra": 6,
+    "weighted": 92.3
+   },
+   "troughRvol": null,
+   "troughPocketPivot": {
+    "hit": true,
+    "ratio": 1.05,
+    "vol": 2513800,
+    "maxDownVol": 2391900,
+    "maxDownDate": "2026-11-30",
+    "date": "2026-12-09",
+    "barsAgo": 0
+   },
+   "actionCode": "AVOID_CHASE",
+   "actionLabel": "暫緩追價",
+   "actionIcon": "🔴",
+   "actionTone": "neg",
+   "actionSummary": "型態本來符合見底修復；但訊號層判定風險為「高」（失敗突破）——見頂型態已成立",
+   "actionVetoed": true,
+   "bundleBias": "bearish",
+   "bundleRisk": "high",
+   "_reasons": [],
+   "sector": "Industrials",
+   "sectorLabel": "工業",
+   "sectorGics": "Industrials",
+   "sectorKey": "XLI",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Building Products",
+   "subIndustry": "建築產品",
+   "subIndustryKey": "building-products",
+   "chinaAdr": false,
+   "rsPct": 95.5,
+   "rsPctGateOnly": 79.5,
+   "rsRet": 0.236503,
+   "aiScore": 69.5,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 28.6,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 95.5 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 7.7,
+     "max": 20,
+     "note": "20 日均額 $159M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 17.6,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 1.38 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 10.6,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 40%（5 次比較）；距 52 週高點 20 日內擴大 0.5 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 5,
+     "max": 5,
+     "note": "距 20 日均線 0.02 ATR — 貼近均線（回檔型進場）"
+    }
+   ],
+   "position": null,
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 88.81（+1R）",
+     "action": "停損上移至成本價 85.27",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 85.31（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 92.35（8.3%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "pass",
+   "confluenceLabel": "大盤未阻擋空方",
+   "confluenceTag": null,
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 1
+  },
+  {
+   "symbol": "PLTR",
+   "name": "Palantir Technologies Inc.",
+   "market": "US",
+   "currency": "USD",
+   "price": 188.41,
+   "changePct": 2.16,
+   "score": 66,
+   "verdict": {
+    "level": "watch-buy",
+    "label": "偏多，等回檔",
+    "tone": "positive"
+   },
+   "atrPct": 4.62,
+   "distAtr": 2.12,
+   "rrRatio": 0.23,
+   "zoneLower": 164.48,
+   "zoneUpper": 169.95,
+   "zoneStop": 155.77,
+   "zoneTarget": 196.07,
+   "targetSource": "atr",
+   "atrTarget": 196.07,
+   "nearestResistance": 194.68,
+   "zoneRiskReward": 1.84,
+   "avgVol": 19757650,
+   "adtvUsd": 3722538916,
+   "rvol": 0.96,
+   "adrPct": 4.68,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 169.096,
+    "ma50": 181.43,
+    "ma150": 160,
+    "ma200": 156.401,
+    "pctFrom52wHigh": 9.87,
+    "pctAbove52wLow": 75.64
+   },
+   "distMa20Atr": 2.22,
+   "ret63": 0.127476,
+   "vcpTightening": 0.333,
+   "vcpPairs": 6,
+   "vcpFallback": false,
+   "vcpRangePct": 32.02,
+   "highConvPct": 9.2,
+   "distFrom52wHighNow": 11.52,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": -0.65,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.74,
+   "samples": 54,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 188.41 USD。下方支撐依序為 187.97（8 次觸及）、148.85（6 次觸及）、143.18（6 次觸及）；上方壓力依序為 194.68（1 次觸及）、198.88（1 次觸及）、212.94（2 次觸及）。現價距離最近支撐約 0.23%。 距離最近壓力約 3.33%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 182.02（上彎 0.50%）；MA10 177.86（上彎 1.55%）；MA20 169.10（上彎 0.58%）；MA60 181.94（上彎 0.15%）；MA120 165.72（上彎 0.30%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 0.79 倍。 最近一個交易日漲跌 +2.16%；近 5 日累計 +2.49%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 8.71，佔股價 4.62%。 布林通道寬度 27.81%，屬正常波動區間。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 164.48 ~ 169.95 的樣本共 54 次。 其後 20 個交易日上漲機率為 74.0%（同期基準機率 59.5%，相對優勢 +14.5 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 66.3 / 100。建議買入區間 164.48 ~ 169.95 USD（依據：MA20 月線、布林中軌、斐波 61.8% 回撤）。停損 155.77，目標 196.07，盈虧比約 1.84（盈虧比一般，建議輕倉）。 20 日上漲機率 71.7%，獲利機率（報酬 > 1%）73.4%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 22,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 17.4,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 9.6,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 7,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 1.8,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 5,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 3.6,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.717,
+   "probProfit": 0.7343,
+   "baseRate20": 0.5946,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無進場型態訊號",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": null,
+   "troughQualified": true,
+   "troughScore": 48,
+   "troughStage": "RECLAIM",
+   "troughStageLabel": "趨勢收復",
+   "troughBarsSince": 8,
+   "troughDate": "2026-11-27",
+   "troughPrice": 142.28,
+   "troughAbovePct": 32.4,
+   "troughStopLoss": 140.86,
+   "troughStopLossPct": 33.8,
+   "troughContraction": {
+    "recentPct": 25,
+    "basePct": 47.1,
+    "ratio": 0.53,
+    "shrinkPct": 53
+   },
+   "troughBadges": [
+    {
+     "key": "extended",
+     "label": "追高風險"
+    }
+   ],
+   "troughBreakdown": {
+    "stage": 62,
+    "contraction": 39,
+    "freshness": 67,
+    "above": 8,
+    "rvolExtra": 0,
+    "ppExtra": 0,
+    "weighted": 48
+   },
+   "troughRvol": null,
+   "troughPocketPivot": null,
+   "actionCode": "AVOID_CHASE",
+   "actionLabel": "暫緩追價",
+   "actionIcon": "🔴",
+   "actionTone": "neg",
+   "actionSummary": "技術面評分 66.3；但訊號層判定風險為「高」（失敗突破）——見頂型態已成立",
+   "actionVetoed": true,
+   "bundleBias": "bearish",
+   "bundleRisk": "high",
+   "_reasons": [],
+   "sector": "Information Technology",
+   "sectorLabel": "資訊科技",
+   "sectorGics": "Information Technology",
+   "sectorKey": "XLK",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Application Software",
+   "subIndustry": "應用軟體",
+   "subIndustryKey": "application-software",
+   "chinaAdr": false,
+   "rsPct": 76.9,
+   "rsPctGateOnly": 38.6,
+   "rsRet": 0.127476,
+   "aiScore": 69.3,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 23.1,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 76.9 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 20,
+     "max": 20,
+     "note": "20 日均額 $3723M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 9.2,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 0.96 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 13.9,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 33%（6 次比較）；距 52 週高點 20 日內縮小 9.2 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 3.1,
+     "max": 5,
+     "note": "距 20 日均線 2.22 ATR — 偏離均線但在合理範圍（突破型可接受）"
+    }
+   ],
+   "position": null,
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 184.13（+1R）",
+     "action": "停損上移至成本價 169.95",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 169.10（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 198.31（16.7%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "pass",
+   "confluenceLabel": "大盤未阻擋空方",
+   "confluenceTag": null,
+   "confluenceIndex": "NQ",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 1
+  },
+  {
+   "symbol": "FDS",
+   "name": "FactSet Research Systems Inc.",
+   "market": "US",
+   "currency": "USD",
+   "price": 330.46,
+   "changePct": -2.23,
+   "score": 66,
+   "verdict": {
+    "level": "watch-buy",
+    "label": "偏多，等回檔",
+    "tone": "positive"
+   },
+   "atrPct": 3.22,
+   "distAtr": 2.08,
+   "rrRatio": 0.33,
+   "zoneLower": 301.27,
+   "zoneUpper": 308.36,
+   "zoneStop": 290.63,
+   "zoneTarget": 343.51,
+   "targetSource": "resistance",
+   "atrTarget": 340.3,
+   "nearestResistance": 343.51,
+   "zoneRiskReward": 1.98,
+   "avgVol": 415679,
+   "adtvUsd": 137365332,
+   "rvol": 1.09,
+   "adrPct": 2.77,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 323.85,
+    "ma50": 313.242,
+    "ma150": 275.887,
+    "ma200": 260.923,
+    "pctFrom52wHigh": 3.52,
+    "pctAbove52wLow": 76.92
+   },
+   "distMa20Atr": 0.62,
+   "ret63": 0.232194,
+   "vcpTightening": 0.75,
+   "vcpPairs": 4,
+   "vcpFallback": false,
+   "vcpRangePct": 17.25,
+   "highConvPct": 1.63,
+   "distFrom52wHighNow": 4.7,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": 0.42,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.3889,
+   "samples": 19,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 330.46 USD。下方支撐依序為 304.60（4 次觸及）、291.26（5 次觸及）、266.48（6 次觸及）；上方壓力依序為 343.51（4 次觸及）、435.78（5 次觸及）、450.64（4 次觸及）。現價距離最近支撐約 8.49%。 距離最近壓力約 3.95%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 330.45（上彎 0.06%）；MA10 327.12（上彎 0.33%）；MA20 323.85（上彎 0.09%）；MA60 306.72（上彎 0.30%）；MA120 287.02（上彎 0.32%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 1.02 倍。 最近一個交易日漲跌 -2.23%；近 5 日累計 +0.30%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 10.65，佔股價 3.22%。 布林通道寬度 10.33%，屬正常波動區間。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 301.27 ~ 308.36 的樣本共 19 次。 其後 20 個交易日上漲機率為 38.9%（同期基準機率 44.7%，相對優勢 -5.8 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 65.5 / 100。建議買入區間 301.27 ~ 308.36 USD（依據：最近擺動支撐、MA60 季線、布林下軌、斐波 50% 回撤）。停損 290.63，目標 343.51，盈虧比約 1.98（盈虧比一般，建議輕倉）。 20 日上漲機率 52.9%，獲利機率（報酬 > 1%）42.4%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 22,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 12.8,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 5.6,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 12,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 5.9,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 5.4,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.5287,
+   "probProfit": 0.4238,
+   "baseRate20": 0.447,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無進場型態訊號",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": null,
+   "troughQualified": true,
+   "troughScore": 82.6,
+   "troughStage": "STRUCT",
+   "troughStageLabel": "結構修復",
+   "troughBarsSince": 3,
+   "troughDate": "2026-12-04",
+   "troughPrice": 306.346,
+   "troughAbovePct": 7.9,
+   "troughStopLoss": 303.28,
+   "troughStopLossPct": 9,
+   "troughContraction": {
+    "recentPct": 8.7,
+    "basePct": 20.9,
+    "ratio": 0.42,
+    "shrinkPct": 42
+   },
+   "troughBadges": [],
+   "troughBreakdown": {
+    "stage": 78,
+    "contraction": 68,
+    "freshness": 100,
+    "above": 100,
+    "rvolExtra": 0,
+    "ppExtra": 0,
+    "weighted": 82.6
+   },
+   "troughRvol": null,
+   "troughPocketPivot": null,
+   "actionCode": "AVOID_CHASE",
+   "actionLabel": "暫緩追價",
+   "actionIcon": "🔴",
+   "actionTone": "neg",
+   "actionSummary": "型態本來符合見底修復；但訊號層判定風險為「高」（失敗突破）——見頂型態已成立",
+   "actionVetoed": true,
+   "bundleBias": "bearish",
+   "bundleRisk": "high",
+   "_reasons": [],
+   "sector": "Financials",
+   "sectorLabel": "金融",
+   "sectorGics": "Financials",
+   "sectorKey": "XLF",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Financial Exchanges & Data",
+   "subIndustry": "金融交易所與數據",
+   "subIndustryKey": "financial-exchanges-and-data",
+   "chinaAdr": false,
+   "rsPct": 95.3,
+   "rsPctGateOnly": 75,
+   "rsRet": 0.232194,
+   "aiScore": 69.1,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 28.6,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 95.3 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 6.7,
+     "max": 20,
+     "note": "20 日均額 $137M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 11.8,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 1.09 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 17.5,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 75%（4 次比較）；距 52 週高點 20 日內縮小 1.6 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 4.5,
+     "max": 5,
+     "note": "距 20 日均線 0.62 ATR — 貼近均線（回檔型進場）"
+    }
+   ],
+   "position": null,
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 326.09（+1R）",
+     "action": "停損上移至成本價 308.36",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 323.85（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 343.82（11.5%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "pass",
+   "confluenceLabel": "大盤未阻擋空方",
+   "confluenceTag": null,
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 1
+  },
+  {
+   "symbol": "CRL",
+   "name": "Charles River Laboratories International, Inc.",
+   "market": "US",
+   "currency": "USD",
+   "price": 341.34,
+   "changePct": -0.1,
+   "score": 57,
+   "verdict": {
+    "level": "watch",
+    "label": "中性觀望",
+    "tone": "neutral"
+   },
+   "atrPct": 4.47,
+   "distAtr": 0.02,
+   "rrRatio": 1.86,
+   "zoneLower": 332.23,
+   "zoneUpper": 341,
+   "zoneStop": 316.95,
+   "zoneTarget": 386.82,
+   "targetSource": "atr",
+   "atrTarget": 386.82,
+   "nearestResistance": 368.82,
+   "zoneRiskReward": 1.91,
+   "avgVol": 915200,
+   "adtvUsd": 312394364,
+   "rvol": 1.15,
+   "adrPct": 3.93,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 340.628,
+    "ma50": 330.941,
+    "ma150": 265.218,
+    "ma200": 241.506,
+    "pctFrom52wHigh": 9.24,
+    "pctAbove52wLow": 127.67
+   },
+   "distMa20Atr": 0.05,
+   "ret63": 0.223407,
+   "vcpTightening": 0.4,
+   "vcpPairs": 5,
+   "vcpFallback": false,
+   "vcpRangePct": 22.19,
+   "highConvPct": -1.17,
+   "distFrom52wHighNow": 10.09,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": -0.48,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.625,
+   "samples": 16,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 341.34 USD。下方支撐依序為 193.15（6 次觸及）、181.04（8 次觸及）、145.74（8 次觸及）；上方壓力依序為 368.82（1 次觸及）、379.63（2 次觸及）。現價距離最近支撐約 76.72%。 距離最近壓力約 8.05%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 350.01（下彎 -1.20%）；MA10 347.35（上彎 0.15%）；MA20 340.63（下彎 -0.07%）；MA60 323.32（上彎 0.35%）；MA120 288.08（上彎 0.45%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 1.47 倍。 最近一個交易日漲跌 -0.10%；近 5 日累計 -5.85%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 15.27，佔股價 4.47%。 布林通道寬度 13.27%，屬正常波動區間。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 332.23 ~ 341.00 的樣本共 16 次。 其後 20 個交易日上漲機率為 62.5%（同期基準機率 59.7%，相對優勢 +2.8 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 56.9 / 100。建議買入區間 332.23 ~ 341.00 USD（依據：MA20 月線、布林中軌）。停損 316.95，目標 386.82，盈虧比約 1.91（盈虧比一般，建議輕倉）。 20 日上漲機率 59.1%，獲利機率（報酬 > 1%）61.7%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 11,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 10.9,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 5.6,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 12,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 12,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 3.6,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.5913,
+   "probProfit": 0.6166,
+   "baseRate20": 0.5967,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無進場型態訊號",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": null,
+   "troughQualified": true,
+   "troughScore": 63.4,
+   "troughStage": "RECLAIM",
+   "troughStageLabel": "趨勢收復",
+   "troughBarsSince": 8,
+   "troughDate": "2026-11-27",
+   "troughPrice": 310.52,
+   "troughAbovePct": 9.9,
+   "troughStopLoss": 307.41,
+   "troughStopLossPct": 11,
+   "troughContraction": {
+    "recentPct": 14.4,
+    "basePct": 28.5,
+    "ratio": 0.51,
+    "shrinkPct": 51
+   },
+   "troughBadges": [],
+   "troughBreakdown": {
+    "stage": 62,
+    "contraction": 44,
+    "freshness": 67,
+    "above": 100,
+    "rvolExtra": 0,
+    "ppExtra": 0,
+    "weighted": 63.4
+   },
+   "troughRvol": null,
+   "troughPocketPivot": null,
+   "actionCode": "AVOID_CHASE",
+   "actionLabel": "暫緩追價",
+   "actionIcon": "🔴",
+   "actionTone": "neg",
+   "actionSummary": "型態本來符合見底修復；但訊號層判定風險為「高」（趨勢破線）——見頂型態已成立",
+   "actionVetoed": true,
+   "bundleBias": "bearish",
+   "bundleRisk": "high",
+   "_reasons": [],
+   "sector": "Health Care",
+   "sectorLabel": "醫療保健",
+   "sectorGics": "Health Care",
+   "sectorKey": "XLV",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Life Sciences Tools & Services",
+   "subIndustry": "生命科學工具與服務",
+   "subIndustryKey": "life-sciences-tools-and-services",
+   "chinaAdr": false,
+   "rsPct": 93.5,
+   "rsPctGateOnly": 61.4,
+   "rsRet": 0.223407,
+   "aiScore": 68.5,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 28.1,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 93.5 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 12.2,
+     "max": 20,
+     "note": "20 日均額 $312M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 13,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 1.15 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 10.2,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 40%（5 次比較）；距 52 週高點 20 日內擴大 1.2 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 5,
+     "max": 5,
+     "note": "距 20 日均線 0.05 ATR — 貼近均線（回檔型進場）"
+    }
+   ],
+   "position": null,
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 365.05（+1R）",
+     "action": "停損上移至成本價 341.00",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 340.63（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 389.10（14.1%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "pass",
+   "confluenceLabel": "大盤未阻擋空方",
+   "confluenceTag": null,
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 1
+  },
+  {
+   "symbol": "MRNA",
+   "name": "Moderna, Inc.",
+   "market": "US",
+   "currency": "USD",
+   "price": 250.36,
+   "changePct": -2.46,
+   "score": 58,
+   "verdict": {
+    "level": "watch",
+    "label": "中性觀望",
+    "tone": "neutral"
+   },
+   "atrPct": 7.15,
+   "distAtr": 1.07,
+   "rrRatio": 0.75,
+   "zoneLower": 222.2,
+   "zoneUpper": 231.18,
+   "zoneStop": 204.29,
+   "zoneTarget": 284.92,
+   "targetSource": "atr",
+   "atrTarget": 284.92,
+   "nearestResistance": 254.48,
+   "zoneRiskReward": 2,
+   "avgVol": 8920665,
+   "adtvUsd": 2233377698,
+   "rvol": 0.79,
+   "adrPct": 6.87,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 230.264,
+    "ma50": 224.057,
+    "ma150": 132.353,
+    "ma200": 112.165,
+    "pctFrom52wHigh": 6.93,
+    "pctAbove52wLow": 786.54
+   },
+   "distMa20Atr": 1.12,
+   "ret63": 0.605697,
+   "vcpTightening": 0.25,
+   "vcpPairs": 4,
+   "vcpFallback": false,
+   "vcpRangePct": 36.06,
+   "highConvPct": -0.17,
+   "distFrom52wHighNow": 10.84,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": 0.69,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.7692,
+   "samples": 17,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 250.36 USD。下方支撐依序為 59.51（3 次觸及）、29.02（9 次觸及）、23.19（6 次觸及）；上方壓力依序為 254.48（1 次觸及）、271.39（1 次觸及）、280.80（2 次觸及）。現價距離最近支撐約 320.73%。 距離最近壓力約 1.65%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 252.95（下彎 -0.18%）；MA10 244.92（上彎 0.95%）；MA20 230.26（下彎 -0.01%）；MA60 216.54（上彎 0.83%）；MA120 152.96（上彎 1.03%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 0.74 倍。 最近一個交易日漲跌 -2.46%；近 5 日累計 -0.91%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 17.91，佔股價 7.15%。 布林通道寬度 35.47%，屬正常波動區間。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 222.20 ~ 231.18 的樣本共 17 次。 其後 20 個交易日上漲機率為 76.9%（同期基準機率 57.6%，相對優勢 +19.3 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 57.5 / 100。建議買入區間 222.20 ~ 231.18 USD（依據：MA20 月線、布林中軌）。停損 204.29，目標 284.92，盈虧比約 2（盈虧比一般，建議輕倉）。 20 日上漲機率 65.7%，獲利機率（報酬 > 1%）62.6%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 16.5,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 12.8,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 9.8,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 12,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 2.5,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 2.1,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.6574,
+   "probProfit": 0.6259,
+   "baseRate20": 0.5759,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無進場型態訊號",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": null,
+   "troughQualified": true,
+   "troughScore": 63.6,
+   "troughStage": "STRUCT",
+   "troughStageLabel": "結構修復",
+   "troughBarsSince": 5,
+   "troughDate": "2026-12-02",
+   "troughPrice": 189.98,
+   "troughAbovePct": 31.8,
+   "troughStopLoss": 188.08,
+   "troughStopLossPct": 33.1,
+   "troughContraction": {
+    "recentPct": 27.7,
+    "basePct": 56.4,
+    "ratio": 0.49,
+    "shrinkPct": 49
+   },
+   "troughBadges": [
+    {
+     "key": "extended",
+     "label": "追高風險"
+    }
+   ],
+   "troughBreakdown": {
+    "stage": 78,
+    "contraction": 50,
+    "freshness": 100,
+    "above": 9,
+    "rvolExtra": 0,
+    "ppExtra": 0,
+    "weighted": 63.6
+   },
+   "troughRvol": null,
+   "troughPocketPivot": null,
+   "actionCode": "AVOID_CHASE",
+   "actionLabel": "暫緩追價",
+   "actionIcon": "🔴",
+   "actionTone": "neg",
+   "actionSummary": "技術面評分 57.5；但訊號層判定風險為「高」（失敗突破）——見頂型態已成立",
+   "actionVetoed": true,
+   "bundleBias": "bearish",
+   "bundleRisk": "high",
+   "_reasons": [],
+   "sector": "Health Care",
+   "sectorLabel": "醫療保健",
+   "sectorGics": "Health Care",
+   "sectorKey": "XLV",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Biotechnology",
+   "subIndustry": "生物科技",
+   "subIndustryKey": "biotechnology",
+   "chinaAdr": false,
+   "rsPct": 99.9,
+   "rsPctGateOnly": 97.7,
+   "rsRet": 0.605697,
+   "aiScore": 68.1,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 30,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 99.9 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 20,
+     "max": 20,
+     "note": "20 日均額 $2233M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 5.8,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 0.79 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 8.2,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 25%（4 次比較）；距 52 週高點 20 日內擴大 0.2 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 4.1,
+     "max": 5,
+     "note": "距 20 日均線 1.12 ATR — 貼近均線（回檔型進場）"
+    }
+   ],
+   "position": null,
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 258.07（+1R）",
+     "action": "停損上移至成本價 231.18",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 230.26（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 284.96（23.3%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "pass",
+   "confluenceLabel": "大盤未阻擋空方",
+   "confluenceTag": null,
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 1
+  },
+  {
+   "symbol": "URI",
+   "name": "United Rentals, Inc.",
+   "market": "US",
+   "currency": "USD",
+   "price": 1168.47,
+   "changePct": 3.67,
+   "score": 62,
+   "verdict": {
+    "level": "watch-buy",
+    "label": "偏多，等回檔",
+    "tone": "positive"
+   },
+   "atrPct": 4.13,
+   "distAtr": 1.68,
+   "rrRatio": 0.4,
+   "zoneLower": 1056.53,
+   "zoneUpper": 1087.39,
+   "zoneStop": 1008.3,
+   "zoneTarget": 1232.09,
+   "targetSource": "atr",
+   "atrTarget": 1232.09,
+   "nearestResistance": 1172.76,
+   "zoneRiskReward": 1.83,
+   "avgVol": 560610,
+   "adtvUsd": 655055950,
+   "rvol": 0.85,
+   "adrPct": 4.02,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 1095.282,
+    "ma50": 1089.535,
+    "ma150": 1062.037,
+    "ma200": 997.714,
+    "pctFrom52wHigh": 2.35,
+    "pctAbove52wLow": 65.38
+   },
+   "distMa20Atr": 1.52,
+   "ret63": 0.168423,
+   "vcpTightening": 0.429,
+   "vcpPairs": 7,
+   "vcpFallback": false,
+   "vcpRangePct": 19.49,
+   "highConvPct": 5.29,
+   "distFrom52wHighNow": 2.63,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": -0.43,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.549,
+   "samples": 54,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 1168.47 USD。下方支撐依序為 1046.52（5 次觸及）、962.56（12 次觸及）、897.06（7 次觸及）；上方壓力依序為 1172.76（5 次觸及）、1200.02（2 次觸及）。現價距離最近支撐約 11.65%。 距離最近壓力約 0.37%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 1147.46（上彎 0.75%）；MA10 1112.22（上彎 1.26%）；MA20 1095.28（上彎 0.29%）；MA60 1078.56（上彎 0.28%）；MA120 1077.50（上彎 0.07%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 1.02 倍。 最近一個交易日漲跌 +3.67%；近 5 日累計 +3.81%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 48.23，佔股價 4.13%。 布林通道寬度 19.26%，屬正常波動區間。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 1056.53 ~ 1087.39 的樣本共 54 次。 其後 20 個交易日上漲機率為 54.9%（同期基準機率 59.7%，相對優勢 -4.8 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 61.5 / 100。建議買入區間 1056.53 ~ 1087.39 USD（依據：最近擺動支撐、MA20 月線、MA60 季線、布林中軌、斐波 61.8% 回撤、斐波 50% 回撤）。停損 1008.30，目標 1232.09，盈虧比約 1.83（盈虧比一般，建議輕倉）。 20 日上漲機率 56.9%，獲利機率（報酬 > 1%）53.9%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 22,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 14.4,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 10.5,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 8.6,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 0.6,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 3.6,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.5687,
+   "probProfit": 0.5392,
+   "baseRate20": 0.5967,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無進場型態訊號",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": null,
+   "troughQualified": false,
+   "troughScore": null,
+   "troughStage": "FAILED_BD",
+   "troughStageLabel": "失敗破底",
+   "troughBarsSince": 9,
+   "troughReason": "波動未收斂（近 10 根振幅 21.3% / 近 40 根 24.2% = 0.88，需 < 0.6）",
+   "actionCode": "NEUTRAL_WATCH",
+   "actionLabel": "中性觀望",
+   "actionIcon": "⚪",
+   "actionTone": "mute",
+   "actionSummary": "評分 61.5，條件未齊備；但現價高於進場區 +7.5%",
+   "actionVetoed": false,
+   "bundleBias": "bullish",
+   "bundleRisk": "elevated",
+   "_reasons": [],
+   "sector": "Industrials",
+   "sectorLabel": "工業",
+   "sectorGics": "Industrials",
+   "sectorKey": "XLI",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Trading Companies & Distributors",
+   "subIndustry": "貿易與經銷",
+   "subIndustryKey": "trading-companies-and-distributors",
+   "chinaAdr": false,
+   "rsPct": 85.9,
+   "rsPctGateOnly": 52.3,
+   "rsRet": 0.168423,
+   "aiScore": 67.8,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 25.8,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 85.9 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 17.2,
+     "max": 20,
+     "note": "20 日均額 $655M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 7,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 0.85 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 14.1,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 43%（7 次比較）；距 52 週高點 20 日內縮小 5.3 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 3.7,
+     "max": 5,
+     "note": "距 20 日均線 1.52 ATR — 偏離均線但在合理範圍（突破型可接受）"
+    }
+   ],
+   "position": {
+    "shares": 6,
+    "riskPerShare": 79.09,
+    "riskBudget": 500,
+    "positionValue": 6524.34,
+    "positionPct": 6.5,
+    "actualRisk": 474.54,
+    "actualRiskPct": 0.47,
+    "capped": false,
+    "note": "實際風險 0.47%，符合 0.5% 預算"
+   },
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 1166.48（+1R）",
+     "action": "停損上移至成本價 1087.39",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 1095.28（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 1245.57（14.5%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "downgrade",
+   "confluenceLabel": "指數偏空，建議縮小部位",
+   "confluenceTag": "[ES 偏空]",
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 0.6
+  }
+ ],
+ "picks": [
+  {
+   "symbol": "ABNB",
+   "name": "Airbnb, Inc.",
+   "market": "US",
+   "currency": "USD",
+   "price": 189.58,
+   "changePct": 2.06,
+   "score": 59,
+   "verdict": {
+    "level": "watch-buy",
+    "label": "偏多，等回檔",
+    "tone": "positive"
+   },
+   "atrPct": 3.09,
+   "distAtr": 1.45,
+   "rrRatio": 0.5,
+   "zoneLower": 177.14,
+   "zoneUpper": 181.09,
+   "zoneStop": 171.29,
+   "zoneTarget": 198.66,
+   "targetSource": "atr",
+   "atrTarget": 198.66,
+   "nearestResistance": 193.45,
+   "zoneRiskReward": 1.79,
+   "avgVol": 4764950,
+   "adtvUsd": 903339231,
+   "rvol": 1.43,
+   "adrPct": 3.1,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 180.366,
+    "ma50": 174.231,
+    "ma150": 160.621,
+    "ma200": 153.895,
+    "pctFrom52wHigh": 0.48,
+    "pctAbove52wLow": 63.49
+   },
+   "distMa20Atr": 1.57,
+   "ret63": 0.122933,
+   "vcpTightening": 0.333,
+   "vcpPairs": 6,
+   "vcpFallback": false,
+   "vcpRangePct": 17.21,
+   "highConvPct": 1.35,
+   "distFrom52wHighNow": 4.19,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": 0.72,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.3571,
+   "samples": 20,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 189.58 USD。下方支撐依序為 148.88（6 次觸及）、136.72（9 次觸及）、127.09（9 次觸及）；上方壓力依序為 193.45（1 次觸及）、197.87（2 次觸及）。現價距離最近支撐約 27.34%。 距離最近壓力約 2.04%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 184.43（上彎 0.57%）；MA10 182.04（上彎 0.90%）；MA20 180.37（上彎 0.07%）；MA60 171.86（上彎 0.21%）；MA120 167.04（上彎 0.24%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 0.81 倍。 最近一個交易日漲跌 +2.06%；近 5 日累計 +2.85%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 5.86，佔股價 3.09%。 布林通道寬度 11.76%，屬正常波動區間。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 177.14 ~ 181.09 的樣本共 20 次。 其後 20 個交易日上漲機率為 35.7%（同期基準機率 55.1%，相對優勢 -19.4 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 59.4 / 100。建議買入區間 177.14 ~ 181.09 USD（依據：MA20 月線、布林中軌、斐波 50% 回撤）。停損 171.29，目標 198.66，盈虧比約 1.79（盈虧比一般，建議輕倉）。 20 日上漲機率 47.5%，獲利機率（報酬 > 1%）38.7%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 22,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 9.6,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 7,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 10.5,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 3.1,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 5.4,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.4755,
+   "probProfit": 0.3867,
+   "baseRate20": 0.5509,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無完整型態，但最接近的差 3 條（共 2 檔在 3 條內）",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": [
+    {
+     "type": "VCP",
+     "label": "VCP 突破",
+     "short": "VCP",
+     "color": "#c2410c",
+     "met": 5,
+     "total": 8,
+     "remaining": 3,
+     "missingLabels": [
+      "ATR5 / ATR20 波幅遞減",
+      "5 日內縮量天數",
+      "當日放量倍數（SMA50）"
+     ]
+    },
+    {
+     "type": "HTF",
+     "label": "高緊旗形",
+     "short": "HTF",
+     "color": "#a21caf",
+     "met": 3,
+     "total": 6,
+     "remaining": 3,
+     "missingLabels": [
+      "旗桿急升漲幅",
+      "旗面 / 旗桿 均量比",
+      "突破放量倍數（SMA20）"
+     ]
+    }
+   ],
+   "troughQualified": false,
+   "troughScore": null,
+   "troughStage": "STRUCT",
+   "troughStageLabel": "結構修復",
+   "troughBarsSince": 0,
+   "troughReason": "波動未收斂（近 10 根振幅 14.3% / 近 40 根 20.8% = 0.69，需 < 0.6）",
+   "actionCode": "NEUTRAL_WATCH",
+   "actionLabel": "中性觀望",
+   "actionIcon": "⚪",
+   "actionTone": "mute",
+   "actionSummary": "評分 59.4，條件未齊備；但現價高於進場區 +4.7%",
+   "actionVetoed": false,
+   "bundleBias": "bullish",
+   "bundleRisk": "elevated",
+   "_reasons": [],
+   "sector": "Consumer Discretionary",
+   "sectorLabel": "非必需消費",
+   "sectorGics": "Consumer Discretionary",
+   "sectorKey": "XLY",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Hotels, Resorts & Cruise Lines",
+   "subIndustry": "酒店度假與郵輪",
+   "subIndustryKey": "hotels-resorts-and-cruise-lines",
+   "chinaAdr": false,
+   "rsPct": 74.8,
+   "rsPctGateOnly": 34.1,
+   "rsRet": 0.122933,
+   "aiScore": 74.4,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 22.4,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 74.8 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 19.3,
+     "max": 20,
+     "note": "20 日均額 $903M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 18.6,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 1.43 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 10.4,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 33%（6 次比較）；距 52 週高點 20 日內縮小 1.4 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 3.7,
+     "max": 5,
+     "note": "距 20 日均線 1.57 ATR — 偏離均線但在合理範圍（突破型可接受）"
+    }
+   ],
+   "position": {
+    "shares": 51,
+    "riskPerShare": 9.8,
+    "riskBudget": 500,
+    "positionValue": 9235.59,
+    "positionPct": 9.2,
+    "actualRisk": 499.8,
+    "actualRiskPct": 0.5,
+    "capped": false,
+    "note": "實際風險 0.50%，符合 0.5% 預算"
+   },
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 190.89（+1R）",
+     "action": "停損上移至成本價 181.09",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 180.37（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 200.69（10.8%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "downgrade",
+   "confluenceLabel": "指數偏空，建議縮小部位",
+   "confluenceTag": "[ES 偏空]",
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 0.6
+  },
+  {
+   "symbol": "MAS",
+   "name": "Masco Corporation",
+   "market": "US",
+   "currency": "USD",
+   "price": 85.36,
+   "changePct": 0.14,
+   "score": 57,
+   "verdict": {
+    "level": "watch",
+    "label": "中性觀望",
+    "tone": "neutral"
+   },
+   "atrPct": 2.7,
+   "distAtr": 0.04,
+   "rrRatio": 1.88,
+   "zoneLower": 84.04,
+   "zoneUpper": 85.27,
+   "zoneStop": 81.73,
+   "zoneTarget": 92.19,
+   "targetSource": "atr",
+   "atrTarget": 92.19,
+   "nearestResistance": 88.24,
+   "zoneRiskReward": 1.95,
+   "avgVol": 1861955,
+   "adtvUsd": 158936481,
+   "rvol": 1.38,
+   "adrPct": 2.52,
+   "stage2": {
+    "aboveMa50": true,
+    "aboveMa150": true,
+    "aboveMa200": true,
+    "ma150AboveMa200": true,
+    "ma50AboveLong": true,
+    "ma200Rising": true,
+    "ma200SlopeBars": 20,
+    "ma20": 85.306,
+    "ma50": 79.095,
+    "ma150": 74.702,
+    "ma200": 72.151,
+    "pctFrom52wHigh": 2.92,
+    "pctAbove52wLow": 47.57
+   },
+   "distMa20Atr": 0.02,
+   "ret63": 0.236503,
+   "vcpTightening": 0.4,
+   "vcpPairs": 5,
+   "vcpFallback": false,
+   "vcpRangePct": 23.11,
+   "highConvPct": -0.54,
+   "distFrom52wHighNow": 3.66,
+   "bars": 501,
+   "gaps60": 0,
+   "gapPct": -0.08,
+   "lastBarOpen": false,
+   "lastBarSettled": true,
+   "sessionCloseAt": "2026-12-09T21:00:00.000Z",
+   "clockSource": "exchange-tz",
+   "priceAdj": "yahoo-adjclose",
+   "winRate20": 0.75,
+   "samples": 14,
+   "predStatus": null,
+   "predAdj": null,
+   "rationale": [
+    {
+     "title": "現價與技術位關係",
+     "body": "現價 85.36 USD。下方支撐依序為 73.88（10 次觸及）、69.93（11 次觸及）、66.82（8 次觸及）；上方壓力依序為 88.24（3 次觸及）。現價距離最近支撐約 15.53%。 距離最近壓力約 3.38%。"
+    },
+    {
+     "title": "均線結構",
+     "body": "MA5 86.25（下彎 -0.23%）；MA10 86.43（上彎 0.03%）；MA20 85.31（上彎 0.03%）；MA60 77.26（上彎 0.36%）；MA120 76.06（上彎 0.13%）。現價站上 MA20，且位於季線之上，中期結構偏多。"
+    },
+    {
+     "title": "量價與異動",
+     "body": "近 5 日均量為 20 日均量的 1.11 倍。 最近一個交易日漲跌 +0.14%；近 5 日累計 -1.17%。 量價關係中性，建議等待量能進一步表態。"
+    },
+    {
+     "title": "波動與風險",
+     "body": "ATR(14) 約 2.30，佔股價 2.70%。 布林通道寬度 6.63%，屬收斂整理，突破方向未定，適合在區間下緣佈局。"
+    },
+    {
+     "title": "歷史數據模型",
+     "body": "以近一年日線回溯，股價進入建議區間 84.04 ~ 85.27 的樣本共 14 次。 其後 20 個交易日上漲機率為 75.0%（同期基準機率 54.5%，相對優勢 +20.5 個百分點）。"
+    },
+    {
+     "title": "綜合結論",
+     "body": "技術面綜合評分 56.6 / 100。建議買入區間 84.04 ~ 85.27 USD（依據：MA20 月線、布林中軌、布林下軌）。停損 81.73，目標 92.19，盈虧比約 1.95（盈虧比一般，建議輕倉）。 20 日上漲機率 63.1%，獲利機率（報酬 > 1%）53.3%。"
+    }
+   ],
+   "scoreBreakdown": [
+    {
+     "k": "maPosition",
+     "l": "均線多空排列",
+     "s": 11,
+     "m": 22
+    },
+    {
+     "k": "supportDist",
+     "l": "支撐距離",
+     "s": 1.8,
+     "m": 18
+    },
+    {
+     "k": "momentum",
+     "l": "動能（RSI/MACD）",
+     "s": 10.9,
+     "m": 16
+    },
+    {
+     "k": "volume",
+     "l": "量價關係",
+     "s": 10.5,
+     "m": 14
+    },
+    {
+     "k": "trend",
+     "l": "中期趨勢",
+     "s": 12,
+     "m": 12
+    },
+    {
+     "k": "resistanceRoom",
+     "l": "上行空間",
+     "s": 5.1,
+     "m": 12
+    },
+    {
+     "k": "volatility",
+     "l": "波動風險",
+     "s": 5.4,
+     "m": 6
+    }
+   ],
+   "probUp20": 0.6307,
+   "probProfit": 0.5327,
+   "baseRate20": 0.5447,
+   "vcpState": "off",
+   "vcpHit": false,
+   "vcpNear": false,
+   "vcpScore": null,
+   "vcpLabel": "未啟用",
+   "vcpConditionsMet": null,
+   "vcpBreakdown": null,
+   "patternHit": false,
+   "patternTypes": [],
+   "patternReason": null,
+   "patternNote": "今日無進場型態訊號",
+   "patternToday": "2026-12-09",
+   "patternRiskPct": null,
+   "patternMarks": null,
+   "patternNear": null,
+   "troughQualified": true,
+   "troughScore": 98.3,
+   "troughStage": "STRUCT",
+   "troughStageLabel": "結構修復",
+   "troughBarsSince": 3,
+   "troughDate": "2026-12-04",
+   "troughPrice": 79.715,
+   "troughAbovePct": 7.1,
+   "troughStopLoss": 78.92,
+   "troughStopLossPct": 8.2,
+   "troughContraction": {
+    "recentPct": 6.5,
+    "basePct": 30,
+    "ratio": 0.22,
+    "shrinkPct": 22
+   },
+   "troughBadges": [
+    {
+     "key": "pocket_pivot",
+     "label": "口袋支點"
+    }
+   ],
+   "troughBreakdown": {
+    "stage": 78,
+    "contraction": 100,
+    "freshness": 100,
+    "above": 100,
+    "rvolExtra": 0,
+    "ppExtra": 6,
+    "weighted": 92.3
+   },
+   "troughRvol": null,
+   "troughPocketPivot": {
+    "hit": true,
+    "ratio": 1.05,
+    "vol": 2513800,
+    "maxDownVol": 2391900,
+    "maxDownDate": "2026-11-30",
+    "date": "2026-12-09",
+    "barsAgo": 0
+   },
+   "actionCode": "AVOID_CHASE",
+   "actionLabel": "暫緩追價",
+   "actionIcon": "🔴",
+   "actionTone": "neg",
+   "actionSummary": "型態本來符合見底修復；但訊號層判定風險為「高」（失敗突破）——見頂型態已成立",
+   "actionVetoed": true,
+   "bundleBias": "bearish",
+   "bundleRisk": "high",
+   "_reasons": [],
+   "sector": "Industrials",
+   "sectorLabel": "工業",
+   "sectorGics": "Industrials",
+   "sectorKey": "XLI",
+   "sectorSource": "pool",
+   "sectorKnown": true,
+   "subIndustryEn": "Building Products",
+   "subIndustry": "建築產品",
+   "subIndustryKey": "building-products",
+   "chinaAdr": false,
+   "rsPct": 95.5,
+   "rsPctGateOnly": 79.5,
+   "rsRet": 0.236503,
+   "aiScore": 69.5,
+   "aiScoreDetail": [
+    {
+     "key": "rs",
+     "label": "相對強度",
+     "score": 28.6,
+     "max": 30,
+     "note": "3 個月報酬位於母體第 95.5 百分位"
+    },
+    {
+     "key": "liquidity",
+     "label": "流動性",
+     "score": 7.7,
+     "max": 20,
+     "note": "20 日均額 $159M（$50M→0 分，$1B→滿分）"
+    },
+    {
+     "key": "volume",
+     "label": "量能確認",
+     "score": 17.6,
+     "max": 20,
+     "note": "當日量為前 20 日中位量的 1.38 倍（0.5 倍以下→0 分，1.5 倍以上→滿分）"
+    },
+    {
+     "key": "trend",
+     "label": "趨勢品質",
+     "score": 10.6,
+     "max": 25,
+     "note": "VCP 回檔逐次收窄 40%（5 次比較）；距 52 週高點 20 日內擴大 0.5 個百分點"
+    },
+    {
+     "key": "entry",
+     "label": "進場位置",
+     "score": 5,
+     "max": 5,
+     "note": "距 20 日均線 0.02 ATR — 貼近均線（回檔型進場）"
+    }
+   ],
+   "position": null,
+   "exitPlan": [
+    {
+     "key": "breakeven",
+     "label": "移動停利到保本",
+     "trigger": "收盤價 ≥ 88.81（+1R）",
+     "action": "停損上移至成本價 85.27",
+     "note": "把已獲利的單變成不會虧損的單；此後最大風險為 0"
+    },
+    {
+     "key": "ma20",
+     "label": "跌破 20 日均線出場",
+     "trigger": "收盤 < 85.31（MA20）且量 > 20 日均量",
+     "action": "全數出場",
+     "note": "量放大是必要條件——無量跌破常是洗盤，不是趨勢結束"
+    },
+    {
+     "key": "scaleout",
+     "label": "目標分批出場",
+     "trigger": "收盤價達 92.35（8.3%）",
+     "action": "先出一半，剩餘部位改用移動停利",
+     "note": "避免「看對但沒賺到」；剩下的部位讓趨勢自己決定能走多遠"
+    }
+   ],
+   "confluenceVerdict": "pass",
+   "confluenceLabel": "大盤未阻擋空方",
+   "confluenceTag": null,
+   "confluenceIndex": "ES",
+   "confluenceScore": 7,
+   "confluenceMaxScore": 11,
+   "confluenceWhy": null,
+   "confluenceSizeMult": 1
+  }
+ ],
+ "stats": {
+  "pool": 500,
+  "requestedPool": 500,
+  "checked": 500,
+  "analyzed": 499,
+  "passed": 16,
+  "returned": 8,
+  "picked": 2,
+  "topN": 2,
+  "excluded": 477,
+  "failed": 1,
+  "truncated": true,
+  "timedOut": false,
+  "elapsedMs": 24317,
+  "funnel": {
+   "universe": 500,
+   "passedGate": 22,
+   "survived": 16,
+   "belowMinScore": 6,
+   "excluded": 477,
+   "failed": 1,
+   "byCode": {
+    "adr": 202,
+    "stage2": 352,
+    "atrPct": 17,
+    "score": 29,
+    "distAtr": 4,
+    "adtv": 1,
+    "bars": 3,
+    "noStage": 3,
+    "atrDegenerate": 1
+   },
+   "stage2Conditional": {
+    "onlyStage2": 221,
+    "byCondition": {
+     "aboveMa150": 143,
+     "aboveMa200": 139,
+     "ma150AboveMa200": 105,
+     "ma200Rising": 136,
+     "ma50AboveLong": 160,
+     "aboveMa50": 143
+    },
+    "soleMissing": {
+     "aboveMa150": 0,
+     "aboveMa200": 0,
+     "ma150AboveMa200": 5,
+     "ma200Rising": 3,
+     "ma50AboveLong": 6,
+     "aboveMa50": 21
+    },
+    "missingDistribution": {
+     "1": 35,
+     "2": 25,
+     "3": 31,
+     "4": 41,
+     "5": 50,
+     "6": 39
+    },
+    "relaxUplift": {
+     "allow1": 35,
+     "allow2": 60,
+     "allow3": 91
+    },
+    "relaxUpliftNote": "relaxUplift 僅計 Gate 資格；實際還須通過五因子評分 ≥ MIN_SCORE",
+    "note": "僅 221 檔的唯一障礙是 stage2；同時有其他問題者不計入"
+   },
+   "survivalRate": 4.4,
+   "healthy": false,
+   "note": "僅 22/500 檔通過 Gate（4.4%），門檻可能過嚴"
+  },
+  "relativeStrength": {
+   "lookback": 63,
+   "universe": 499,
+   "resolved": 499,
+   "gateOnlyUniverse": 22,
+   "missing": [],
+   "comparison": {
+    "meanShift": 29,
+    "maxShift": 44.9,
+    "minShift": 2.2,
+    "changedCount": 22,
+    "sampleSize": 22,
+    "crossedMinScore": 4,
+    "note": "分母由「通過 Gate 的 22 檔」改為「已分析的 499 檔」，rsPct 平均位移 +29.0 個百分位"
+   }
+  },
+  "sectorDiversify": {
+   "applied": true,
+   "conflict": true,
+   "skipped": [
+    {
+     "symbol": "HAS",
+     "sector": "CONSUMER DISCRETIONARY",
+     "score": 71,
+     "reason": "sector-duplicate"
+    }
+   ],
+   "note": "已按版塊去重：HAS（同屬 CONSUMER DISCRETIONARY） 順延，最終涵蓋 CONSUMER DISCRETIONARY、INDUSTRIALS",
+   "sectorTagged": 22,
+   "sectorUntagged": 0,
+   "sectorCoverageRate": 100,
+   "subIndustryTagged": 22,
+   "subIndustryCoverageRate": 100
+  },
+  "scoreWeights": {
+   "rs": 30,
+   "liquidity": 20,
+   "volume": 20,
+   "trend": 25,
+   "entry": 5
+  },
+  "minAiScore": 52,
+  "marketRegime": {
+   "key": "recovery",
+   "label": "復甦",
+   "tone": "warn",
+   "hint": "指數跌破長期均線但已回升，趨勢尚未確認，宜小倉試單",
+   "detail": "指數 724.75，200 日均線 735.21（低於 1.4%），均線斜率 +0.58%／20 日，50 日均線 751.28",
+   "distPct": -1.42,
+   "bars": 501,
+   "price": 724.75,
+   "ma50": 751.28,
+   "ma200": 735.21,
+   "ma200Slope": 0.0058,
+   "applied": false,
+   "benchmark": "SPY"
+  },
+  "marketBreadth": {
+   "pctAboveMA20": 51.4,
+   "pctAboveMA50": 58.7,
+   "spyDistDays25": 8,
+   "spyAboveMA50": false,
+   "spyMA50": 751.28,
+   "distDays": [
+    {
+     "date": "2026-11-05",
+     "chgPct": -4.41,
+     "volRatio": 2.03
+    },
+    {
+     "date": "2026-11-13",
+     "chgPct": -0.36,
+     "volRatio": 1.03
+    },
+    {
+     "date": "2026-11-16",
+     "chgPct": -1.91,
+     "volRatio": 1.79
+    },
+    {
+     "date": "2026-11-17",
+     "chgPct": -1.01,
+     "volRatio": 1.04
+    },
+    {
+     "date": "2026-11-19",
+     "chgPct": -1.96,
+     "volRatio": 1.48
+    },
+    {
+     "date": "2026-11-20",
+     "chgPct": -3.64,
+     "volRatio": 1.97
+    },
+    {
+     "date": "2026-11-25",
+     "chgPct": -0.29,
+     "volRatio": 1.14
+    },
+    {
+     "date": "2026-12-04",
+     "chgPct": -1.5,
+     "volRatio": 1.47
+    }
+   ],
+   "distWindow": 25,
+   "sampleSize": 496,
+   "sampleMissing": 3,
+   "reliable": true,
+   "universeNote": "母體為本次掃描成功且有均線資料的 496 檔",
+   "level": "PRESSURE",
+   "levelLabel": "黃燈 · 壓力",
+   "tone": "warn",
+   "breadthDivergence": false,
+   "reasons": [
+    "近 25 日有 8 個派發日（≥ 6），但寬度仍有 58.7%（≥ 50%）——以現狀為準判黃燈，若寬度跟著下滑就會轉紅燈",
+    "SPY 跌破 MA50"
+   ],
+   "advice": "可選擇性進場，但優先選結構最完整者，部位減半",
+   "applied": false
+  },
+  "sectorResonance": {
+   "totalSectors": 5,
+   "totalQualified": 13,
+   "top": [
+    {
+     "sector": "醫療保健",
+     "count": 4,
+     "avgScore": 76.8,
+     "symbols": [
+      "CRL",
+      "LLY",
+      "MRNA",
+      "VTRS"
+     ]
+    },
+    {
+     "sector": "金融",
+     "count": 3,
+     "avgScore": 81.9,
+     "symbols": [
+      "BRO",
+      "CBOE",
+      "FDS"
+     ]
+    },
+    {
+     "sector": "工業",
+     "count": 2,
+     "avgScore": 82,
+     "symbols": [
+      "J",
+      "MAS"
+     ]
+    }
+   ],
+   "note": null
+  },
+  "troughFunnel": {
+   "analyzed": 499,
+   "evaluated": 499,
+   "qualified": 115,
+   "notEvaluated": 0,
+   "blockedBy": {
+    "trendLadder": 265,
+    "staleTrough": 84,
+    "notContracted": 34,
+    "other": 1
+   }
+  },
+  "regimeAdvice": {
+   "multiplier": 0.5,
+   "riskPct": 0.5,
+   "label": "減半部位",
+   "reason": "指數跌破長期均線但已回升，趨勢尚未確認，宜小倉試單",
+   "regimeKey": "recovery",
+   "applied": "position-sizing-only",
+   "baseRiskPct": 1,
+   "effectiveRiskPct": 0.5,
+   "note": "依市場狀態與環境溫度計建議單筆風險 0.5%（基準 1%）；通過名單不受影響",
+   "riskBudget": {
+    "riskPct": 0.5,
+    "source": "regime",
+    "note": "部位建議較保守（0.5% vs 1%），採用 0.5%",
+    "regimeMultiplier": 0.5,
+    "regimeLabel": "減半部位",
+    "regimeReason": "指數跌破長期均線但已回升，趨勢尚未確認，宜小倉試單"
+   }
+  },
+  "positionAssumptions": {
+   "equity": 100000,
+   "baseRiskPct": 1,
+   "effectiveRiskPct": 0.5,
+   "note": "帳戶規模與風險預算只影響「建議股數」，不影響篩選與評分"
+  },
+  "deprecatedSort": null,
+  "chinaAdr": {
+   "included": true,
+   "count": 0,
+   "symbols": [],
+   "inRequestedPool": 0,
+   "note": "中概股不再排除：照常納入篩選、評分與顯示，僅加註標記"
+  },
+  "nonUsExcluded": {
+   "count": 0,
+   "symbols": [],
+   "note": "固定規則：母體僅納入在美國交易所上市的個股"
+  },
+  "excludeReasons": [
+   {
+    "reason": "不在第二階段上升趨勢",
+    "count": 352,
+    "code": "stage2"
+   },
+   {
+    "reason": "平均振幅低於下限",
+    "count": 202,
+    "code": "adr"
+   },
+   {
+    "reason": "評分低於下限",
+    "count": 29,
+    "code": "score"
+   },
+   {
+    "reason": "波動超過上限",
+    "count": 17,
+    "code": "atrPct"
+   },
+   {
+    "reason": "距買區超過上限",
+    "count": 4,
+    "code": "distAtr"
+   },
+   {
+    "reason": "K 線根數不足",
+    "count": 3,
+    "code": "bars"
+   }
+  ],
+  "failures": [
+   {
+    "symbol": "AES",
+    "reason": "歷史資料不足（少於 40 個交易日），無法進行可靠的技術分析"
+   }
+  ],
+  "excludedSample": [
+   {
+    "symbol": "A",
+    "name": "Agilent Technologies, Inc.",
+    "reasons": [
+     "20 日平均振幅 2.48% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "ABBV",
+    "name": "AbbVie Inc.",
+    "reasons": [
+     "20 日平均振幅 2.1% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "AAPL",
+    "name": "Apple Inc.",
+    "reasons": [
+     "20 日平均振幅 1.9% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "ACGL",
+    "name": "Arch Capital Group Ltd.",
+    "reasons": [
+     "20 日平均振幅 1.85% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：價格未站上 50 日均線"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "ACN",
+    "name": "Accenture plc",
+    "reasons": [
+     "不在第二階段上升趨勢：150 日均線未高於 200 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma150AboveMa200"
+    ]
+   },
+   {
+    "symbol": "ADBE",
+    "name": "Adobe Inc.",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、150 日均線未高於 200 日均線、200 日均線未上升、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma150AboveMa200",
+     "ma200Rising",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "ABT",
+    "name": "Abbott Laboratories",
+    "reasons": [
+     "不在第二階段上升趨勢：150 日均線未高於 200 日均線、200 日均線未上升"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma150AboveMa200",
+     "ma200Rising"
+    ]
+   },
+   {
+    "symbol": "ADI",
+    "name": "Analog Devices, Inc.",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "ADM",
+    "name": "Archer-Daniels-Midland Company",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "ADP",
+    "name": "Automatic Data Processing, Inc.",
+    "reasons": [
+     "20 日平均振幅 1.71% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "ADSK",
+    "name": "Autodesk, Inc.",
+    "reasons": [
+     "不在第二階段上升趨勢：150 日均線未高於 200 日均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma150AboveMa200",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "AEE",
+    "name": "Ameren Corporation",
+    "reasons": [
+     "20 日平均振幅 1.46% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：150 日均線未高於 200 日均線"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma150AboveMa200"
+    ]
+   },
+   {
+    "symbol": "AEP",
+    "name": "American Electric Power Company, Inc.",
+    "reasons": [
+     "20 日平均振幅 1.65% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：150 日均線未高於 200 日均線、50 日均線未高於長均線"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma150AboveMa200",
+     "ma50AboveLong"
+    ]
+   },
+   {
+    "symbol": "AIG",
+    "name": "American International Group, Inc.",
+    "reasons": [
+     "20 日平均振幅 1.75% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：價格未站上 50 日均線"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "AFL",
+    "name": "Aflac Incorporated",
+    "reasons": [
+     "20 日平均振幅 1.66% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "AIZ",
+    "name": "Assurant, Inc.",
+    "reasons": [
+     "20 日平均振幅 1.67% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "AJG",
+    "name": "Arthur J. Gallagher & Co.",
+    "reasons": [
+     "20 日平均振幅 2.25% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "ALGN",
+    "name": "Align Technology, Inc.",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、150 日均線未高於 200 日均線、200 日均線未上升、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma150AboveMa200",
+     "ma200Rising",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "ALB",
+    "name": "Albemarle Corporation",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、150 日均線未高於 200 日均線、200 日均線未上升、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma150AboveMa200",
+     "ma200Rising",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "AKAM",
+    "name": "Akamai Technologies, Inc.",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、200 日均線未上升、50 日均線未高於長均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "ma200Rising",
+     "ma50AboveLong"
+    ]
+   },
+   {
+    "symbol": "ALLE",
+    "name": "Allegion plc",
+    "reasons": [
+     "20 日平均振幅 2.11% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "ALL",
+    "name": "The Allstate Corporation",
+    "reasons": [
+     "20 日平均振幅 2.05% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "AMCR",
+    "name": "Amcor plc",
+    "reasons": [
+     "20 日平均振幅 2.33% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：200 日均線未上升"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma200Rising"
+    ]
+   },
+   {
+    "symbol": "AMAT",
+    "name": "Applied Materials, Inc.",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、200 日均線未上升、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma200Rising",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "AMD",
+    "name": "Advanced Micro Devices, Inc.",
+    "reasons": [
+     "ATR 8.65% 超過 8%",
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "atrPct",
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "AME",
+    "name": "AMETEK, Inc.",
+    "reasons": [
+     "20 日平均振幅 2.4% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "AMGN",
+    "name": "Amgen Inc.",
+    "reasons": [
+     "20 日平均振幅 2.39% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "AMP",
+    "name": "Ameriprise Financial, Inc.",
+    "reasons": [
+     "20 日平均振幅 2.38% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "AMT",
+    "name": "American Tower Corporation",
+    "reasons": [
+     "20 日平均振幅 2.22% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "ANET",
+    "name": "Arista Networks, Inc.",
+    "reasons": [
+     "評分 49 低於 55"
+    ],
+    "codes": [
+     "score"
+    ],
+    "missingStage2": null
+   },
+   {
+    "symbol": "AON",
+    "name": "Aon plc",
+    "reasons": [
+     "20 日平均振幅 1.94% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：50 日均線未高於長均線"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma50AboveLong"
+    ]
+   },
+   {
+    "symbol": "AOS",
+    "name": "A. O. Smith Corporation",
+    "reasons": [
+     "20 日平均振幅 2.46% 低於 2.5%（振幅越低，後續報酬越差）",
+     "不在第二階段上升趨勢：150 日均線未高於 200 日均線、200 日均線未上升"
+    ],
+    "codes": [
+     "adr",
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma150AboveMa200",
+     "ma200Rising"
+    ]
+   },
+   {
+    "symbol": "APA",
+    "name": "APA Corporation",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "APH",
+    "name": "Amphenol Corporation",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "APD",
+    "name": "Air Products and Chemicals, Inc.",
+    "reasons": [
+     "20 日平均振幅 2.07% 低於 2.5%（振幅越低，後續報酬越差）"
+    ],
+    "codes": [
+     "adr"
+    ],
+    "missingStage2": []
+   },
+   {
+    "symbol": "APO",
+    "name": "Apollo Global Management, Inc.",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、200 日均線未上升、50 日均線未高於長均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma200Rising",
+     "ma50AboveLong"
+    ]
+   },
+   {
+    "symbol": "APTV",
+    "name": "Aptiv PLC",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、150 日均線未高於 200 日均線、200 日均線未上升、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma150AboveMa200",
+     "ma200Rising",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "APP",
+    "name": "AppLovin Corporation",
+    "reasons": [
+     "不在第二階段上升趨勢：150 日均線未高於 200 日均線、200 日均線未上升、50 日均線未高於長均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma150AboveMa200",
+     "ma200Rising",
+     "ma50AboveLong"
+    ]
+   },
+   {
+    "symbol": "ARE",
+    "name": "Alexandria Real Estate Equities, Inc.",
+    "reasons": [
+     "不在第二階段上升趨勢：價格未站上 150 日均線、價格未站上 200 日均線、200 日均線未上升、50 日均線未高於長均線、價格未站上 50 日均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "aboveMa150",
+     "aboveMa200",
+     "ma200Rising",
+     "ma50AboveLong",
+     "aboveMa50"
+    ]
+   },
+   {
+    "symbol": "ARES",
+    "name": "Ares Management Corporation",
+    "reasons": [
+     "不在第二階段上升趨勢：50 日均線未高於長均線"
+    ],
+    "codes": [
+     "stage2"
+    ],
+    "missingStage2": [
+     "ma50AboveLong"
+    ]
+   }
+  ],
+  "sortLabel": "綜合評分",
+  "notes": [
+   "6 檔通過 Gate 但總分低於 52，未列入推介（最高 74.4 分）",
+   "2 檔附帶指數共振標籤",
+   "已按版塊去重：HAS（同屬 CONSUMER DISCRETIONARY） 順延，最終涵蓋 CONSUMER DISCRETIONARY、INDUSTRIALS"
+  ]
+ },
+ "poolSummary": {
+  "total": 500,
+  "hk": 0,
+  "us": 500,
+  "source": "lib/pool-us-500.json",
+  "universe": "us",
+  "targetSize": 500,
+  "generatedAt": "2026-11-29T05:16:03.563Z",
+  "degraded": false,
+  "degradedReason": null,
+  "chinaAdr": {
+   "included": true,
+   "count": 0,
+   "symbols": [],
+   "rule": "中概股不再排除：照常納入篩選、評分與顯示，僅加註標記",
+   "note": "母體為美國註冊的 S&P 500，不含中概股（不是被排除，是母體本身沒有）"
+  },
+  "excluded": {
+   "nonUs": {
+    "count": 0,
+    "symbols": [],
+    "rule": "母體僅納入在美國交易所上市的個股"
+   }
+  },
+  "subIndustry": {
+   "count": 126,
+   "label": "GICS 子產業",
+   "available": true,
+   "note": "母體涵蓋 126 個 GICS 子產業，熱力圖以此為可視單位"
+  },
+  "adjustedNote": "母體 500 檔（不含中概股排除規則；港股 0 檔；126 個子產業）",
+  "hongKong": {
+   "market": "hk",
+   "source": "lib/pool-hk-core.json",
+   "degraded": false,
+   "generatedAt": "2026-12-02T04:00:28.560Z",
+   "targetSize": 147,
+   "excludedHK": [],
+   "excludedHKCount": 0,
+   "chinaAdrCount": 0,
+   "subIndustryCount": 67,
+   "count": 147,
+   "sectors": 11
+  }
+ },
+ "indexConfluence": {
+  "ok": true,
+  "avgConfluenceScore": 6.3,
+  "scoredCount": 4,
+  "vixCooling": true,
+  "gapAlertCount": 0,
+  "missing": [],
+  "summary": "四大股指平均共振 6.3/11",
+  "cached": true
+ }
+}
