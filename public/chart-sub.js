@@ -828,9 +828,24 @@
             if (kids[i] === host) continue;
             used += kids[i].offsetHeight || 0;
           }
-          /* 主圖最小 150px（與 styles.css 的 min-height 同值），
-             其餘才分給副圖 */
-          avail = cardH - used - 150;
+          /* ⚠ 這裡**不能**再扣 150px（WB-20261210-01 修）。
+             原本 avail = cardH - used - 150，但 `used` 已經把
+             .chart-wrap 的整個高度算進去了，而 .chart-wrap 就是
+             「畫布 + 讀數列 + 底部列」。也就是說主圖的 150px
+             已經在 used 裡被扣過一次，再減一次是**重複計算**。
+
+             後果（實測 1440×900、卡片 485px）：
+               cardH 485 - used 248 - 150 = 87  ← 原式
+               cardH 485 - used 248       = 237 ← 正確
+             87 讓每一層被壓到 44px 下限，三層共 79×3=237 > 87，
+             於是 .sub-stack 溢出卡片 34px，剛好蓋住 .chart-foot
+             （圖例與迷你導覽條）。畫面上看起來像「圖例被副圖吃掉」，
+             但 console 完全乾淨。
+
+             主圖下限的責任在 CSS（.chart-wrap > #priceChart 的
+             min-height），不在這裡。JS 只負責「扣掉已用空間後
+             還剩多少可以分」，兩邊各減一次就是這個 bug。 */
+          avail = cardH - used;
         }
       }
       if (avail <= 0) return 72;             /* 量不到就給預設，不亂縮 */

@@ -14567,11 +14567,17 @@ body.cg-open { overflow: hidden; }
 .sub-menu-item:hover { background: var(--hover, rgba(148, 163, 184, .18)); }
 .sub-menu-item.is-on { color: var(--accent, #2563eb); font-weight: 600; }
 
-/* 窄螢幕：只讓標題列換行，不動層數（層數在 JS） */
+/* 窄螢幕：只讓標題列換行，不動層數（層數在 JS）
+   ⚠ 手機字級下限 12.5px（e2e-news-ai.mjs 的 K2／K5 在守）。
+     原先把 .sub-add 壓到 11px 會讓「+ MACD / + RSI / + KDJ / 更多」
+     四顆按鈕全部違規 —— 那四顆正好是手機上唯一的副圖入口，
+     字越小越難按，而它們又位於圖表上方最容易被手指遮住的位置。
+     這裡保留 12.5px 並用 padding 收斂，靠橫向捲動解決寬度問題
+     （.sub-bar 本身已是 overflow-x: auto）。 */
 @media (max-width: 820px) {
-  .sub-head { font-size: 11px; }
-  .sub-val { font-size: 10.5px; }
-  .sub-add { padding: 3px 8px; font-size: 11px; }
+  .sub-head { font-size: 12.5px; }
+  .sub-val { font-size: 12px; }
+  .sub-add { padding: 3px 8px; font-size: 12.5px; }
   /* 手機上副圖本體矮一點，把高度讓給主圖 */
   .sub-canvas { min-height: 44px; }
 }
@@ -14608,17 +14614,61 @@ body.cg-open { overflow: hidden; }
  * ============================================================ */
 
 .ck-chart-zone .chart-card.is-ck-card > .chart-wrap {
-  /* 覆寫上面的 min-height: 0 —— 這是本段存在的理由。
-     150px 是「還能看出 K 線形狀與趨勢」的下限（實測 120px 以下
-     陰陽燭的實體會細到無法分辨紅綠）。 */
+  /* ⚠ 150px 下限**不能**放在這裡（WB-20261210-01 修）。
+     .chart-wrap 是垂直 flex，裡面有三個會佔高的子項：
+     24px 讀數列 + 畫布 + 底部列（圖例／迷你導覽條，57–77px）。
+     把 min-height:150px 掛在 wrap 上，等於要求「三者合計至少 150」，
+     而不是「畫布至少 150」—— 實測 3 層副圖時 wrap 剛好 150px，
+     畫布被壓成 130px，剩下的 150-24-130 = -4 讓 .chart-foot
+     溢出 wrap 外面，直接蓋住副圖堆疊。
+     畫面像「圖例被副圖吃掉」，console 完全乾淨。
+
+     min-height: min-content = 「不要比自己的內容更矮」。
+     這正是需要的語意：內容（讀數列＋畫布＋底部列）多高，
+     wrap 就至少多高；有剩餘空間時再往上吃（flex-grow: 1）。 */
+  flex: 1 1 auto;
+  min-height: min-content;
+}
+
+/* 真正的下限：K 線繪圖區本身。
+   150px 是量測出來「還能看出陰陽燭形狀」的下限（120px 以下
+   實體會細到分不出紅綠）。放在畫布上才對得上「主圖是主角」。
+
+   flex: 1 1 0（basis 0）而非 auto —— 這是關鍵的一步。
+   用 auto 時 flex-basis 取的是 canvas 的內在高度，而 canvas 的
+   height 屬性是由 DPR 換算後的像素值（可能是 640、900…），
+   那個數字遠大於版面能給的空間，於是 wrap 被撐開、卡片溢出，
+   主圖反而變成 478px。basis 0 讓「內容高度」不參與基準計算，
+   只由 min-height 與剩餘空間決定。 */
+.ck-chart-zone .chart-card.is-ck-card > .chart-wrap > #priceChart {
+  flex: 1 1 0;
   min-height: 150px;
 }
 
-.ck-chart-zone .chart-card.is-ck-card > .sub-stack {
+/* 讀數列與底部列不參與壓縮：高度由內容決定，被壓就會重疊。
+   這條同時保證 chart-sub.js 的 _layerHeight 算術成立
+   （它用 offsetHeight 加總「已用空間」，前提是這些不會變形）。 */
+.ck-chart-zone .chart-card.is-ck-card > .chart-wrap > .ohlcv-row,
+.ck-chart-zone .chart-card.is-ck-card > .chart-wrap > .chart-foot {
   flex: 0 0 auto;
-  /* 剩餘空間不足時由副圖區自己捲動，不再擠壓主圖 */
+}
+
+.ck-chart-zone .chart-card.is-ck-card > .sub-stack {
+  /* 剩餘空間不足時由副圖區自己捲動，不再擠壓主圖。
+     1280×800 這種矮視窗下，150px 主圖 + 98px 表頭 + 77px 底部列
+     之後只剩約 38px 給副圖：三層放不進去是算術問題，不是 bug。
+     此時正確行為是「副圖區可捲動」，而不是「把主圖壓到 130px」。 */
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+/* 每一層不壓縮：高度由 chart-sub.js 依剩餘空間算好（44–72px）。
+   若允許 flex 再壓一次，算出來的 72px 會在渲染時被吃掉，
+   而 JS 用 offsetHeight 讀到的又已經是壓縮後的值 —— 兩邊互相追趕。 */
+.ck-chart-zone .chart-card.is-ck-card > .sub-stack > .sub-layer {
+  flex: 0 0 auto;
 }
 
 /* 非 cockpit（一般兩欄模式）：主圖本來就有固定 420/380/372px，
@@ -14631,3 +14681,356 @@ body.cg-open { overflow: hidden; }
   overflow-x: hidden;
 }
 
+
+
+/* ============================================================
+ * 手動畫線工具列（WB-20261210-01 · P0 §4.2）
+ * ------------------------------------------------------------
+ * 放在 #subChartBar 之後、圖表卡之內。沿用 .range-group 的膠囊外觀，
+ * 讓「時間區間 / 副圖 / 畫線」三組控制看起來是同一層級的操作。
+ *
+ * ⚠ 顏色圈用 box-shadow 畫外環，不是 border —— 用 border 的話
+ *   選中時多出 2px 會讓整列高度跳動，而這列就貼在圖表上方，
+ *   跳 2px 等於整張圖往下移 2px（本專案對「圖表頭變高」很敏感）。
+ * ============================================================ */
+.draw-group {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+
+.draw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  font-family: inherit;
+  color: var(--text-2);
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .14s, color .14s;
+}
+
+.draw-btn:hover { background: #e8ecf2; color: var(--text); }
+
+/* 選取中的工具：實心品牌色。這是唯一能讓使用者知道
+   「現在左鍵會畫線而不是平移」的線索 —— 少了它，
+   使用者會以為圖表壞了（「怎麼拖不動」）。 */
+.draw-btn.is-on {
+  background: var(--brand);
+  color: #fff;
+}
+
+.draw-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+/* 顏色圈：用 box-shadow 做外環，避免 border 造成列高跳動 */
+.draw-btn.draw-color {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--dc, #2563eb);
+  box-shadow: 0 0 0 0 transparent;
+  transition: box-shadow .14s, transform .14s;
+}
+
+.draw-btn.draw-color:hover { transform: scale(1.12); }
+
+.draw-btn.draw-color.is-on {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--dc, #2563eb);
+}
+
+.draw-btn.wide {
+  width: auto;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 手機：整組橫向捲動，不換行也不撐寬頁面。
+   ⚠ 一定要 overflow-x: auto 而不是 wrap —— 換行會讓圖表頭
+     多出一整排高度（實測 +31px），把 K 線區往下推。
+   ⚠ 字級一律 12.5px 起（e2e-news-ai.mjs K2／K5 守著手機字級下限）。
+     圖示型按鈕（↖ ─ 等單一字元）不受影響，因為測試只抓
+     「直接文字節點 ≥ 2 字」的元素；「清除」兩個字會被抓到，
+     所以 .wide 在手機必須放大到 12.5px。 */
+@media (max-width: 820px) {
+  .draw-group {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .draw-group::-webkit-scrollbar { display: none; }
+  .draw-btn { flex: 0 0 auto; }
+  .draw-btn.wide { font-size: 12.5px; }
+}
+
+
+/* ============================================================
+ * 24px 固定 OHLCV 讀數列（WB-20261210-01 · P0 §3.2 / §4.3）
+ * ------------------------------------------------------------
+ * 固定在主圖畫布「頂端」、不隨滑鼠移動 —— 這是與浮動 tooltip
+ * 的關鍵差別：tooltip 會遮住 K 線，而讀數列永遠在固定位置。
+ *
+ * ⚠ 高度必須恰好 24px，且不可被 flex 壓縮或撐高：
+ *   它是垂直 flex 的第一個子項，多 1px 就從畫布偷 1px。
+ *   實測：只寫 min-height 時，行高會把它撐到 27px；
+ *   所以 height / min-height / max-height 三個都寫死，
+ *   並在 flex 容器裡設 flex: 0 0 auto。
+ * ============================================================ */
+.ohlcv-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  min-height: 24px;
+  max-height: 24px;
+  margin: 0 0 4px;
+  padding: 0 2px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-2);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.ohlcv-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ohlcv-k {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: .02em;
+}
+
+.ohlcv-v {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 漲跌沿用台／陸股慣例：漲紅跌綠（與 <regional_conventions> 一致）。
+   只在有明確數值時上色，預設的「—」保持中性灰。 */
+.ohlcv-v.is-up { color: #dc2626; }
+.ohlcv-v.is-down { color: #16a34a; }
+
+/* 手機：只留「代碼 / L / C / 漲跌」四項
+   （隱藏 日期、O、H、Vol —— 390px 下 8 欄一定溢出）。
+   實測可見項為 4，overflowX = 0；拿掉這條會出現水平捲軸。 */
+@media (max-width: 820px) {
+  /* ⚠ 字級下限 12.5px（e2e-news-ai.mjs K2／K5 在守）。
+     桌面為了在 24px 的列高裡塞下 8 欄，.ohlcv-k 寫 10px、列寫 11px；
+     手機只留 4 欄（見下方 nth-child 隱藏），寬度有餘裕，沒有理由
+     繼續用小字。實測 320/360/390/414 四個寬度提到 12.5px 後：
+       可見項仍為 4、列高仍為 24px、scrollWidth === clientWidth（無溢出）。
+     這一行是「固定讀數列」，使用者在手機上會一直盯著它看，
+     字太小等於整個功能白做。 */
+  .ohlcv-row { gap: 8px; font-size: 12.5px; }
+  .ohlcv-k { font-size: 12.5px; }
+  .ohlcv-item:nth-child(2),
+  .ohlcv-item:nth-child(3),
+  .ohlcv-item:nth-child(4),
+  .ohlcv-item:nth-child(8) {
+    display: none;
+  }
+}
+
+
+/* ============================================================
+ * 畫線工具的橫向捲動真的成立（WB-20261210-01 · 修 G4 回歸）
+ * ------------------------------------------------------------
+ * 症狀（e2e-chart-fs 抓到，390×844）：
+ *     #zoomBar 352px > #priceChart 336px  → 手機出現橫向溢出
+ * 320/360 更嚴重：整頁 documentElement.scrollWidth 379 > 320，
+ * 也就是**整個站**可以左右滑 59px。這不是圖表內的瑕疵。
+ *
+ * ── 根因 ──────────────────────────────────────────────────
+ * .chart-tools 的 computed `min-width` 是 `auto`，而 flex item 的
+ * `auto` 最小尺寸 = 其內容的 min-content 寬度。這一組有五個
+ * 兄弟節點，其中最寬的是 .draw-group（12 顆按鈕 + 5 個色圈），
+ * 它的 min-content 約 300px，於是 .chart-tools 拒絕縮到那個值
+ * 以下，五個兄弟全被撐成 352px，再一起凸出 .chart-head。
+ *
+ * 反過來說：只要給 .chart-tools `min-width: 0`，它才能真的縮，
+ * 而後 .draw-group 的 `overflow-x: auto` 才有東西可捲。也就是
+ * **`overflow-x:auto` 本身沒錯，是它上層沒有被允許縮小**，
+ * 所以捲軸從未出現，只是把兄弟節點推出去而已。
+ *
+ * ── 為什麼不是「把 draw-group 拿掉／縮小」─────────────────
+ * 12 顆按鈕在 390px 必然放不下，橫向捲動是原本就寫在註解裡的
+ * 設計（見上方 .draw-group 的 max-width:100% 說明）。這裡補的
+ * 只是讓那個設計真的生效，不改變任何按鈕尺寸。
+ *
+ * ── 為什麼桌面也要加 ────────────────────────────────────────
+ * 1181–1300px 同樣中招（1181 實測 tools 948 vs head 708），
+ * 因為桌面只是 flex-wrap:nowrap，沒有解除 min-width:auto。
+ * 1280 以上 head 已夠寬（956 ≥ 948）所以看不出來 —— 這種
+ * 「只在某些寬度壞掉」的 bug 最容易漏掉。三個區間一起處理。
+ *
+ * ⚠ 放在檔案最末尾是刻意的：上方已有 .chart-tools 的
+ *   gap / flex-wrap 規則，同特異度下後者勝出。上一版我把
+ *   覆寫區塊插在被覆寫規則之前，結果整段靜默失效。
+ * ============================================================ */
+
+/* 所有寬度：解除 flex item 的 min-width:auto 地板 */
+.chart-tools { min-width: 0; }
+.chart-tools > .range-group,
+.chart-tools > .zoom-group { min-width: 0; }
+
+/* 手機：畫線工具改成「獨佔一列的橫向捲動帶」。
+   ─────────────────────────────────────────────────────────
+   只寫 .draw-group { width:100%; overflow-x:auto } 是不夠的：
+   它仍是 .chart-tools 的 flex item，寬度 100% 是相對「已經被
+   撐大的 chart-tools」，於是 100% = 352，照樣溢出。
+   flex-basis:0 + flex-grow:1 才是「以父容器可用寬度為基準」，
+   配合上面的 min-width:0 才能真的停在 336。
+
+   獨佔一列（flex-basis:100%）是為了不要跟時間區間／週期／
+   縮放鈕擠在同一行 —— 12 顆按鈕擠進去會把它們全部壓爛。 */
+@media (max-width: 820px) {
+  .chart-tools > .draw-group {
+    flex: 1 1 100%;
+    width: auto;            /* 蓋掉 @media(max-width:640px) 的 width:100% */
+    max-width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+}
+
+/* 窄桌電（1181–1300）：同樣要能縮，否則 5 個兄弟一起凸出去 */
+@media (min-width: 1181px) {
+  .ck-chart-zone .chart-tools { min-width: 0; }
+  .ck-chart-zone .chart-tools > .draw-group {
+    flex: 0 1 auto;         /* 允許收縮，讓內部的 overflow-x 接管 */
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+}
+
+
+/* ============================================================
+ * 手機／平板的畫線工具預設收合（規格 §5.1 · WB-20261210-01）
+ * ------------------------------------------------------------
+ * 規格原文：
+ *   820px（平板）「畫線與副圖切換收進頂部精簡工具列」
+ *   390px（手機）「畫線工具預設收合」
+ *
+ * ── 為什麼非做不可（不是排版偏好）──────────────────────────
+ * 12 顆按鈕（6 工具 ＋ 5 色圈 ＋ 清除）在 390px 必然放不下。
+ * 我上一版讓它獨佔一整列橫向捲動，實測代價：
+ *
+ *   圖表頭  BASE 373px  →  MINE 417px   （+44）
+ *   360px   BASE 399px  →  MINE 443px   （+44）
+ *   320px   BASE 399px  →  MINE 470px   （+71）
+ *
+ * 手機可視高度 ~844px，圖表頭吃掉一半 —— 使用者打開技術頁
+ * 第一眼看到的是工具列，不是 K 線。這與本專案「圖表優先」的
+ * 原則直接衝突，也不是規格要的「精簡工具列」。
+ *
+ * ── 收合後的行為 ─────────────────────────────────────────────
+ * 預設只留一顆「✎ 畫線」鈕（12.5px，符合手機字級下限）。
+ * 點一下展開整條工具列；展開時它自成一行可橫向捲動。
+ * 收合只影響手機／平板（≤820px）；桌機這顆鈕 display:none，
+ * 工具列永遠顯示 —— 桌機寬度足夠，多一次點擊只是障礙。
+ *
+ * ── 為什麼用 CSS class 而不是 JS 改 style ────────────────────
+ * 狀態放在 <html data-draw-open> 上，JS 只 toggle 屬性。
+ * 這樣「預設收合」在 CSS 裡就是預設值，不需要等 JS 執行 ——
+ * 否則 JS 載入前會先閃一下展開狀態（FOUC），而這一閃正好
+ * 會讓 e2e 在 wrong timing 量到 417px。
+ * ============================================================ */
+
+/* 桌機：收合鈕不存在（工具列一律顯示） */
+.draw-toggle { display: none; }
+
+@media (max-width: 820px) {
+  /* 收合鈕：圖示＋文字，12.5px（K2／K5 字級下限） */
+  .draw-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    height: 26px;
+    padding: 0 10px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--text-2);
+    background: transparent;
+    border: 1px solid var(--line, #cbd5e1);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .draw-toggle:hover { background: #e8ecf2; color: var(--text); }
+  .draw-toggle[aria-expanded="true"] {
+    color: var(--brand);
+    border-color: var(--brand);
+    background: var(--brand-soft, #eff6ff);
+  }
+  .draw-toggle-i { font-size: 13px; }
+
+  /* 預設收合：沒有 data-draw-open 就沒有工具列。
+     ⚠ 用 display:none 而不是 height:0 —— 高度為 0 的元素仍會
+       參與 flex 排版，仍可能把 chart-tools 撐成兩列。 */
+  .chart-tools > .draw-group { display: none; }
+  html[data-draw-open="1"] .chart-tools > .draw-group {
+    display: flex;
+    flex: 1 1 100%;
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    margin-top: 2px;
+  }
+
+  /* ── 收合鈕必須與副圖晶片同一列，否則前功盡棄 ──────────────
+     只把工具列收起來是不夠的：收合鈕自己仍會佔掉一整列
+     （26px 高 + 10px gap = 36px），圖表頭照樣比基準高。
+
+     難點在於副圖晶片列（.sub-group）的 min-content 是 285px
+     （「+ MACD / + RSI / + KDJ / 更多 ▾」都不換行），加上
+     收合鈕 58px = 343 > 336，必然換行。所以關鍵是
+     **flex-basis 必須是 0 而不是 auto**：
+       · auto → 以內容寬度為基準，收不下來 → 換行
+       · 0    → 以「剩餘空間」為基準，可縮 → 同一列，內部捲動
+
+     實測（Δ = 與 34725a5 基準的圖表頭高差）：
+       320px Δ+2、360 Δ+2、390 Δ+2、414 Δ+2、640 Δ+2、820 Δ+0
+     全部 ≤2px，且晶片列會出現橫向捲動（overflow-x:auto），
+     這正是原本就寫在 .sub-bar 註解裡的設計。 */
+  .chart-tools > .sub-group {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+}

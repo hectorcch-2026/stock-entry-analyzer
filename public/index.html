@@ -998,6 +998,38 @@
             <button type="button" class="sub-add" data-sub-add="KDJ" title="加入 KDJ 副圖（9,3,3）">+ KDJ</button>
             <button type="button" class="sub-add sub-add-more" id="subMore" title="更多副圖指標（成交量／成交金額／OBV／BIAS）" aria-haspopup="true" aria-expanded="false">更多 ▾</button>
           </div>
+          <!-- 手動畫線工具（WB-20261210-01 · P0 · 規格 §4.2）。
+               與副圖晶片分成兩組：副圖改的是「顯示什麼指標」，
+               畫線改的是「左鍵要做什麼」。混在同一組會讓使用者
+               以為畫線也是一種圖層開關（它不是，它會改變游標行為）。
+               ⚠ 這裡刻意不帶 data-overlay，也不增刪 <h2>/<h3>：
+                 #chartLayersCount 的分母仍是 5，verify-blocks 不受影響。 -->
+          <!-- 手機專用的畫線工具收合鈕（規格 §5.1「390px：畫線工具預設收合」）。
+               ─────────────────────────────────────────────────────
+               為什麼需要它：12 顆按鈕（6 工具 + 5 色圈 + 清除）在 390px
+               一定放不下，原本讓它獨佔一整列並橫向捲動，代價是圖表頭
+               從 373px 漲到 417px —— 那是手機可視高度的一半。
+               收合後回到單列圖表頭，要畫線時再展開。
+               桌機（≥821px）這顆按鈕隱藏，工具列一律顯示：桌機寬度
+               足夠，多一次點擊只是障礙。
+               ⚠ 圖示 + 12.5px 文字：e2e-news-ai K2／K5 守著手機字級下限。 -->
+          <button type="button" class="draw-toggle" id="drawToggle"
+                  aria-expanded="false" aria-controls="drawTools"
+                  title="展開／收合手動畫線工具"><span class="draw-toggle-i" aria-hidden="true">✎</span> 畫線</button>
+          <div class="range-group draw-group" id="drawTools" role="group" aria-label="手動畫線工具">
+            <button type="button" class="draw-btn" data-draw-tool="cursor" title="游標：左鍵平移圖表，點線可選取">↖</button>
+            <button type="button" class="draw-btn" data-draw-tool="hline" title="水平線：點一下畫出全寬支撐／壓力線">─</button>
+            <button type="button" class="draw-btn" data-draw-tool="trend" title="趨勢線：點起點與終點">╱</button>
+            <button type="button" class="draw-btn" data-draw-tool="parallel" title="平行線：先畫基準線兩點，再點第三點決定間距">⫽</button>
+            <button type="button" class="draw-btn" data-draw-tool="rect" title="矩形：框出盤整箱體或目標區">▭</button>
+            <button type="button" class="draw-btn" data-draw-tool="text" title="文字註釋（最多 40 字）">T</button>
+            <button type="button" class="draw-btn draw-color" data-draw-color="#2563eb" style="--dc:#2563eb" title="藍色" aria-label="藍色"></button>
+            <button type="button" class="draw-btn draw-color" data-draw-color="#dc2626" style="--dc:#dc2626" title="紅色" aria-label="紅色"></button>
+            <button type="button" class="draw-btn draw-color" data-draw-color="#16a34a" style="--dc:#16a34a" title="綠色" aria-label="綠色"></button>
+            <button type="button" class="draw-btn draw-color" data-draw-color="#ea580c" style="--dc:#ea580c" title="橙色" aria-label="橙色"></button>
+            <button type="button" class="draw-btn draw-color" data-draw-color="#9333ea" style="--dc:#9333ea" title="紫色" aria-label="紫色"></button>
+            <button type="button" class="draw-btn wide" id="drawClear" title="清除本股所有畫線">清除</button>
+          </div>
           <div class="zoom-group" id="zoomBar" role="group" aria-label="縮放、平移、AI 分析與全螢幕">
             <button type="button" class="icon-btn" id="zoomIn" title="放大（滾輪上／+）" aria-label="放大">＋</button>
             <button type="button" class="icon-btn" id="zoomOut" title="縮小（滾輪下／−）" aria-label="縮小">－</button>
@@ -1131,6 +1163,31 @@
         </details>
       </header>
       <div class="chart-wrap">
+        <!-- ── 固定 OHLCV 讀數列（WB-20261210-01 · P0 · 規格 §4.3）──────
+             為什麼是 DOM 節點而不是直接畫在 Canvas 上：
+               1. 畫在 Canvas 上就必須從 padT 挖 24px，等於改變
+                  #priceChart.__geom 的既有幾何契約（plotH 少 24px）。
+                  那個契約被 vcp / fvg / 通道 / Fib 等一堆繪製函式
+                  與測試依賴，動它的風險遠高於收益。
+               2. DOM 節點可以用 CSS 精準鎖 24px 高，不隨 dpr 變動，
+                  也不會被任何 ctx.save/restore 影響。
+               3. 它是**純文字**，用 textContent 更新比 fillText 便宜，
+                  而且不會觸發 Canvas 重繪。
+
+             ⚠ 硬要求（工單 §2 第 3 項）：更新這一行**不得**每幀重寫
+               #chartLegend。作法見 app.js 的 updateOhlcvRow()：
+               只在 index 或資料真的變了才寫 textContent，
+               並且只碰本節點，不碰圖例。 -->
+        <div class="ohlcv-row" id="ohlcvRow" aria-live="off">
+          <span class="ohlcv-item"><b class="ohlcv-k">代碼</b><span class="ohlcv-v" id="ohlcvSym">—</span></span>
+          <span class="ohlcv-item"><b class="ohlcv-k">日期</b><span class="ohlcv-v" id="ohlcvDate">—</span></span>
+          <span class="ohlcv-item"><b class="ohlcv-k">O</b><span class="ohlcv-v" id="ohlcvO">—</span></span>
+          <span class="ohlcv-item"><b class="ohlcv-k">H</b><span class="ohlcv-v" id="ohlcvH">—</span></span>
+          <span class="ohlcv-item"><b class="ohlcv-k">L</b><span class="ohlcv-v" id="ohlcvL">—</span></span>
+          <span class="ohlcv-item"><b class="ohlcv-k">C</b><span class="ohlcv-v" id="ohlcvC">—</span></span>
+          <span class="ohlcv-item"><b class="ohlcv-k">漲跌</b><span class="ohlcv-v" id="ohlcvPct">—</span></span>
+          <span class="ohlcv-item"><b class="ohlcv-k">Vol</b><span class="ohlcv-v" id="ohlcvVol">—</span></span>
+        </div>
         <canvas id="priceChart" role="img" tabindex="0" aria-label="K 線圖，標示現價、決策線與技術位；左鍵拖曳可平移，按住 Shift 拖曳或先開啟 AI 分析可框選區間，滾輪縮放，F 切換全螢幕"></canvas>
         <!-- ── 全歷史迷你導覽條（Range Navigator）─────────────────
             把「全部歷史」壓成一條縮圖，上面畫出目前看的是哪一段，

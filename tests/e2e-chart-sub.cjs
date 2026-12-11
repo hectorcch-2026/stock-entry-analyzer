@@ -8,13 +8,23 @@
  *   ④ 重新載入後配置還在（localStorage 沒寫成功）
  *   ⑤ 手機上限 2 層、桌機 3 層（寫死一處就會不一致）
  *
- * 用法：PORT=5610 node tests/e2e-chart-sub.cjs
+ * 用法：node tests/e2e-chart-sub.cjs（預設 127.0.0.1:5177）
+ *
+ * ── 為什麼預設埠從 5610 改成 5177 ───────────────────────────
+ *   原本寫 `process.env.PORT || 5610`，而 5610 不在
+ *   `scripts/run-e2e-suite.cjs` 的 PORTS 清單裡 —— 跑手不會為它開伺服器，
+ *   而 runOne() 傳給子進程的是原樣的 process.env（沒有注入 PORT）。
+ *   結果是這一支**永遠**以 ERR_CONNECTION_REFUSED 失敗，
+ *   看起來像「測試壞了」，實際上只是少一台伺服器。
+ *   而且它掛在 Gate 4 的清單裡，會讓整個 Gate 4 紅掉 ——
+ *   一紅就會有人去註解掉它，於是又回到「掛了名字但從來沒被跑到」。
+ *   5177 是本專案 e2e 的共用約定埠，PIN 在 PORTS 內，必定有伺服器。
  */
 'use strict';
 
 const { chromium } = require('playwright');
 
-const PORT = process.env.PORT || 5610;
+const PORT = Number(process.env.PORT || 5177);
 const BASE = process.env.BASE || ('http://127.0.0.1:' + PORT);
 
 let pass = 0, fail = 0;

@@ -232,6 +232,59 @@ const DEFAULT_E2E = [
   'scripts/verify-subtabs.mjs',
 ];
 
+/**
+ * 開跑前先檢查：清單裡的每個檔案，它預設會連的埠是否真的有人會開。
+ *
+ * ── 為什麼需要這個檢查 ──────────────────────────────────────
+ * 上面 PORTS 的註解已經寫過兩次同一個故事（5310、5600）：測試掛在
+ * 清單裡，但沒有任何人負責開它要的埠，於是它**永遠**以
+ * ERR_CONNECTION_REFUSED 失敗。失敗訊息長得像「測試壞了」，
+ * 於是有人把它從清單註解掉 —— 從此這個功能再也沒有自動化守著。
+ *
+ * WB-20261210-01 又踩到第三次（`e2e-chart-sub.cjs` 預設 5610）。
+ * 前兩次都是「發現後改掉那一個」，沒有留下防止下一個的機制。
+ * 這裡補上：清單與 PORTS 不一致時，開跑前就大聲講出來。
+ *
+ * 只警告不中斷，因為有些檔案（`e2e-stage2-fixes.cjs`）會自己 spawn
+ * 伺服器、刻意用別的埠。那些檔案以「有 spawn(process.execPath)」
+ * 辨識並跳過 —— 寧可漏報，也不要誤報到讓人開始忽略這個警告。
+ */
+function auditPorts(files) {
+  const selfHosted = (src) => /spawn\(\s*process\.execPath/.test(src);
+  /* ⚠ 必須先剝掉註解再掃，否則會把「為什麼從 5610 改成 5177」這種
+     說明文字裡的舊埠號當成真的連線目標 —— 那正是我這次踩到的
+     假陽性：e2e-chart-sub.cjs 與 e2e-merged-chart.mjs 都已經改成
+     5177，但兩支的檔頭都留著舊埠號的解說，於是被誤報。
+     一個「會對正確程式碼報錯」的稽核，比沒有稽核更糟：
+     它會訓練人忽略警告。 */
+  const stripComments = (src) => src
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')   // 區塊註解
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1 '); // 行註解（避開 http:// 的 //）
+  const problems = [];
+  for (const rel of files) {
+    const abs = path.join(ROOT, rel);
+    if (!fs.existsSync(abs)) continue;
+    const raw = fs.readFileSync(abs, 'utf8');
+    if (selfHosted(raw)) continue;
+    const src = stripComments(raw);
+    const found = new Set();
+    const re = /(?:127\.0\.0\.1|localhost)[:/'"]*?(\d{4,5})/g;
+    let m;
+    while ((m = re.exec(src))) found.add(Number(m[1]));
+    const pm = src.match(/PORT\s*\|\|\s*(\d{4,5})/);
+    if (pm) found.add(Number(pm[1]));
+    const bad = [...found].filter((p) => !PORTS.includes(p));
+    if (bad.length) problems.push(`${rel} → ${bad.join('、')}`);
+  }
+  if (problems.length) {
+    console.log('\n⚠ 埠號稽核：以下檔案會連到 PORTS 沒有涵蓋的埠，可能永遠紅：');
+    problems.forEach((p) => console.log(`   - ${p}`));
+    console.log(`   PORTS = ${PORTS.join('、')}`);
+    console.log('   若該檔自己 spawn 伺服器可忽略；否則把它的預設埠改成清單內的埠。\n');
+  }
+  return problems;
+}
+
 const started = [];
 let shuttingDown = false;
 
@@ -324,6 +377,10 @@ function runOne(rel) {
 
 (async () => {
   const files = process.argv.slice(2).length ? process.argv.slice(2) : DEFAULT_E2E;
+
+  /* 開伺服器之前先稽核埠號 —— 順序很重要：稽核要能在
+     「跑手自己補了伺服器、測試看起來有救」之前就把矛盾指出來。 */
+  auditPorts(files);
 
   console.log('啟動 e2e 前置伺服器');
   let ownedPorts;

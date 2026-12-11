@@ -882,6 +882,15 @@
     /* 標題改成這一檔的名稱（回饋 #16），與期間漲跌幅同批處理：
        兩者都只依賴 data.meta，放在一起可以避免先後不一致。 */
     renderChartTitle(data);
+    /*
+     * 手動畫線要跟著換檔（WB-20261210-01）。
+     *
+     * 必須在 render()／drawChart 之前載入：畫線是在 drawChart 裡畫的，
+     * 若晚一步載入，換檔後的頭幾幀會是「新股票 + 上一檔的畫線」——
+     * 那條線畫在合理的價位上，畫面看起來完全正常，但那是別檔的線。
+     * 這是本專案最常見的一類 bug：資料合理、位置合理、就是錯的。
+     */
+    loadDrawings(data.meta.symbol);
     if (data.assumedMarket === 'HK') {
       $('symbolInput').value = data.meta.symbol;
     }
@@ -3051,6 +3060,9 @@
          副圖不在那張 canvas 裡。漏這一行 → 平移/縮放後副圖
          會停在上一幀的座標系（看起來像慢慢錯開，不會報錯）。 */
       redrawSub();
+      /* 手動畫線同理：它也不在快取的底圖裡。少了這一行，
+         hover 一次線就消失（因為 hover 走的正是這條早退分支）。 */
+      paintDrawings(ctx);
       drawHoverCrosshair(ctx, baseCache.geom);
       /* 圖例也要在早退分支補畫。
          原本這裡直接 return，renderLegend() 只在重建基礎層時被叫到，
@@ -3060,6 +3072,12 @@
          停在最後一次寫入的版本。使用者看到的是「圖上沒點，圖例卻寫
          '重要消息'」。補上這一行，圖例才真的跟著 state 走。 */
       renderLegend(d, baseCache.maSeries || []);
+      /* 讀數列也要在早退分支更新（WB-20261210-01）。
+         游標離開圖表時 hoverIndex 被清空 → drawChart() 走這條快取命中
+         分支 → 若不在這裡補，讀數列會永遠停在「最後一次 hover 的那根」，
+         而圖上已經沒有十字線了。這種「數字還在、對應的游標卻不見了」
+         比讀數列空白更難察覺。 */
+      syncOhlcvDefault();
       return;
     }
 
@@ -3095,8 +3113,17 @@
          那會讓 baseCache 的 key 必須包含新聞資料，否則切換標的後
          會沿用上一檔的新聞標記 —— 圖上出現別檔的新聞，而且不報錯。 */
     drawNewsLayer(ctx, full, viewStart, viewCount);
+    /* 手動畫線畫在消息層之後、十字線之前：
+       畫線是「使用者自己的註記」，應該壓在資料標記之上；
+       但十字準線游標必須永遠在最上層，否則滑到線附近時
+       游標會被蓋住，看起來像「滑鼠不見了」。 */
+    paintDrawings(ctx);
     drawHoverCrosshair(ctx, state.chartGeom);
-
+    /* 沒有 hover 時，讀數列顯示「最新一根」——這是規格 §4.3 的預設值：
+       「預設顯示最新一根 K 線資訊，游標移動時即時更新」。
+       放在這裡（兩條繪製路徑的共同出口）而不是 hover 裡，
+       才不會出現「剛載入完那一格是空的」。 */
+    syncOhlcvDefault();
     renderLegend(d, maSeries);
     renderTrendStats();
     renderPeakStats();
@@ -7821,6 +7848,241 @@
     }
   }
 
+  /* ==================== 手動畫線（WB-20261210-01 · P0）==================== */
+
+  /**
+   * 畫線狀態。
+   *
+   * 為什麼狀態放在 app.js 而不是 chart-draw.js：
+   *   畫線的「工具選擇」同時決定左鍵要做什麼（平移 / 框選 / 畫線），
+   *   而那個仲裁已經在 bindChartInteraction 的 mousedown 裡。
+   *   狀態放在同一個地方，仲裁條件才不會兩處各寫一份 ——
+   *   本專案已經吃過「兩邊條件不一致」的虧（見手勢分工那段註解）。
+   *
+   * pending 是「這次畫線已經收到但還沒湊齊的點」：
+   *   水平線／文字 → 1 點即完成，pending 幾乎是暫存的
+   *   趨勢線／矩形   → 收第 2 點才成立
+   *   平行線         → 收第 3 點才成立
+   */
+  var drawState = {
+    tool: 'cursor',
+    color: null,        /* null = 用 COLORS[0] */
+    pending: [],
+    selectedId: null,
+    symbol: null,
+    items: []
+  };
+
+  function drawColor() {
+    if (drawState.color) return drawState.color;
+    return (window.ChartDraw && window.ChartDraw.COLORS[0]) || '#2563eb';
+  }
+
+  /** 換標的時重載該檔的畫線。刻意不自動繪製 —— 由 drawChart 負責。 */
+  function loadDrawings(symbol) {
+    if (!window.SA || !SA.chartDraw) { drawState.items = []; return; }
+    drawState.symbol = symbol || null;
+    drawState.pending = [];
+    drawState.selectedId = null;
+    drawState.items = symbol ? SA.chartDraw.load(symbol) : [];
+  }
+
+  function persistDrawings() {
+    if (!window.SA || !SA.chartDraw || !drawState.symbol) return false;
+    return SA.chartDraw.save(drawState.symbol, drawState.items);
+  }
+
+  /**
+   * 把目前這檔的畫線畫到主圖上。
+   *
+   * 由 drawChart 的兩條路徑各自呼叫一次（快取命中 / 重建底圖）。
+   * 少任何一條，線都會在特定操作後消失 —— 而且不會報錯。
+   */
+  function paintDrawings(ctx) {
+    if (!window.SA || !SA.chartDraw) return;
+    if (!state.chartGeom) return;
+    if (!drawState.items.length && !drawState.pending.length) return;
+
+    var geom = state.chartGeom;
+    SA.chartDraw.paint(ctx, geom, drawState.items, { selectedId: drawState.selectedId });
+
+    /* 未完成的畫線：把已點的點連成預覽線，讓使用者知道系統收到了 */
+    if (drawState.pending.length) {
+      ctx.save();
+      ctx.strokeStyle = drawColor();
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.5;
+      if (drawState.tool === 'rect' && drawState.pending.length === 1) {
+        var p0 = SA.chartDraw.toPixel(geom, drawState.pending[0]);
+        if (p0) {
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(p0.x, p0.y, 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (drawState.pending.length >= 2) {
+        var segs = [];
+        for (var i = 0; i < drawState.pending.length; i++) {
+          var pp = SA.chartDraw.toPixel(geom, drawState.pending[i]);
+          if (pp) segs.push(pp);
+        }
+        if (segs.length >= 2) {
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(segs[0].x, segs[0].y);
+          for (var k = 1; k < segs.length; k++) ctx.lineTo(segs[k].x, segs[k].y);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /** 主圖 canvas 上的座標 → 資料座標 */
+  function drawPointFromEvent(cv, ev) {
+    if (!window.SA || !SA.chartDraw || !state.chartGeom) return null;
+    var r = cv.getBoundingClientRect();
+    /* CSS 像素 → 畫布內部像素的比例。dpr 已在 geom 的 xOf/yOf 內處理，
+       但 getBoundingClientRect 給的是 CSS px，需先換算成繪圖座標系。 */
+    var W = cv.width, H = cv.height;
+    if (!W || !H || !r.width || !r.height) return null;
+    var x = (ev.clientX - r.left) * (W / r.width);
+    var y = (ev.clientY - r.top) * (H / r.height);
+    return SA.chartDraw.toData(state.chartGeom, x, y);
+  }
+
+  /**
+   * 收一個畫線的點。回傳 true 表示「這一擊被畫線吃掉了」，
+   * 呼叫端（mousedown 仲裁）據此跳過平移。
+   */
+  function drawTakePoint(cv, ev) {
+    if (!window.SA || !SA.chartDraw) return false;
+    var need = SA.chartDraw.pointsNeeded(drawState.tool);
+    if (!need) return false;
+
+    var pt = drawPointFromEvent(cv, ev);
+    if (!pt) return false;
+
+    drawState.pending.push({ time: pt.time, price: pt.price });
+
+    if (drawState.pending.length < need) {
+      /* 還沒湊齊：先畫預覽，提示「已收到 N/need 點」 */
+      drawChart();
+      setStatus('已取第 ' + drawState.pending.length + ' 點（共需 ' + need + ' 點）');
+      return true;
+    }
+
+    /* 湊齊了 → 這才是真正要存的一筆 */
+    if (drawState.tool === 'text') {
+      var txt = window.prompt('文字註釋（最多 40 字）', '');
+      if (txt === null) {           /* 使用者取消 → 整筆丟棄 */
+        drawState.pending = [];
+        drawChart();
+        return true;
+      }
+      txt = String(txt).slice(0, (window.ChartDraw.TEXT_MAX || 40));
+      if (!txt) { drawState.pending = []; drawChart(); return true; }
+    }
+
+    var raw = {
+      id: window.ChartDraw.newId(),
+      tool: drawState.tool,
+      points: drawState.pending.slice(0, need),
+      color: drawColor()
+    };
+    if (drawState.tool === 'text') raw.text = txt;
+
+    var item = window.ChartDraw.normalizeItem(raw);
+    drawState.pending = [];
+    if (!item) { drawChart(); return true; }
+
+    drawState.items.push(item);
+    if (!persistDrawings()) {
+      setStatus('畫線存不進本機儲存（可能是隱私模式）');
+    } else {
+      setStatus('已加入' + (window.ChartDraw.TOOL_BY_ID[item.tool] || {}).label);
+    }
+    drawChart();
+    return true;
+  }
+
+  /** 點擊選取既有的線（游標模式下） */
+  function drawTrySelect(cv, ev) {
+    if (!window.SA || !SA.chartDraw || !state.chartGeom) return false;
+    if (!drawState.items.length) return false;
+    var r = cv.getBoundingClientRect();
+    var W = cv.width, H = cv.height;
+    if (!W || !r.width) return false;
+    var x = (ev.clientX - r.left) * (W / r.width);
+    var y = (ev.clientY - r.top) * (H / r.height);
+    var idx = SA.chartDraw.hitTest(state.chartGeom, drawState.items, x, y, 7);
+    if (idx < 0) {
+      if (drawState.selectedId) { drawState.selectedId = null; drawChart(); }
+      return false;
+    }
+    drawState.selectedId = drawState.items[idx].id;
+    setStatus('已選取畫線（按 Delete 刪除）');
+    drawChart();
+    return true;
+  }
+
+  function drawDeleteSelected() {
+    if (!drawState.selectedId) return false;
+    var before = drawState.items.length;
+    drawState.items = drawState.items.filter(function (it) {
+      return it.id !== drawState.selectedId;
+    });
+    drawState.selectedId = null;
+    if (drawState.items.length !== before) {
+      persistDrawings();
+      setStatus('已刪除選取的畫線');
+      drawChart();
+      return true;
+    }
+    return false;
+  }
+
+  /** 切換畫線工具（由左欄工具鈕呼叫） */
+  function setDrawTool(id) {
+    if (!window.SA || !SA.chartDraw) return;
+    var t = SA.chartDraw.tool(id);
+    if (!t) return;
+    drawState.tool = t.id;
+    drawState.pending = [];
+    drawState.selectedId = null;
+
+    /* 畫線模式與 AI 框選互斥：切到任何畫線工具時，先把框選工具關掉。
+       不這樣做的話，左鍵會同時被兩邊認領 —— 實際結果是框選贏
+       （pointerdown 比 mousedown 早），使用者會覺得「畫線壞了」。 */
+    if (t.points > 0 && window.SA.rangeAnalysis
+        && typeof SA.rangeAnalysis.isToolOn === 'function'
+        && SA.rangeAnalysis.isToolOn()
+        && typeof SA.rangeAnalysis.setTool === 'function') {
+      SA.rangeAnalysis.setTool(false);
+    }
+
+    var cv = document.getElementById('priceChart');
+    if (cv) cv.style.cursor = t.points > 0 ? 'crosshair' : '';
+    syncDrawButtons();
+    drawChart();
+    if (t.points > 0) {
+      setStatus(t.label + '：在圖上點 ' + t.points + ' 個點');
+    }
+  }
+
+  /** 工具鈕的選中態 */
+  function syncDrawButtons() {
+    var bar = document.getElementById('drawTools');
+    if (!bar) return;
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-draw-tool]'), function (b) {
+      b.classList.toggle('is-on', b.getAttribute('data-draw-tool') === drawState.tool);
+    });
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-draw-color]'), function (b) {
+      var c = b.getAttribute('data-draw-color');
+      b.classList.toggle('is-on', c === drawColor());
+    });
+  }
+
   /** 依「目前開了哪些副圖」更新快速晶片的可用狀態 */
   function syncSubButtons() {
     var bar = $('subChartBar');
@@ -8886,6 +9148,98 @@
    * 提示框裡的完整時間。
    * 盤中（小時線與分鐘級）帶時刻，其餘沿用原本的 YYYY/M/D（不改變既有外觀）。
    */
+  /**
+   * 固定 OHLCV 讀數列（WB-20261210-01 · P0 · 規格 §4.3）。
+   *
+   * ── 為什麼要記 last 狀態，而不是每次都寫 ──────────────────────
+   * hover 是最高頻的路徑（60～1000Hz，已用 rAF 節流但仍可能每幀一次）。
+   * 若每次都 textContent = ...，等於每幀產生 8 次字串比對 + 8 次
+   * 可能觸發重排的寫入。這正是工單 §2 第 3 項明令要避免的事：
+   * 「不得觸發 hover 每幀重寫 #chartLegend」——
+   * 讀數列是同一類節點，用同一條紀律處理：
+   *   ① 索引沒變 → 直接 return（最常見的情況）
+   *   ② 索引變了 → 只寫值真的不同的那幾格
+   *   ③ 永遠不碰 #chartLegend
+   *
+   * ── 為什麼用 textContent 而不是 innerHTML ────────────────────
+   * 這裡的數字全部來自 API，理論上安全；但 innerHTML 會重建子節點，
+   * 讓上面的 <b> 標籤每次都被丟掉重造。textContent 只換文字，
+   * 不動結構，也不會有 XSS 面。
+   */
+  var ohlcvLast = { idx: -1, sym: '' };
+
+  /**
+   * 沒有 hover 時把讀數列填成「最新一根」。
+   * 為什麼需要這支：規格 §4.3 要求預設就有內容，而使用者一開啟圖表
+   * 是不會立刻移動滑鼠的 —— 那時 #ohlcvRow 應該已經有數字，
+   * 否則看起來像「這個功能沒做」。
+   */
+  function syncOhlcvDefault() {
+    if (state.hoverIndex != null && state.hoverIndex >= 0) return;
+    var g = state.chartGeom;
+    if (!g) return;
+    /*
+     * 為什麼用 g.full 而不是 g.series：
+     *   g.series 是**本幀畫出來的可視區段**（viewStart 起算）。
+     *   若使用者把視窗拉到 3 個月前，「g.series 的最後一根」是
+     *   那個區段的末端，而不是真正的最新交易日。
+     *   規格 §4.3 要的是「最新一根 K 線資訊」——那是 g.full 的末筆。
+     *   用 series 會出現「明明在看最新資料，讀數列卻寫著半年前的收盤」，
+     *   而且數字本身完全合理，看不出錯。
+     */
+    var full = g.full;
+    if (!full || !full.length) return;
+    var last = full.length - 1;
+    var b = full[last];
+    if (!b) return;
+    var chg = b.o ? ((b.c - b.o) / b.o) * 100 : 0;
+    /* 用負數索引代表「預設值」，與 hover 的正整數索引區分：
+       hover 到最後一根（idx = last）與預設顯示最後一根，
+       內容相同但來源不同，兩者都該允許各寫一次。 */
+    updateOhlcvRow(-1 - last, b, chg, true);
+  }
+
+  function updateOhlcvRow(idx, bar, chg, force) {
+    var row = document.getElementById('ohlcvRow');
+    if (!row || !bar) return;
+
+    var sym = (state.data && state.data.meta && state.data.meta.symbol) || '';
+    /* ① 同一根、同一檔 → 什麼都不做（絕大多數的 hover 移動都在這裡結束） */
+    if (!force && idx === ohlcvLast.idx && sym === ohlcvLast.sym) return;
+    ohlcvLast.idx = idx;
+    ohlcvLast.sym = sym;
+
+    function put(id, text) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      /* ② 只寫真的不同的那一格 */
+      if (el.textContent !== text) el.textContent = text;
+    }
+
+    put('ohlcvSym', sym || '—');
+    put('ohlcvDate', fullTimeLabel(new Date(bar.t)));
+    put('ohlcvO', fmt(bar.o));
+    put('ohlcvH', fmt(bar.h));
+    put('ohlcvL', fmt(bar.l));
+    put('ohlcvC', fmt(bar.c));
+    put('ohlcvPct', pct(chg, 2));
+    put('ohlcvVol', fmtInt(bar.v));
+
+    /* 漲跌上色：台／港／陸慣例＝漲紅跌綠。
+       只在有變化時改 class，避免每幀都動 classList。 */
+    var pctEl = document.getElementById('ohlcvPct');
+    if (pctEl) {
+      var want = chg > 0 ? 'is-up' : (chg < 0 ? 'is-down' : '');
+      if (pctEl.className.indexOf('is-up') >= 0) {
+        if (want !== 'is-up') pctEl.className = 'ohlcv-v' + (want ? ' ' + want : '');
+      } else if (pctEl.className.indexOf('is-down') >= 0) {
+        if (want !== 'is-down') pctEl.className = 'ohlcv-v' + (want ? ' ' + want : '');
+      } else if (want) {
+        pctEl.className = 'ohlcv-v ' + want;
+      }
+    }
+  }
+
   function fullTimeLabel(dt) {
     if (!dt || isNaN(dt.getTime())) return '';
     var ymd = dt.getFullYear() + '/' + (dt.getMonth() + 1) + '/' + dt.getDate();
@@ -8954,6 +9308,10 @@
       var b = g.series[idx];
       var dt = new Date(b.t);
       var chg = b.o ? ((b.c - b.o) / b.o) * 100 : 0;
+      /* 固定讀數列（WB-20261210-01 · P0）。放在 head 之前算：
+         它是「永遠看得到的那一行」，就算 tooltip 被手指擋住
+         或跑出畫面，OHLC 仍然可讀。 */
+      updateOhlcvRow(idx, b, chg);
       var head = '<strong>' + fullTimeLabel(dt) + '</strong>　'
         + '開 ' + fmt(b.o) + '　高 ' + fmt(b.h) + '　'
         + '低 ' + fmt(b.l) + '　收 ' + fmt(b.c) + '　'
@@ -9134,12 +9492,20 @@
     cv.addEventListener('mousedown', function (e) {
       if (e.button !== 0) return;
       /*
-       * 手勢分工（WB-20261206-02 · R3-B 改版）。
+       * 手勢分工（WB-20261206-02 · R3-B 改版；WB-20261210-01 加入畫線）。
        *
+       *   畫線工具開啟        → 左鍵＝落點（吃掉，不平移不框選）  ← 最高優先
+       *   游標模式 + 點到線    → 左鍵＝選取該線
        *   工具關閉 · 無 Shift  → 左鍵拖曳＝平移        ← 預設
        *   工具關閉 · 有 Shift  → 左鍵拖曳＝框選（讓給 range-analysis）
        *   工具開啟 · 無 Alt    → 左鍵拖曳＝框選（讓給 range-analysis）
        *   工具開啟 · 有 Alt    → 左鍵拖曳＝平移
+       *
+       * ── 為什麼畫線排在最前面 ────────────────────────────
+       * 使用者的意圖已經用「選了某個畫線工具」明確表達了。
+       * 若還讓平移或框選先跑，會出現「點一下圖表就滑走」的錯覺，
+       * 而畫線永遠畫不出來。三者的互斥必須在**同一個**判斷點做，
+       * 分散判斷必然出現「畫線時圖表也在平移」。
        *
        * ── 為什麼預設改成平移 ──────────────────────────────
        * 看盤時最常做的是「把圖往前後推一點」，框選是要先想好問題的
@@ -9152,6 +9518,22 @@
        * 直接回 false（不安靜跳提示），才會輪到這裡接管平移。
        * 兩邊的條件必須一致，改一邊就要改另一邊。
        */
+      /* ① 畫線工具開啟 → 這一擊屬於畫線 */
+      if (window.ChartDraw && SA.chartDraw && SA.chartDraw.pointsNeeded(drawState.tool) > 0) {
+        if (drawTakePoint(cv, e)) { e.preventDefault(); return; }
+      }
+      /* ② 游標模式下，點到既有的線 → 選取（不平移） */
+      if (window.ChartDraw && SA.chartDraw && drawState.selectedId !== null
+          && drawTrySelect(cv, e)) {
+        e.preventDefault();
+        return;
+      }
+      if (window.ChartDraw && SA.chartDraw && drawState.items.length
+          && drawState.tool === 'cursor' && drawTrySelect(cv, e)) {
+        e.preventDefault();
+        return;
+      }
+      /* ③ 其餘交給既有的平移／框選仲裁 */
       var toolOn = !!(window.SA && SA.rangeAnalysis
         && typeof SA.rangeAnalysis.isToolOn === 'function'
         && SA.rangeAnalysis.isToolOn());
@@ -9802,12 +10184,30 @@
      * 但**主圖重繪時一定要把 geom 推給副圖**，否則平移後副圖會停在
      * 上一幀的座標系，看起來像「副圖跟主圖慢慢錯開」。
      */
+    /*
+     * 手動畫線模組掛載（WB-20261210-01 · P0）。
+     *
+     * ── 為什麼要另外掛 SA.chartDraw，而不是直接用 window.ChartDraw ──
+     * 這是本專案的既有慣例（chartNav 也是 SA.chartNav）：
+     * 全域 window.X 是「這個檔案載入了」，SA.X 是「這個功能已就緒」。
+     * 兩者混用會出現最難查的一種 bug —— 檔案載入了、但初始化沒跑，
+     * 於是 typeof 守衛全部放行，實際呼叫卻什麼都不做。
+     *
+     * ── 為什麼不 mount 任何 DOM ──
+     * 畫線**沒有自己的容器**：它畫在主圖 #priceChart 上，
+     * 事件也由 bindChartInteraction 統一仲裁（左鍵要同時服務平移／
+     * 框選／畫線，只能有一個地方決定）。所以這裡只是把模組
+     * 提升到 SA，不建立任何新節點。
+     */
+    if (window.ChartDraw) {
+      SA.chartDraw = window.ChartDraw;
+    }
+
     var subStackHost = $('subChartStack');
     if (subStackHost && window.ChartSub && window.ChartSub.Stack) {
       SA.chartSub = window.ChartSub.Stack.mount(subStackHost, function () {
         syncSubButtons();
       });
-
       /* 開啟 / 關閉 / 調序 / 改參數：全部走委派 */
       subStackHost.addEventListener('click', function (ev) {
         var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sub-act]') : null;
@@ -9854,6 +10254,89 @@
       syncSubButtons();
       redrawSub();
     }
+
+    /* ---------------- 手動畫線工具列（WB-20261210-01 · P0）----------------
+     *
+     * 用事件委派而不是逐顆綁：這組按鈕不會被 innerHTML 重寫，
+     * 但顏色鈕有 5 顆、工具鈕有 6 顆，逐顆綁等於 11 個監聽器，
+     * 而且之後加工具就要記得加監聽（漏了就「按了沒反應」）。
+     * 委派只有一個入口，加按鈕不必改 JS。
+     */
+    function bindDrawTools() {
+      var bar = $('drawTools');
+      if (!bar) return;
+
+      /* ── 手機／平板的畫線工具收合鈕（規格 §5.1「預設收合」）─────
+         狀態放在 <html data-draw-open>，CSS 的預設值是「收合」。
+         不把狀態存在 JS 變數裡是刻意的：
+           · CSS 預設收合 → JS 還沒執行時就已經是收合的，不會 FOUC；
+           · 若反過來（CSS 預設展開、JS 執行時才收合），JS 載入前
+             那一瞬間圖表頭會是 417px，e2e 剛好在那時量就會誤判。
+         ⚠ 這顆鈕在桌機是 display:none，但監聽器照綁 —— 成本是 0，
+           而且視窗由窄拉寬時不需重新綁定。 */
+      var toggle = $('drawToggle');
+      if (toggle) {
+        toggle.addEventListener('click', function () {
+          var root = document.documentElement;
+          var open = root.getAttribute('data-draw-open') === '1';
+          if (open) root.removeAttribute('data-draw-open');
+          else root.setAttribute('data-draw-open', '1');
+          toggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+        });
+      }
+
+      bar.addEventListener('click', function (ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest('[data-draw-tool]') : null;
+        if (t) {
+          setDrawTool(t.getAttribute('data-draw-tool'));
+          return;
+        }
+        var c = ev.target && ev.target.closest ? ev.target.closest('[data-draw-color]') : null;
+        if (c) {
+          drawState.color = c.getAttribute('data-draw-color');
+          syncDrawButtons();
+          /* 已選取的線換色：這是使用者最自然的期待
+             （選了一條線、點另一色 = 改它的顏色） */
+          if (drawState.selectedId) {
+            var hit = null;
+            for (var i = 0; i < drawState.items.length; i++) {
+              if (drawState.items[i].id === drawState.selectedId) { hit = drawState.items[i]; break; }
+            }
+            if (hit) {
+              hit.color = drawState.color;
+              persistDrawings();
+              drawChart();
+            }
+          }
+          return;
+        }
+        var clr = ev.target && ev.target.closest ? ev.target.closest('#drawClear') : null;
+        if (clr) {
+          if (!drawState.items.length) { setStatus('本股沒有畫線'); return; }
+          if (!window.confirm('清除本股所有畫線（' + drawState.items.length + ' 筆）？')) return;
+          drawState.items = [];
+          drawState.selectedId = null;
+          persistDrawings();
+          drawChart();
+          setStatus('已清除本股畫線');
+        }
+      });
+
+      /* Delete / Backspace 刪除選取的線。
+         綁在 document 上並排除輸入框 —— 否則使用者在搜尋框按 Backspace
+         刪一個字，畫線會被一起刪掉。 */
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Delete' && ev.key !== 'Backspace') return;
+        if (!drawState.selectedId) return;
+        var t = ev.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+        if (drawDeleteSelected()) ev.preventDefault();
+      });
+
+      syncDrawButtons();
+    }
+
+    bindDrawTools();
 
     /* ---------------- 時間區間切換 ----------------
      *
