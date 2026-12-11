@@ -15034,3 +15034,91 @@ body.cg-open { overflow: hidden; }
     overflow-y: hidden;
   }
 }
+
+/* ════════════════════════════════════════════════════════════════════
+   v1.0.96 · 看盤工作台「上下兩區各自獨立」（工單 WB-20261211-01）
+   ════════════════════════════════════════════════════════════════════
+
+   問題：v1.0.95 把上區（主圖）寫成 `flex: 0 0 68%`，而 68% 是
+   相對 #railCenter；railCenter 又被 .wrap 的 100vh 殼鎖住。
+   於是「上區變高」數學上必然等於「下艙變矮」——
+   1440×900 實測下艙只剩 224px，而「技術」分頁內容有 4,923px，
+   可視率 4.5%：有捲軸、看起來有東西，實際等於看不到。
+
+   修法：打破 100vh 的殼，讓上下兩區各自持有高度。
+     · 上區  #cockpitChart → cockpit.js 的 applyZone() 寫入固定 px
+     · 下區  #cockpitDock  → flex:0 0 auto + 420px 自身高度，
+                             內容更長就自己捲，不再被上區比例牽動
+     · 殼    .wrap / .workbench / .rail-center → 內容撐高，
+             超出視窗就整頁捲動
+
+   ⚠ 這段必須在 .wrap / .rail-center / .ck-chart-zone / .ck-dock
+     的原始定義「之後」，否則同特異度會被靜默蓋掉。
+     本專案已多次踩到這個順序陷阱（見 13591、13485 行同類註解），
+     所以一律放在檔尾，並在原處留指標。
+
+   ⚠ 手機（≤820px）完全不受影響：那裡的 body 沒有 .is-cockpit，
+     所有規則都掛在 body.is-cockpit 之下。
+   ════════════════════════════════════════════════════════════════════ */
+@media (min-width: 1181px) {
+
+  /* 殼：容許整頁捲動 */
+  body.is-cockpit { overflow: auto; }
+
+  body.is-cockpit .wrap {
+    height: auto !important;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  body.is-cockpit .workbench {
+    height: auto !important;
+    min-height: 0;
+    align-items: start;
+  }
+
+  body.is-cockpit .rail-center {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  /* ── 上區：高度由 applyZone() 以 px 決定，不許被壓縮 ── */
+  body.is-cockpit .ck-chart-zone {
+    flex: 0 0 auto;
+    min-height: 320px;
+    overflow: hidden;
+  }
+
+  /* 工單要求分頁列「高度 ≥ 40px」。桌面實測 39px（padding 3px×2
+     ＋按鈕 29px ＋邊框 2px），差 1px 就沒達標。補到 4px → 41px。
+     只加在 cockpit 下：手機那個 58px 是既有的觸控尺寸，
+     沒有理由跟著動（動了就是無謂的視覺回歸）。 */
+  body.is-cockpit .sub-tabs { padding: 4px; }
+
+  /* ── 下區：自己的高度，自己捲 ──────────────────────────
+     420px 約一屏的 47%，足以同時看到分頁列 + 兩三張卡。
+     上限 70vh 避免在超高視窗上把下區拉得太空。 */
+  body.is-cockpit .ck-dock {
+    flex: 0 0 auto;
+    height: 420px;
+    min-height: 320px;
+    max-height: 70vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 24px;
+  }
+
+  /* ── 側欄貼齊視窗頂端 ─────────────────────────────────
+     整頁可捲之後，側欄若跟著捲走，使用者往下看報告時
+     右邊的股指列就消失了。 */
+  body.is-cockpit .ck-tools,
+  body.is-cockpit #railRight {
+    position: sticky;
+    top: 8px;
+    align-self: start;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}

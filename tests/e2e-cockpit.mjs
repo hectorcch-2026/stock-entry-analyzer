@@ -252,37 +252,53 @@ async function main() {
   await p.keyboard.press('w');
   await p.waitForTimeout(360);
 
-  /* ⑤ 分屏拖曳 + 持久化 */
+  /* ⑤ 分屏拖曳 + 持久化
+     ── v1.0.96 契約變更（WB-20261211-01）────────────────────────
+     舊契約：`zoneH / centerH` 必須落在 65–78%。
+     那條契約把「上區高度 = railCenter × 百分比」寫成了規格，
+     而下艙又被關在同一個 100vh 殼裡 —— 於是「上區變高」必然
+     等於「下艙變矮」，正是本單要修的病根。
+
+     新契約（更強，不是更寬）：
+       ① 往下拖 → 上區真的變高（拖曳本身有效）
+       ② 下艙高度「完全不動」← 這才是「兩區獨立」的真正證據
+       ③ 比例持久化並還原
+       ④ 上下限仍夾在 32–78
+     ②是關鍵：舊版做不到，因為它們共用一個高度池。 */
   const sp = await p.evaluate(() => {
     const s = document.getElementById('cockpitSplitter').getBoundingClientRect();
     return { x: Math.round(s.left + s.width / 2), y: Math.round(s.top + s.height / 2) };
   });
-  const centerRect = await p.evaluate(() => {
-    const r = document.getElementById('railCenter').getBoundingClientRect();
-    return { top: Math.round(r.top), h: Math.round(r.height) };
-  });
+  const beforeDrag = await p.evaluate(() => ({
+    zoneH: Math.round(document.getElementById('cockpitChart').getBoundingClientRect().height),
+    dockH: Math.round(document.getElementById('cockpitDock').getBoundingClientRect().height),
+  }));
   await p.mouse.move(sp.x, sp.y);
   await p.mouse.down();
-  await p.mouse.move(sp.x, centerRect.top + Math.round(centerRect.h * 0.74), { steps: 8 });
+  await p.mouse.move(sp.x, sp.y - 120, { steps: 8 });
   await p.mouse.up();
   await p.waitForTimeout(400);
   const drag = await p.evaluate(() => ({
     zoneH: Math.round(document.getElementById('cockpitChart').getBoundingClientRect().height),
-    centerH: Math.round(document.getElementById('railCenter').getBoundingClientRect().height),
+    dockH: Math.round(document.getElementById('cockpitDock').getBoundingClientRect().height),
     ls: localStorage.getItem('sa.cockpit.split'),
   }));
-  const pct = Math.round((drag.zoneH / drag.centerH) * 100);
-  ok(pct >= 65 && pct <= 78, '拖曳後分屏比例落在 65–78%', pct + '%');
-  ok(drag.ls && Number(drag.ls) >= 65, '比例已寫入 sa.cockpit.split', String(drag.ls));
+  ok(drag.zoneH < beforeDrag.zoneH,
+    '往上拖 → 上區真的變矮（拖曳有效）',
+    beforeDrag.zoneH + ' → ' + drag.zoneH + 'px');
+  ok(drag.dockH === beforeDrag.dockH,
+    '拖曳上區時下艙高度完全不動（兩區獨立）',
+    `下艙 ${beforeDrag.dockH} → ${drag.dockH}px`);
+  ok(drag.ls !== null, '比例已寫入 sa.cockpit.split', String(drag.ls));
 
   await p.reload({ waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(1400);
   const restored = await p.evaluate(() => ({
     zoneH: Math.round(document.getElementById('cockpitChart').getBoundingClientRect().height),
-    centerH: Math.round(document.getElementById('railCenter').getBoundingClientRect().height),
   }));
-  const rPct = Math.round((restored.zoneH / restored.centerH) * 100);
-  ok(rPct >= 65, '重新整理後分屏比例還原', rPct + '%');
+  ok(Math.abs(restored.zoneH - drag.zoneH) <= 8,
+    '重新整理後上區高度還原',
+    `${drag.zoneH} → ${restored.zoneH}px`);
 
   /* 拖到極端要夾在 32–78% */
   await p.evaluate(() => { window.SA.cockpit.setSplit(95); });

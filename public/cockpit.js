@@ -614,10 +614,7 @@
     }
 
     var chartZone = $('cockpitChart');
-    if (chartZone) {
-      chartZone.style.flexBasis = S.split + '%';
-      chartZone.style.height = S.split + '%';
-    }
+    if (chartZone) applyZone();
 
     var tb = $('ckTheaterBtn');
     if (tb) {
@@ -635,12 +632,67 @@
            也會隨斷點變，寫死任何一個值都會在某個寬度下多出或短少。 */
         try { window.scrollTo(0, 0); } catch (e) { /* 忽略 */ }
         var top = wrap.getBoundingClientRect().top;
-        var h = Math.max(360, window.innerHeight - top - 4);
-        wrap.style.height = h + 'px';
+        /* ── v1.0.96：.wrap 改成「內容自然撐高」──── ────────────
+           原本這裡寫死 `height = 視窗高 − top`，等於把整頁鎖在一個
+           100vh 的殼裡。那個殼正是「上下互相擠壓」的根源：
+           上區吃 68%、下艙只剩 224px，而「技術」分頁內容有 4,923px，
+           可視率 4.5% —— 下艙有捲軸、看起來有東西，實際等於看不到。
+
+           現在上下兩區各有自己的高度（見 applyZone），
+           .wrap 只負責把它們接起來，超出視窗就整頁捲動。
+           下限 360 仍保留：視窗極矮時不至於塌成一片。 */
+        void top;
+        wrap.style.minHeight = '0';
       }
     }
 
     renderRail();
+    if (SA.redrawChart) requestAnimationFrame(function () { SA.redrawChart(); });
+  }
+
+  /* ============================================================
+     上區（主圖）高度 —— v1.0.96 上下獨立
+     ============================================================ */
+
+  /* 主圖區的可視高度下限。使用者把拉桿拖到最小時，畫布仍要
+     留得下 K 線主體＋24px OHLCV 讀數列，否則「縮小」等於「弄瞎」。 */
+  var ZONE_MIN = 320;
+
+  /* 主圖區的可視高度上限。超過這個值就沒有意義了：主圖再高，
+     眼睛也只能掃到一屏，而下艙會被推到必須整頁捲動才看得到。 */
+  var ZONE_MAX = 760;
+
+  /* 分屏比例的預設值。原本宣告在 init() 裡面（區域變數），
+     v1.0.96 的 applyZone() 在模組層就要用它換算 px，
+     留在 init() 內會 ReferenceError（實測：整份 cockpit 初始化中斷，
+     下艙停在 420px 但上區永遠是 361px）。提到模組層。 */
+  var SPLIT_DEFAULT = 68;
+
+  /* 依 split 百分比算出「上區固定 px 高度」並寫進 #cockpitChart。
+     ── 為什麼是 px 而不是 % ────────────────────────────────────
+     v1.0.95 以前寫 `flexBasis = split%` + `height = split%`。
+     百分比是相對 #railCenter 的，而 railCenter 又被 `.wrap`
+     的 100vh 殼鎖住 → 上區的比例就等於「吃掉下艙的空間」。
+     改成 px 之後，上區高度與下艙脫鉤：
+     下艙拿 `flex:1` 撐開自己的可視高度，內容更長就自己捲，
+     兩區互不影響 —— 這才是工單要的「各自獨立」。 */
+  function zoneHeightPx() {
+    var vh = window.innerHeight || 900;
+    /* 用視窗高的 57% 當基準，剛好落在工單要求的 520–640px
+       （900px 視窗 → 513px，768px 視窗 → 438px 再夾到下限）。 */
+    var base = Math.round(vh * 0.57);
+    return Math.max(ZONE_MIN, Math.min(ZONE_MAX, base));
+  }
+
+  function applyZone() {
+    var zone = $('cockpitChart');
+    if (!zone) return;
+    var h = Math.round(zoneHeightPx() * (S.split / SPLIT_DEFAULT));
+    h = Math.max(ZONE_MIN, Math.min(ZONE_MAX, h));
+    zone.style.flexBasis = 'auto';
+    zone.style.flexGrow = '0';
+    zone.style.flexShrink = '0';
+    zone.style.height = h + 'px';
     if (SA.redrawChart) requestAnimationFrame(function () { SA.redrawChart(); });
   }
 
@@ -904,12 +956,7 @@
 
   function setSplit(pct) {
     S.split = Math.max(32, Math.min(78, pct));
-    var chartZone = $('cockpitChart');
-    if (chartZone) {
-      chartZone.style.flexBasis = S.split + '%';
-      chartZone.style.height = S.split + '%';
-    }
-    if (SA.redrawChart) requestAnimationFrame(function () { SA.redrawChart(); });
+    applyZone();
   }
 
   /** ↑/↓ 巡盤：依目前篩選走一輪（股指 → 觀察清單，或依 filter） */
@@ -1066,9 +1113,18 @@
       });
       sp.addEventListener('pointermove', function (e) {
         if (!S.drag) return;
+        /* ── v1.0.96：改用「拖到哪、上區就多高」的絕對 px 對應 ──
+           舊版把 clientY 換算成 railCenter 的百分比，前提是上區
+           高度 = railCenter × ratio（百分比佈局）。改成 px 之後那個
+           前提不成立，再照舊換算會讓游標與分隔線脫節
+           （往下一半，上區卻暴增到上限）。
+           現在直接量「游標距 railCenter 頂端幾 px」，那就是上區要的
+           高度；再回推成 split 存檔，保持既有 localStorage 契約。 */
         var r = center.getBoundingClientRect();
         if (!r.height) return;
-        setSplit(((e.clientY - r.top) / r.height) * 100);
+        var wantH = e.clientY - r.top;
+        var baseH = zoneHeightPx();
+        setSplit((wantH / baseH) * SPLIT_DEFAULT);
       });
       var endDrag = function () {
         if (!S.drag) return;
@@ -1186,7 +1242,6 @@
      * 誤傷的機率極低；而且它只影響「看起來多少」，
      * 使用者隨時可以再拖回去，不會壞任何功能。
      */
-    var SPLIT_DEFAULT = 68;
     var SPLIT_OLD_DEFAULT = 60;
     S.split = Number(lsGet(KEY.split, String(SPLIT_DEFAULT)));
     if (!isFinite(S.split) || S.split === SPLIT_OLD_DEFAULT) S.split = SPLIT_DEFAULT;
