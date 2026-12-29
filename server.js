@@ -1028,39 +1028,46 @@ server.listen(PORT, '0.0.0.0', () => {
     if (timer.unref) timer.unref();
     console.log(`[tracker-cron] 追蹤任務定時已啟用，每 ${Math.round(intervalMs / 60000)} 分鐘檢查一次`);
 
-    // 盤中觀察清單到價提醒輪詢（每 15 分鐘檢查一次，內建 24 小時冷卻去重）
+    // 盤中到價提醒與財報倒數輪詢（每 15 分鐘：網站觀察清單＋每人獨立個人提醒與財報預警）
     const alertIntervalMs = 15 * 60 * 1000;
     const alertTimer = setInterval(async () => {
       try {
         const items = watchStore.list();
         const syms = items.filter((it) => it.alert && it.alert.enabled !== false).map((it) => it.symbol);
-        if (!syms.length) return;
-        const quoteBatch = require('./lib/quote-batch');
-        const batch = await quoteBatch.getQuotes(syms);
-        const map = {};
-        for (const qRow of (batch && batch.quotes) || []) {
-          if (qRow && qRow.symbol && Number.isFinite(qRow.price)) {
-            map[String(qRow.symbol).toUpperCase()] = { price: qRow.price, currency: qRow.currency || '' };
+        if (syms.length) {
+          const quoteBatch = require('./lib/quote-batch');
+          const batch = await quoteBatch.getQuotes(syms);
+          const map = {};
+          for (const qRow of (batch && batch.quotes) || []) {
+            if (qRow && qRow.symbol && Number.isFinite(qRow.price)) {
+              map[String(qRow.symbol).toUpperCase()] = { price: qRow.price, currency: qRow.currency || '' };
+            }
+          }
+          const ev = watchlistMod.evaluateAlerts(items, map);
+          if (ev.triggered.length) {
+            if (telegram.isConfigured()) {
+              const lines = ['🔔 盤中到價提醒'];
+              for (const tr of ev.triggered) {
+                lines.push(`• ${tr.symbol}｜${tr.label}：現價 ${tr.price.toFixed(2)}（門檻 ${tr.threshold.toFixed(2)}）`);
+              }
+              await telegram.sendText(lines.join('\n'));
+            }
+            watchStore.markAlertsTriggered(ev.triggered);
+            watchStore.save();
+            console.log(`[alert-cron] 觸發 ${ev.triggered.length} 條網站到價提醒`);
           }
         }
-        const ev = watchlistMod.evaluateAlerts(items, map);
-        if (!ev.triggered.length) return;
-        if (telegram.isConfigured()) {
-          const lines = ['🔔 盤中到價提醒'];
-          for (const tr of ev.triggered) {
-            lines.push(`• ${tr.symbol}｜${tr.label}：現價 ${tr.price.toFixed(2)}（門檻 ${tr.threshold.toFixed(2)}）`);
-          }
-          await telegram.sendMessage(lines.join('\n'));
+        const telegramBot = require('./lib/telegram-bot');
+        const userCheck = await telegramBot.runScheduledChecks();
+        if (userCheck.alertUsers || userCheck.earningsUsers) {
+          console.log(`[alert-cron] 個人提醒通知 ${userCheck.alertUsers} 人／財報預警 ${userCheck.earningsUsers} 人`);
         }
-        watchStore.markAlertsTriggered(ev.triggered);
-        watchStore.save();
-        console.log(`[alert-cron] 觸發 ${ev.triggered.length} 條到價提醒`);
       } catch (e) {
         console.log(`[alert-cron] 檢查失敗：${e.message}`);
       }
     }, alertIntervalMs);
     if (alertTimer.unref) alertTimer.unref();
-    console.log('[alert-cron] 盤中到價提醒輪詢已啟用（每 15 分鐘）');
+    console.log('[alert-cron] 盤中到價提醒與財報預警輪詢已啟用（每 15 分鐘）');
   } else {
     console.log('[tracker-cron] 追蹤任務定時未啟用（ENABLE_INPROCESS_CRON≠1）。'
       + '每日推送依賴訪問觸發；若整天無人開頁，當天不會推送。');

@@ -303,6 +303,62 @@ async function main() {
     }
   });
 
+  await tAsync('T3 每人獨立持倉與到價提醒、按鈕回調、自然語言問股與財報預警去重', async () => {
+    const tmpUsers = path.join(os.tmpdir(), `tg-users-test-${Date.now()}.json`);
+    const prevUsers = process.env.TELEGRAM_USERS_FILE;
+    process.env.TELEGRAM_USERS_FILE = tmpUsers;
+    try {
+      const replies = [];
+      const mockSend = async (txt) => { replies.push(txt); };
+
+      // 解析指令與自然語言股票擷取
+      assert.deepStrictEqual(tgBot.parseAlertArgs('AAPL <=210'), { symbol: 'AAPL', alert: { buyBelow: 210, enabled: true } });
+      assert.deepStrictEqual(tgBot.parseAlertArgs('NVDA >=150'), { symbol: 'NVDA', alert: { takeAbove: 150, enabled: true } });
+      assert.deepStrictEqual(tgBot.extractQuerySymbols('幫我比較 NVDA 和 AMD 還有 0700 誰盈虧比好？'), ['0700.HK', 'NVDA', 'AMD']);
+      assert.strictEqual(tgBot.isNaturalLanguageQuestion('比較 NVDA 和 AMD 誰比較好？'), true);
+
+      // User 1001 設個人持倉與提醒，User 2002 互不干擾
+      await tgBot.handleUpdate({ message: { chat: { id: 1001, type: 'private' }, text: '/buy AAPL 10 200' } }, { sendReply: mockSend });
+      await tgBot.handleUpdate({ message: { chat: { id: 1001, type: 'private' }, text: '/alert AAPL <=210' } }, { sendReply: mockSend });
+      await tgBot.handleUpdate({ message: { chat: { id: 2002, type: 'private' }, text: '/alert NVDA >=140' } }, { sendReply: mockSend });
+
+      await tgBot.handleUpdate({ message: { chat: { id: 1001, type: 'private' }, text: '/my' } }, { sendReply: mockSend, quotesMap: { AAPL: 220 } });
+      assert.ok(replies[replies.length - 1].includes('AAPL') && replies[replies.length - 1].includes('+10.0%'));
+      assert.ok(!replies[replies.length - 1].includes('NVDA'), '個人清單應依 chatId 隔離');
+
+      // Inline button callback: 一鍵套用提醒 & 財報查詢
+      await tgBot.handleUpdate(
+        { callback_query: { id: 'cb1', data: 'act:alert:TSLA:240:225:290', message: { chat: { id: 1001 } } } },
+        { sendReply: mockSend, skipAnswer: true }
+      );
+      assert.ok(replies[replies.length - 1].includes('TSLA') && replies[replies.length - 1].includes('240'));
+
+      // 盤中排程：只推給觸發的該使用者，且財報預警同一次財報只推一次
+      const pushed = [];
+      const r1 = await tgBot.runScheduledChecks({
+        getQuotes: async () => ({ quotes: [{ symbol: 'AAPL', price: 205 }, { symbol: 'NVDA', price: 130 }, { symbol: 'TSLA', price: 260 }] }),
+        getEarnings: async (s) => (s === 'AAPL' ? { available: true, estimated: false, nextDate: '2027-01-28', tradingDaysUntil: 3 } : { available: false }),
+        sendText: async (cid, txt) => { pushed.push({ cid, txt }); },
+      });
+      assert.strictEqual(r1.alertUsers, 1);
+      assert.strictEqual(r1.earningsUsers, 1);
+      assert.ok(pushed.every((p) => p.cid === '1001'), '只應私訊給 1001，不打擾 2002');
+
+      // 第二次跑同條件：冷卻與財報去重生效 → 0 則重複推送
+      const r2 = await tgBot.runScheduledChecks({
+        getQuotes: async () => ({ quotes: [{ symbol: 'AAPL', price: 205 }, { symbol: 'NVDA', price: 130 }, { symbol: 'TSLA', price: 260 }] }),
+        getEarnings: async (s) => (s === 'AAPL' ? { available: true, estimated: false, nextDate: '2027-01-28', tradingDaysUntil: 3 } : { available: false }),
+        sendText: async () => {},
+      });
+      assert.strictEqual(r2.alertUsers, 0);
+      assert.strictEqual(r2.earningsUsers, 0);
+    } finally {
+      if (prevUsers === undefined) delete process.env.TELEGRAM_USERS_FILE;
+      else process.env.TELEGRAM_USERS_FILE = prevUsers;
+      try { fs.unlinkSync(tmpUsers); } catch {}
+    }
+  });
+
   console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
   process.exit(fail ? 1 : 0);
 }
