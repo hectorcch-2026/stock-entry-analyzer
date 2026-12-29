@@ -214,41 +214,15 @@
     return 'predict';
   }
 
-  function syncRightRail(routeName) {
+  function syncRightRail() {
     var rail = $('railRight');
     var wb = $('workbench');
-    if (!rail) return;
-    var route = routeName || getActiveRouteName();
-    var items = (lastPulseData && lastPulseData.items) || [];
-    if (HIDE_RIGHT_RAIL_ROUTES[route] || !items.length) {
-      rail.hidden = true;
-      if (wb) wb.classList.remove('is-rail-right-on');
-      return;
-    }
-    rail.hidden = false;
-    /* ── 為什麼要同步通知 .workbench ─────────────────────────────
-       grid 的軌道數是寫在容器上的，子元素 hidden 不會讓軌道消失。
-       若只把 rail.hidden 設成 false 而不加這個類別，右欄會沿用
-       「兩欄」的版面被擠成一條細長的空殼（內容在 0 寬的軌道裡）。
-       反過來，只加類別而不解除 hidden 也不行：那會留下 300px 空白。
-       兩件事必須成對發生，所以放在同一處、緊鄰彼此。 */
-    if (wb) wb.classList.add('is-rail-right-on');
+    if (rail) rail.hidden = true;
+    if (wb) wb.classList.remove('is-rail-right-on');
   }
 
   function renderRailEnv(data) {
-    var rail = $('railRight');
-    var body = $('railRightBody');
-    if (!rail || !body) return;
     lastPulseData = data || null;
-    var items = (data && data.items) || [];
-    /* 沒資料時要「主動收回」右欄，不能只是 return。
-       否則上一次成功加的 .is-rail-right-on 會留著，
-       形成一條 300px 的空欄位。 */
-    if (!items.length) {
-      syncRightRail();
-      return;
-    }
-    body.innerHTML = railEnvHtml(data);
     syncRightRail();
   }
 
@@ -386,6 +360,15 @@
 
     var items = sortForDisplay((data && data.items) || []);
     inner.innerHTML = items.map(pulseItemHtml).join('');
+    var sumEl = $('pulseCollapsedSummary');
+    if (sumEl) {
+      sumEl.innerHTML = items.map(function (it) {
+        var chg = (it.changePct != null && isFinite(it.changePct))
+          ? '<span class="' + dirClass(it.changePct) + '">' + (it.changePct > 0 ? '+' : '') + it.changePct.toFixed(2) + '%</span>'
+          : '';
+        return '<span class="pcs-item"><b>' + esc(it.short || it.label || it.key || '') + '</b> ' + chg + '</span>';
+      }).join('<span class="pcs-sep">·</span>');
+    }
     bar.hidden = false;
     /* 亞洲股指與美股並行抓，不互相等待：
        /api/pulse 與 /api/quote 是兩條獨立的路徑，任一慢都不該擋住另一邊。
@@ -436,15 +419,10 @@
       if (!dateBit || typeof dateBit !== 'object') ensureSpotExtra();
     }
 
-    /* 點膠囊 → 切到 K 線頁（該指數走勢）並選定該標的。
-       為什麼走 SA.homeKline.selectKey 而非派事件讓別人猜：
-         首頁指數圖是唯一的地方，直接把標的傳給它最乾脆。
-         若圖還沒載入（第一次進站），事件會被漏掉——所以這裡
-         兩條路都走：先呼叫公開方法，再派事件讓圖在初始化後自行補上。 */
+    /* 點膠囊 → 直接導向主圖顯示對應現貨指數（主圖合一） */
     Array.prototype.forEach.call(inner.querySelectorAll('.pulse-item[data-key]'), function (btn) {
       btn.addEventListener('click', function () {
         var key = btn.getAttribute('data-key');
-        SA.navigate('#/predict');
         if (window.SA && SA.homeKline && typeof SA.homeKline.selectKey === 'function') {
           SA.homeKline.selectKey(key);
         }
@@ -497,11 +475,12 @@
 
   function readCollapsed() {
     try {
-      return window.localStorage.getItem(PULSE_COLLAPSE_KEY) === '1';
+      var v = window.localStorage.getItem(PULSE_COLLAPSE_KEY);
+      // 預設收合為單行精簡條（32px），釋放首屏高度；使用者主動展開則記住 '0'
+      if (v === null) return true;
+      return v === '1';
     } catch (e) {
-      /* 隱私模式／被停用時 localStorage 會丟錯。當作「展開」處理，
-         因為預設展開才是安全狀態（收合會藏掉資訊）。 */
-      return false;
+      return true;
     }
   }
 
@@ -603,6 +582,15 @@
     return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
+  function checkAlertHit(it, price) {
+    if (!it || !it.alert || it.alert.enabled === false || !isFinite(price) || price <= 0) return null;
+    var al = it.alert;
+    if (al.stopBelow > 0 && price <= al.stopBelow) return '停損警戒 ≤ ' + al.stopBelow;
+    if (al.buyBelow > 0 && price <= al.buyBelow) return '低吸目標 ≤ ' + al.buyBelow;
+    if (al.takeAbove > 0 && price >= al.takeAbove) return '停利目標 ≥ ' + al.takeAbove;
+    return null;
+  }
+
   function railItemHtml(it) {
     var sym = it.symbol || '';
     var name = it.name || '';
@@ -614,10 +602,22 @@
     var price = q
       ? '<span class="rail-item-px">' + fmtRailPrice(q.price) + '</span>'
       : '<span class="rail-item-px is-loading">…</span>';
-    return '<li><a class="rail-item" href="#/detail/' + encodeURIComponent(sym) + '" data-symbol="' + esc(sym) + '">'
+
+    var subTags = [];
+    if (it.position && it.position.shares > 0 && it.position.avgCost > 0 && q && isFinite(q.price)) {
+      var pnlPct = ((q.price - it.position.avgCost) / it.position.avgCost) * 100;
+      subTags.push('<span class="rail-pnl ' + (pnlPct >= 0 ? 'up' : 'down') + '">持倉 '
+        + (pnlPct >= 0 ? '+' : '') + pnlPct.toFixed(1) + '%</span>');
+    }
+    var hitMsg = q && isFinite(q.price) ? checkAlertHit(it, q.price) : null;
+    var alertDot = hitMsg
+      ? '<span class="rail-alert-dot" title="到價觸發：' + esc(hitMsg) + '" aria-label="到價提醒觸發">●</span>'
+      : '';
+
+    return '<li><a class="rail-item' + (hitMsg ? ' is-alert-hit' : '') + '" href="#/detail/' + encodeURIComponent(sym) + '" data-symbol="' + esc(sym) + '">'
       + '<span class="rail-item-main">'
-      + '<span class="rail-item-sym">' + esc(sym) + '</span>'
-      + (name ? '<span class="rail-item-name">' + esc(name) + '</span>' : '')
+      + '<span class="rail-item-sym">' + esc(sym) + alertDot + '</span>'
+      + (subTags.length ? subTags.join('') : (name ? '<span class="rail-item-name">' + esc(name) + '</span>' : ''))
       + '</span>'
       + '<span class="rail-item-quote">' + price + chg + '</span>'
       + sparkSvg(q)
@@ -802,16 +802,31 @@
 
   function closeDrawer() { setDrawer(false); }
 
+  var RAIL_COLLAPSE_KEY = 'sa.rail.collapsed';
+  function applyRailCollapsed(on) {
+    document.body.classList.toggle('rail-left-collapsed', !!on);
+    var t = $('railToggle');
+    if (t && !isMobile()) t.setAttribute('aria-expanded', on ? 'false' : 'true');
+    if (window.SA && typeof SA.drawChart === 'function') {
+      requestAnimationFrame(function () { SA.drawChart(); });
+    }
+  }
+
   function bindDrawer() {
     var toggle = $('railToggle');
     var backdrop = $('railBackdrop');
     var closeBtn = $('railClose');
+    try {
+      if (window.localStorage.getItem(RAIL_COLLAPSE_KEY) === '1') applyRailCollapsed(true);
+    } catch (e) {}
     if (toggle) {
       toggle.addEventListener('click', function () {
-        /* 桌機時左欄是常駐側欄，沒有「開抽屜」這回事——
-           這顆按鈕在那時被 CSS 隱藏，但鍵盤使用者仍可能 Tab 到，
-           所以給它一個合理的桌機行為：直接去管理頁。 */
-        if (!isMobile()) { SA.navigate('#/watch'); return; }
+        if (!isMobile()) {
+          var next = !document.body.classList.contains('rail-left-collapsed');
+          applyRailCollapsed(next);
+          try { window.localStorage.setItem(RAIL_COLLAPSE_KEY, next ? '1' : '0'); } catch (e) {}
+          return;
+        }
         var rail = $('railLeft');
         setDrawer(!(rail && rail.classList.contains('is-open')));
       });

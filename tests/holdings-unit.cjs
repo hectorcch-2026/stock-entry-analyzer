@@ -446,7 +446,8 @@ const html = readPub('index.html');
 const client = readPub('rrg-client.js');
 const css = readPub('styles.css');
 const sw = readPub('sw.js');
-const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.join(__dirname, '..', 'routes', 'sector.js'), 'utf8');
 
 t('F1 持股面板的 DOM id 全部存在於 index.html', () => {
   ['rrgHoldSector', 'rrgHoldLimit', 'rrgHoldBody', 'rrgHoldMeta', 'rrgHoldTable']

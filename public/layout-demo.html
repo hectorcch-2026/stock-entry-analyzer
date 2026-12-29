@@ -1,0 +1,1253 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>網頁模塊自由排版 Demo | 股票量化分析專業介面</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --accent-border: #93c5fd;
+    --green: #16a34a;
+    --red: #dc2626;
+    --amber: #d97706;
+    --purple: #7c3aed;
+    --radius: 10px;
+    --row-h: 72px;
+    --gap: 12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── Topbar ── */
+  .topbar {
+    height: 56px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    gap: 12px;
+    flex-shrink: 0;
+    z-index: 20;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .brand-badge {
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-border);
+  }
+
+  .page-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--bg);
+    padding: 4px;
+    border-radius: 8px;
+    overflow-x: auto;
+  }
+  .page-tab {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all .15s;
+  }
+  .page-tab:hover { color: var(--text); }
+  .page-tab.active {
+    background: var(--surface);
+    color: var(--accent);
+    box-shadow: 0 1px 3px rgba(15,23,42,.08);
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-2); border-color: #94a3b8; }
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+  .btn-danger { color: var(--red); }
+  .btn-danger:hover { background: #fef2f2; border-color: #fca5a5; }
+
+  /* ── Main Layout ── */
+  .workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* ── Left Sidebar: Module Library ── */
+  .sidebar {
+    width: 280px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  .sidebar-head {
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-head h2 {
+    font-size: 13.5px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .search-input {
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 12.5px;
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    outline: none;
+    background: var(--surface-2);
+  }
+  .search-input:focus {
+    border-color: var(--accent);
+    background: #fff;
+  }
+  .sidebar-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 10px 24px;
+  }
+  .cat-group { margin-bottom: 14px; }
+  .cat-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    padding: 4px 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .lib-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    margin-top: 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .lib-item:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+  }
+  .lib-item-info { min-width: 0; }
+  .lib-item-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lib-item-sub {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lib-add-btn {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .lib-item.on-canvas {
+    border-style: dashed;
+    background: #f8fafc;
+  }
+  .lib-item.on-canvas .lib-add-btn {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+    font-size: 11px;
+  }
+
+  /* ── Right Canvas Area ── */
+  .canvas-wrap {
+    flex: 1;
+    overflow: auto;
+    padding: 16px 20px 80px;
+    position: relative;
+  }
+  .canvas-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    font-size: 12px;
+    color: var(--muted);
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .hint-pills {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .hint-pill {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+  }
+
+  /* 12-column grid container */
+  .grid-stage {
+    position: relative;
+    min-height: 760px;
+    background:
+      linear-gradient(to right, rgba(148,163,184,.16) 1px, transparent 1px) 0 0 / calc((100% + var(--gap)) / 12) 100%,
+      linear-gradient(to bottom, rgba(148,163,184,.16) 1px, transparent 1px) 0 0 / 100% calc(var(--row-h) + var(--gap));
+    border: 1px dashed var(--border-strong);
+    border-radius: 12px;
+    padding: 0;
+  }
+
+  .grid-ghost {
+    position: absolute;
+    background: rgba(37, 99, 235, 0.14);
+    border: 2px dashed var(--accent);
+    border-radius: var(--radius);
+    pointer-events: none;
+    z-index: 5;
+    display: none;
+    transition: left .06s, top .06s, width .06s, height .06s;
+  }
+
+  /* ── Draggable / Resizable Module Card ── */
+  .mod-card {
+    position: absolute;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: 0 2px 6px rgba(15,23,42,.05);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    user-select: none;
+    transition: box-shadow .15s, border-color .15s;
+    z-index: 2;
+  }
+  .mod-card:hover {
+    border-color: var(--accent-border);
+    box-shadow: 0 6px 18px rgba(15,23,42,.09);
+  }
+  .mod-card.dragging, .mod-card.resizing {
+    z-index: 30;
+    opacity: .92;
+    border-color: var(--accent);
+    box-shadow: 0 12px 28px rgba(37,99,235,.22);
+  }
+
+  .mod-head {
+    height: 34px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    padding: 0 8px 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    cursor: grab;
+    flex-shrink: 0;
+  }
+  .mod-head:active { cursor: grabbing; }
+  .mod-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .mod-cat-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .mod-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mod-size-tag {
+    font-size: 10.5px;
+    color: var(--muted);
+    background: #fff;
+    border: 1px solid var(--border);
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .mod-controls {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .mod-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 5px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .mod-btn:hover {
+    background: #e2e8f0;
+    color: var(--text);
+  }
+  .mod-btn.del:hover {
+    background: #fee2e2;
+    color: var(--red);
+  }
+
+  .mod-body {
+    flex: 1;
+    padding: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  /* Resize Handle */
+  .resize-handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 18px;
+    height: 18px;
+    cursor: nwse-resize;
+    z-index: 10;
+  }
+  .resize-handle::after {
+    content: "";
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid #94a3b8;
+    border-bottom: 2px solid #94a3b8;
+    border-radius: 1px;
+  }
+  .mod-card:hover .resize-handle::after {
+    border-color: var(--accent);
+  }
+
+  /* ── Wireframe Preview Elements ── */
+  .wf-row { display: flex; gap: 6px; align-items: center; }
+  .wf-pill {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .wf-up { color: var(--green); }
+  .wf-dn { color: var(--red); }
+  .wf-chart {
+    flex: 1;
+    min-height: 44px;
+    background: linear-gradient(180deg, rgba(37,99,235,.08), rgba(37,99,235,.01));
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+    padding: 6px;
+    gap: 4px;
+  }
+  .wf-bar {
+    flex: 1;
+    background: #93c5fd;
+    border-radius: 2px 2px 0 0;
+  }
+  .wf-bar.up { background: #86efac; }
+  .wf-bar.dn { background: #fca5a5; }
+  .wf-line {
+    height: 8px;
+    background: #e2e8f0;
+    border-radius: 4px;
+  }
+  .wf-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .wf-table td {
+    padding: 3px 4px;
+    border-bottom: 1px solid #f1f5f9;
+    color: var(--text);
+  }
+  .wf-quad {
+    flex: 1;
+    min-height: 60px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 2px;
+    background: var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .wf-quad div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  /* ── Empty State ── */
+  .empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    pointer-events: none;
+    text-align: center;
+    gap: 6px;
+  }
+
+  /* ── Modal ── */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15,23,42,.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface);
+    border-radius: 12px;
+    width: 100%;
+    max-width: 680px;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 50px rgba(15,23,42,.25);
+    overflow: hidden;
+  }
+  .modal-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .modal-head h3 { font-size: 15px; }
+  .modal-body {
+    padding: 14px 18px;
+    flex: 1;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .modal textarea {
+    width: 100%;
+    height: 320px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    padding: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface-2);
+    resize: vertical;
+  }
+  .modal-foot {
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #0f172a;
+    color: #fff;
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all .2s;
+    pointer-events: none;
+    z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span>📐 網頁排版 Demo</span>
+    <span class="brand-badge">12 欄自由網格</span>
+  </div>
+
+  <nav class="page-tabs" id="pageTabs"></nav>
+
+  <div class="actions">
+    <button class="btn" id="btnReset" title="恢復此頁預設排版">↺ 恢復預設</button>
+    <button class="btn btn-danger" id="btnClear" title="清空目前畫布">🗑 清空</button>
+    <button class="btn" id="btnImport">📥 匯入 JSON</button>
+    <button class="btn btn-primary" id="btnExport">📤 匯出 / 複製排版</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <!-- Left: Module Library -->
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <h2>
+        <span>全站模塊庫</span>
+        <span id="libCount" style="font-size:11px;color:var(--muted);font-weight:500;"></span>
+      </h2>
+      <input type="text" id="libSearch" class="search-input" placeholder="搜尋模塊名稱或分類…">
+    </div>
+    <div class="sidebar-list" id="libList"></div>
+  </aside>
+
+  <!-- Right: 12-Col Grid Canvas -->
+  <main class="canvas-wrap">
+    <div class="canvas-toolbar">
+      <div class="hint-pills">
+        <span class="hint-pill">🖱️ 拖拉標題列移動位置</span>
+        <span class="hint-pill">↘ 拖拉右下角調整寬高</span>
+        <span class="hint-pill">➕ 左側點選可跨頁混搭任意模塊</span>
+      </div>
+      <div id="canvasStats"></div>
+    </div>
+
+    <div class="grid-stage" id="gridStage">
+      <div class="grid-ghost" id="gridGhost"></div>
+      <div class="empty-state" id="emptyState" style="display:none;">
+        <div style="font-size:28px;">🧩</div>
+        <div style="font-weight:700;color:var(--text);">畫布目前是空的</div>
+        <div style="font-size:12px;">點擊左側「全站模塊庫」中的任意模塊即可加入</div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Export / Import Modal -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">匯出排版設定</h3>
+      <button class="btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="modalDesc" style="font-size:12.5px;color:var(--muted);"></p>
+      <textarea id="modalTextarea" spellcheck="false"></textarea>
+    </div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── 1. 全站模塊定義（對應 public/index.html 實際模塊） ──
+const CATEGORIES = [
+  { id: 'global',  name: '全局常駐',       color: '#0ea5e9' },
+  { id: 'home',    name: '市場總覽',       color: '#2563eb' },
+  { id: 'macro',   name: '宏觀與版塊',     color: '#7c3aed' },
+  { id: 'screen',  name: 'AI 選股與追蹤',  color: '#d97706' },
+  { id: 'predict', name: '看盤工作台／個股', color: '#16a34a' },
+];
+
+const MODULES = [
+  // 全局常駐
+  { id: 'pulseBar',    cat: 'global',  name: '市場脈動條',         sub: '美股五檔 + 亞洲股指報價',       dw: 12, dh: 1, preview: 'pulse' },
+  { id: 'railLeft',    cat: 'global',  name: '觀察清單側欄',       sub: '常駐自選股清單與快速加入',     dw: 3,  dh: 6, preview: 'list' },
+  { id: 'searchCard',  cat: 'global',  name: '股票查詢列',         sub: '輸入代碼快速切換個股',         dw: 12, dh: 1, preview: 'search' },
+
+  // 市場總覽
+  { id: 'homeNews',    cat: 'home',    name: '今日新聞（主要事件）', sub: '全市場焦點新聞、敘事與影響標的', dw: 8,  dh: 4, preview: 'news' },
+  { id: 'dailyDigest', cat: 'home',    name: '今日擇要（股指共振）', sub: '四大股指共振評分與結論',       dw: 4,  dh: 4, preview: 'kpi' },
+  { id: 'homeMarket',  cat: 'home',    name: '市場環境與情緒',     sub: '指數結構與大盤強弱環境',       dw: 6,  dh: 3, preview: 'bars' },
+  { id: 'homeWatch',   cat: 'home',    name: '觀察清單摘要',       sub: '我的標的今日漲跌總覽',         dw: 6,  dh: 3, preview: 'table' },
+  { id: 'homeKline',   cat: 'home',    name: '指數互動 K 線圖',    sub: '點選指數展開 1H/1D/1W K 線',   dw: 12, dh: 4, preview: 'chart' },
+
+  // 宏觀與版塊
+  { id: 'macroOverview', cat: 'macro', name: '宏觀經濟總覽',       sub: '利率、CPI、非農、殖利率卡片',  dw: 12, dh: 2, preview: 'kpi' },
+  { id: 'macroCharts',   cat: 'macro', name: '宏觀趨勢圖表',       sub: '總經指標歷史走勢對比',         dw: 6,  dh: 4, preview: 'chart' },
+  { id: 'rrgQuadrant',   cat: 'macro', name: '四象限輪動圖 (RRG)', sub: '領先/轉弱/落後/改善版塊輪動',  dw: 6,  dh: 4, preview: 'quad' },
+  { id: 'rrgTreemap',    cat: 'macro', name: '版塊熱力圖',         sub: '各產業漲跌幅面積圖',           dw: 6,  dh: 3, preview: 'bars' },
+  { id: 'rrgHoldings',   cat: 'macro', name: '版塊權重股',         sub: '領漲版塊核心成分股',           dw: 6,  dh: 3, preview: 'table' },
+  { id: 'rrgMacro',      cat: 'macro', name: '版塊輪動 × 宏觀經濟', sub: '景氣週期與版塊勝率對照',       dw: 6,  dh: 3, preview: 'news' },
+  { id: 'rrgTable',      cat: 'macro', name: '版塊狀態明細',       sub: '各版塊 RS-Ratio / Momentum 表', dw: 6,  dh: 3, preview: 'table' },
+
+  // AI 選股與追蹤
+  { id: 'screenFilter',  cat: 'screen', name: 'AI 篩選條件',       sub: '市場、策略與門檻設定',         dw: 4,  dh: 3, preview: 'list' },
+  { id: 'screenResult',  cat: 'screen', name: '篩選結果清單',      sub: 'AI 每日候選股與評分排行',      dw: 8,  dh: 4, preview: 'table' },
+  { id: 'vcpPool',       cat: 'screen', name: '跳空突破 / VCP 候選池', sub: '硬性門檻與排序依據明細',   dw: 6,  dh: 3, preview: 'table' },
+  { id: 'trackerPnl',    cat: 'screen', name: '推介追蹤：累計盈虧', sub: '歷史推介績效曲線與勝率',       dw: 6,  dh: 3, preview: 'chart' },
+  { id: 'trackerList',   cat: 'screen', name: '推介追蹤：推介記錄', sub: '每筆推介進出場與報酬率',       dw: 8,  dh: 3, preview: 'table' },
+  { id: 'scheduleCard',  cat: 'screen', name: '每日清單產生方式',   sub: '排程說明與資料更新狀態',       dw: 4,  dh: 2, preview: 'news' },
+
+  // 看盤工作台 / 個股詳情
+  { id: 'quoteCard',     cat: 'predict', name: '即時報價卡',       sub: '現價、漲跌幅、成交量與盤前盤後', dw: 6,  dh: 2, preview: 'kpi' },
+  { id: 'actionSummary', cat: 'predict', name: '行動建議卡',       sub: '綜合訊號與一句話操作結論',     dw: 6,  dh: 2, preview: 'kpi' },
+  { id: 'chartCard',     cat: 'predict', name: '價格走勢圖（K線）', sub: '主圖 K 線、均線、支撐壓力',    dw: 8,  dh: 5, preview: 'chart' },
+  { id: 'buyCard',       cat: 'predict', name: '建議買入區間',     sub: '分批進場價位與停損參考',       dw: 4,  dh: 2, preview: 'kpi' },
+  { id: 'probCard',      cat: 'predict', name: '準確度與獲利機率', sub: '歷史相似型態勝率統計',         dw: 4,  dh: 3, preview: 'bars' },
+  { id: 'predCard',      cat: 'predict', name: 'K 線區間預測',     sub: '未來 N 日預期區間分佈',        dw: 6,  dh: 3, preview: 'chart' },
+  { id: 'credCard',      cat: 'predict', name: '統計可信度與區間位置', sub: '樣本數、信心度與位階',     dw: 6,  dh: 3, preview: 'bars' },
+  { id: 'recBasisCard',  cat: 'predict', name: '推薦依據',         sub: '多因子評分與理由拆解',         dw: 6,  dh: 2, preview: 'news' },
+  { id: 'rangeCard',     cat: 'predict', name: '區域選取分析',     sub: '框選 K 線區間統計量價',        dw: 6,  dh: 3, preview: 'chart' },
+  { id: 'committeeCard', cat: 'predict', name: 'AI 投資委員會',    sub: '多角色分析師觀點辯論',         dw: 6,  dh: 3, preview: 'news' },
+  { id: 'techLevels',    cat: 'predict', name: '關鍵技術位',       sub: '支撐位與壓力位一覽',           dw: 4,  dh: 3, preview: 'table' },
+  { id: 'maLevels',      cat: 'predict', name: '各週期均線位置',   sub: 'MA5/20/60/120/200 乖離率',     dw: 4,  dh: 3, preview: 'table' },
+  { id: 'fibLevels',     cat: 'predict', name: '高低點與斐波那契回撤', sub: '0.382 / 0.5 / 0.618 價位', dw: 4,  dh: 3, preview: 'table' },
+  { id: 'buyBasis',      cat: 'predict', name: '買入位判斷依據',   sub: '量化規則觸發明細',             dw: 6,  dh: 2, preview: 'news' },
+  { id: 'backtestDetail',cat: 'predict', name: '歷史回測明細',     sub: '歷次訊號進出場記錄',           dw: 6,  dh: 3, preview: 'table' },
+  { id: 'advTech',       cat: 'predict', name: '進階技術分析',     sub: 'RSI / MACD / 布林通道等',      dw: 6,  dh: 3, preview: 'bars' },
+  { id: 'stockFinCard',  cat: 'predict', name: '個股財報',         sub: '營收、EPS、毛利率與估值',      dw: 6,  dh: 3, preview: 'table' },
+  { id: 'newsAiCard',    cat: 'predict', name: '個股新聞與 AI 分析', sub: '個股最新消息與情緒判讀',     dw: 6,  dh: 3, preview: 'news' },
+  { id: 'notifyCard',    cat: 'predict', name: '價格異動與新聞通知', sub: '到價提醒與推播設定',         dw: 6,  dh: 2, preview: 'list' },
+];
+
+const PAGES = [
+  { id: 'home',    name: '市場總覽' },
+  { id: 'macro',   name: '宏觀與版塊' },
+  { id: 'screen',  name: 'AI 選股' },
+  { id: 'predict', name: '看盤工作台' },
+  { id: 'custom',  name: '自訂工作台' },
+];
+
+const DEFAULT_LAYOUTS = {
+  home: [
+    { uid: 'h1', moduleId: 'pulseBar',    x: 0, y: 0, w: 12, h: 1 },
+    { uid: 'h2', moduleId: 'railLeft',    x: 0, y: 1, w: 3,  h: 7 },
+    { uid: 'h3', moduleId: 'homeNews',    x: 3, y: 1, w: 6,  h: 4 },
+    { uid: 'h4', moduleId: 'dailyDigest', x: 9, y: 1, w: 3,  h: 4 },
+    { uid: 'h5', moduleId: 'homeMarket',  x: 3, y: 5, w: 5,  h: 3 },
+    { uid: 'h6', moduleId: 'homeWatch',   x: 8, y: 5, w: 4,  h: 3 },
+  ],
+  macro: [
+    { uid: 'm1', moduleId: 'pulseBar',      x: 0, y: 0, w: 12, h: 1 },
+    { uid: 'm2', moduleId: 'macroOverview', x: 0, y: 1, w: 12, h: 2 },
+    { uid: 'm3', moduleId: 'rrgQuadrant',   x: 0, y: 3, w: 6,  h: 4 },
+    { uid: 'm4', moduleId: 'rrgTreemap',    x: 6, y: 3, w: 6,  h: 4 },
+    { uid: 'm5', moduleId: 'macroCharts',   x: 0, y: 7, w: 6,  h: 3 },
+    { uid: 'm6', moduleId: 'rrgHoldings',   x: 6, y: 7, w: 6,  h: 3 },
+  ],
+  screen: [
+    { uid: 's1', moduleId: 'pulseBar',     x: 0, y: 0, w: 12, h: 1 },
+    { uid: 's2', moduleId: 'screenFilter', x: 0, y: 1, w: 3,  h: 4 },
+    { uid: 's3', moduleId: 'screenResult', x: 3, y: 1, w: 9,  h: 4 },
+    { uid: 's4', moduleId: 'vcpPool',      x: 0, y: 5, w: 6,  h: 3 },
+    { uid: 's5', moduleId: 'trackerPnl',   x: 6, y: 5, w: 6,  h: 3 },
+  ],
+  predict: [
+    { uid: 'p1', moduleId: 'searchCard',    x: 0, y: 0, w: 12, h: 1 },
+    { uid: 'p2', moduleId: 'quoteCard',     x: 0, y: 1, w: 6,  h: 2 },
+    { uid: 'p3', moduleId: 'actionSummary', x: 6, y: 1, w: 6,  h: 2 },
+    { uid: 'p4', moduleId: 'chartCard',     x: 0, y: 3, w: 8,  h: 5 },
+    { uid: 'p5', moduleId: 'buyCard',       x: 8, y: 3, w: 4,  h: 2 },
+    { uid: 'p6', moduleId: 'probCard',      x: 8, y: 5, w: 4,  h: 3 },
+    { uid: 'p7', moduleId: 'techLevels',    x: 0, y: 8, w: 4,  h: 3 },
+    { uid: 'p8', moduleId: 'maLevels',      x: 4, y: 8, w: 4,  h: 3 },
+    { uid: 'p9', moduleId: 'newsAiCard',    x: 8, y: 8, w: 4,  h: 3 },
+  ],
+  custom: []
+};
+
+const STORAGE_KEY = 'stock_layout_demo_v1';
+const COLS = 12;
+const ROW_H = 72;
+const GAP = 12;
+
+let currentPage = 'home';
+let layouts = loadLayouts();
+
+function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+function loadLayouts() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { ...clone(DEFAULT_LAYOUTS), ...parsed };
+    }
+  } catch (e) {}
+  return clone(DEFAULT_LAYOUTS);
+}
+
+function saveLayouts() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layouts)); } catch (e) {}
+}
+
+function getMod(id) { return MODULES.find(m => m.id === id); }
+function getCat(id) { return CATEGORIES.find(c => c.id === id); }
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+// ── 2. 渲染頂部頁面分頁 ──
+function renderTabs() {
+  const wrap = document.getElementById('pageTabs');
+  wrap.innerHTML = PAGES.map(p => {
+    const count = (layouts[p.id] || []).length;
+    return `<button class="page-tab ${p.id === currentPage ? 'active' : ''}" data-page="${p.id}">
+      ${p.name} <span style="opacity:.6;font-size:11px;">(${count})</span>
+    </button>`;
+  }).join('');
+
+  wrap.querySelectorAll('.page-tab').forEach(btn => {
+    btn.onclick = () => {
+      currentPage = btn.dataset.page;
+      renderAll();
+    };
+  });
+}
+
+// ── 3. 渲染左側模塊庫 ──
+function renderLibrary() {
+  const q = document.getElementById('libSearch').value.trim().toLowerCase();
+  const list = document.getElementById('libList');
+  const activeIds = new Set((layouts[currentPage] || []).map(i => i.moduleId));
+  let totalShown = 0;
+
+  list.innerHTML = CATEGORIES.map(cat => {
+    const items = MODULES.filter(m => m.cat === cat.id && (
+      !q || m.name.toLowerCase().includes(q) || m.sub.toLowerCase().includes(q) || cat.name.toLowerCase().includes(q)
+    ));
+    if (!items.length) return '';
+    totalShown += items.length;
+    return `
+      <div class="cat-group">
+        <div class="cat-title">
+          <span style="display:flex;align-items:center;gap:6px;">
+            <span class="mod-cat-dot" style="background:${cat.color}"></span>
+            ${cat.name}
+          </span>
+          <span>${items.length}</span>
+        </div>
+        ${items.map(m => {
+          const on = activeIds.has(m.id);
+          return `
+            <div class="lib-item ${on ? 'on-canvas' : ''}" data-add="${m.id}" title="點擊加入畫布">
+              <div class="lib-item-info">
+                <div class="lib-item-name">${m.name}</div>
+                <div class="lib-item-sub">${m.sub}</div>
+              </div>
+              <button class="lib-add-btn" type="button">${on ? '✓' : '+'}</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('libCount').textContent = `${totalShown} 個模塊`;
+
+  list.querySelectorAll('[data-add]').forEach(el => {
+    el.onclick = () => addModule(el.dataset.add);
+  });
+}
+
+// ── 4. 網格幾何計算 ──
+function getColWidth() {
+  const stage = document.getElementById('gridStage');
+  return (stage.clientWidth - GAP * (COLS - 1)) / COLS;
+}
+
+function itemRect(item) {
+  const cw = getColWidth();
+  return {
+    left: item.x * (cw + GAP),
+    top: item.y * (ROW_H + GAP),
+    width: item.w * cw + (item.w - 1) * GAP,
+    height: item.h * ROW_H + (item.h - 1) * GAP,
+  };
+}
+
+function findNextY(items) {
+  let maxY = 0;
+  items.forEach(i => { maxY = Math.max(maxY, i.y + i.h); });
+  return maxY;
+}
+
+function addModule(moduleId) {
+  const m = getMod(moduleId);
+  if (!m) return;
+  const items = layouts[currentPage] || (layouts[currentPage] = []);
+  const item = {
+    uid: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    moduleId: m.id,
+    x: 0,
+    y: findNextY(items),
+    w: m.dw,
+    h: m.dh,
+  };
+  items.push(item);
+  saveLayouts();
+  renderAll();
+  showToast(`已加入「${m.name}」`);
+}
+
+function removeModule(uid) {
+  layouts[currentPage] = (layouts[currentPage] || []).filter(i => i.uid !== uid);
+  saveLayouts();
+  renderAll();
+}
+
+function setModuleWidth(uid, w) {
+  const item = (layouts[currentPage] || []).find(i => i.uid === uid);
+  if (!item) return;
+  item.w = Math.min(COLS, Math.max(1, w));
+  if (item.x + item.w > COLS) item.x = COLS - item.w;
+  saveLayouts();
+  renderCanvas();
+}
+
+// ── 5. 模塊內部模擬視覺預覽 ──
+function renderPreview(type) {
+  switch (type) {
+    case 'pulse':
+      return `<div class="wf-row" style="overflow:hidden;">
+        <span class="wf-pill">S&P 500 <b class="wf-up">+0.84%</b></span>
+        <span class="wf-pill">NDX <b class="wf-up">+1.12%</b></span>
+        <span class="wf-pill">VIX <b class="wf-dn">-4.2%</b></span>
+        <span class="wf-pill">日經 225 <b class="wf-up">+0.65%</b></span>
+        <span class="wf-pill">台股加權 <b class="wf-up">+0.91%</b></span>
+      </div>`;
+    case 'search':
+      return `<div class="wf-row">
+        <div style="flex:1;height:26px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;display:flex;align-items:center;padding:0 10px;">輸入美股 / 港股代碼（如 NVDA、AAPL、0700.HK）…</div>
+        <span class="wf-pill" style="background:var(--accent);color:#fff;border-color:var(--accent);">查詢</span>
+      </div>`;
+    case 'kpi':
+      return `<div class="wf-row" style="flex-wrap:wrap;">
+        <div class="wf-pill" style="flex:1;">評分 <b style="color:var(--accent);font-size:14px;">7.8 / 10</b></div>
+        <div class="wf-pill" style="flex:1;">勝率 <b class="wf-up" style="font-size:14px;">68.4%</b></div>
+      </div>
+      <div class="wf-line" style="width:85%;"></div>
+      <div class="wf-line" style="width:60%;"></div>`;
+    case 'chart':
+      return `<div class="wf-chart">
+        ${[38,45,42,58,64,55,70,76,68,84,92,86].map((v,i) =>
+          `<div class="wf-bar ${i%3===2?'dn':'up'}" style="height:${v}%"></div>`
+        ).join('')}
+      </div>`;
+    case 'bars':
+      return `<div class="wf-chart">
+        ${[65,80,45,90,55,72,60].map(v => `<div class="wf-bar" style="height:${v}%"></div>`).join('')}
+      </div>`;
+    case 'quad':
+      return `<div class="wf-quad">
+        <div style="background:#eff6ff;color:#1d4ed8;">改善 Improving</div>
+        <div style="background:#f0fdf4;color:#15803d;">領先 Leading</div>
+        <div style="background:#fef2f2;color:#b91c1c;">落後 Lagging</div>
+        <div style="background:#fffbeb;color:#b45309;">轉弱 Weakening</div>
+      </div>`;
+    case 'table':
+      return `<table class="wf-table">
+        <tr><td><b>NVDA</b></td><td>輝達</td><td class="wf-up" style="text-align:right;">+2.45%</td></tr>
+        <tr><td><b>AAPL</b></td><td>蘋果</td><td class="wf-up" style="text-align:right;">+0.88%</td></tr>
+        <tr><td><b>0700.HK</b></td><td>騰訊</td><td class="wf-dn" style="text-align:right;">-0.52%</td></tr>
+      </table>`;
+    case 'list':
+      return `<div class="wf-line" style="width:92%;"></div>
+        <div class="wf-line" style="width:76%;"></div>
+        <div class="wf-line" style="width:88%;"></div>
+        <div class="wf-line" style="width:64%;"></div>`;
+    default:
+      return `<div class="wf-line" style="width:95%;"></div>
+        <div class="wf-line" style="width:82%;"></div>
+        <div class="wf-line" style="width:70%;"></div>`;
+  }
+}
+
+// ── 6. 渲染畫布與拖拉/縮放互動 ──
+function renderCanvas() {
+  const stage = document.getElementById('gridStage');
+  const items = layouts[currentPage] || [];
+
+  // Remove old cards
+  stage.querySelectorAll('.mod-card').forEach(el => el.remove());
+
+  document.getElementById('emptyState').style.display = items.length ? 'none' : 'flex';
+  const maxRow = Math.max(10, findNextY(items) + 2);
+  stage.style.minHeight = (maxRow * (ROW_H + GAP)) + 'px';
+
+  document.getElementById('canvasStats').textContent =
+    `目前頁面：${PAGES.find(p => p.id === currentPage).name} ｜ 共 ${items.length} 個模塊`;
+
+  items.forEach(item => {
+    const m = getMod(item.moduleId);
+    if (!m) return;
+    const cat = getCat(m.cat);
+    const r = itemRect(item);
+
+    const card = document.createElement('div');
+    card.className = 'mod-card';
+    card.dataset.uid = item.uid;
+    card.style.left = r.left + 'px';
+    card.style.top = r.top + 'px';
+    card.style.width = r.width + 'px';
+    card.style.height = r.height + 'px';
+
+    card.innerHTML = `
+      <div class="mod-head">
+        <div class="mod-title-wrap">
+          <span class="mod-cat-dot" style="background:${cat.color}" title="${cat.name}"></span>
+          <span class="mod-title">${m.name}</span>
+          <span class="mod-size-tag">${item.w}欄 × ${item.h}行</span>
+        </div>
+        <div class="mod-controls">
+          <button class="mod-btn" data-w="4" title="設為 1/3 寬 (4欄)">1/3</button>
+          <button class="mod-btn" data-w="6" title="設為 1/2 寬 (6欄)">1/2</button>
+          <button class="mod-btn" data-w="12" title="設為全寬 (12欄)">全寬</button>
+          <button class="mod-btn del" data-del title="移除模塊">✕</button>
+        </div>
+      </div>
+      <div class="mod-body">${renderPreview(m.preview)}</div>
+      <div class="resize-handle" title="拖拉調整大小"></div>
+    `;
+
+    // Quick buttons
+    card.querySelectorAll('[data-w]').forEach(b => {
+      b.onmousedown = e => e.stopPropagation();
+      b.onclick = e => { e.stopPropagation(); setModuleWidth(item.uid, Number(b.dataset.w)); };
+    });
+    const delBtn = card.querySelector('[data-del]');
+    delBtn.onmousedown = e => e.stopPropagation();
+    delBtn.onclick = e => { e.stopPropagation(); removeModule(item.uid); };
+
+    // Drag to move
+    const head = card.querySelector('.mod-head');
+    head.onmousedown = e => startDrag(e, item, card);
+
+    // Drag to resize
+    const handle = card.querySelector('.resize-handle');
+    handle.onmousedown = e => startResize(e, item, card);
+
+    stage.appendChild(card);
+  });
+}
+
+function showGhost(x, y, w, h) {
+  const ghost = document.getElementById('gridGhost');
+  const r = itemRect({ x, y, w, h });
+  ghost.style.display = 'block';
+  ghost.style.left = r.left + 'px';
+  ghost.style.top = r.top + 'px';
+  ghost.style.width = r.width + 'px';
+  ghost.style.height = r.height + 'px';
+}
+
+function hideGhost() {
+  document.getElementById('gridGhost').style.display = 'none';
+}
+
+function startDrag(e, item, card) {
+  e.preventDefault();
+  const cw = getColWidth();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const origRect = itemRect(item);
+  let targetX = item.x;
+  let targetY = item.y;
+
+  card.classList.add('dragging');
+  showGhost(targetX, targetY, item.w, item.h);
+
+  function onMove(ev) {
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    card.style.left = Math.max(0, origRect.left + dx) + 'px';
+    card.style.top = Math.max(0, origRect.top + dy) + 'px';
+
+    targetX = Math.round((origRect.left + dx) / (cw + GAP));
+    targetX = Math.max(0, Math.min(COLS - item.w, targetX));
+    targetY = Math.max(0, Math.round((origRect.top + dy) / (ROW_H + GAP)));
+    showGhost(targetX, targetY, item.w, item.h);
+  }
+
+  function onUp() {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    card.classList.remove('dragging');
+    hideGhost();
+    item.x = targetX;
+    item.y = targetY;
+    saveLayouts();
+    renderCanvas();
+  }
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+function startResize(e, item, card) {
+  e.preventDefault();
+  e.stopPropagation();
+  const cw = getColWidth();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const origRect = itemRect(item);
+  let targetW = item.w;
+  let targetH = item.h;
+
+  card.classList.add('resizing');
+  showGhost(item.x, item.y, targetW, targetH);
+
+  function onMove(ev) {
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    const newWpx = Math.max(cw, origRect.width + dx);
+    const newHpx = Math.max(ROW_H, origRect.height + dy);
+    card.style.width = newWpx + 'px';
+    card.style.height = newHpx + 'px';
+
+    targetW = Math.round((newWpx + GAP) / (cw + GAP));
+    targetW = Math.max(1, Math.min(COLS - item.x, targetW));
+    targetH = Math.max(1, Math.round((newHpx + GAP) / (ROW_H + GAP)));
+
+    card.querySelector('.mod-size-tag').textContent = `${targetW}欄 × ${targetH}行`;
+    showGhost(item.x, item.y, targetW, targetH);
+  }
+
+  function onUp() {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    card.classList.remove('resizing');
+    hideGhost();
+    item.w = targetW;
+    item.h = targetH;
+    saveLayouts();
+    renderCanvas();
+  }
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+function renderAll() {
+  renderTabs();
+  renderLibrary();
+  renderCanvas();
+}
+
+// ── 7. 匯出 / 匯入 / 重置 ──
+function openModal(mode) {
+  const backdrop = document.getElementById('modalBackdrop');
+  const title = document.getElementById('modalTitle');
+  const desc = document.getElementById('modalDesc');
+  const ta = document.getElementById('modalTextarea');
+  const foot = document.getElementById('modalFoot');
+
+  if (mode === 'export') {
+    const payload = {
+      version: 1,
+      gridColumns: COLS,
+      exportedAt: new Date().toISOString(),
+      pages: Object.fromEntries(PAGES.map(p => [
+        p.id,
+        {
+          pageName: p.name,
+          modules: (layouts[p.id] || [])
+            .slice()
+            .sort((a, b) => a.y - b.y || a.x - b.x)
+            .map(i => ({
+              moduleId: i.moduleId,
+              name: (getMod(i.moduleId) || {}).name || i.moduleId,
+              x: i.x, y: i.y, w: i.w, h: i.h
+            }))
+        }
+      ]))
+    };
+    title.textContent = '匯出全站排版設定（JSON）';
+    desc.textContent = '複製下方 JSON 貼給我（或下載成檔案），我就會完全按照你在 Demo 裡排好的位置、欄寬與高度去調整正式網頁。';
+    ta.value = JSON.stringify(payload, null, 2);
+    ta.readOnly = true;
+    foot.innerHTML = `
+      <button class="btn" id="mDownload">💾 下載 .json</button>
+      <button class="btn btn-primary" id="mCopy">📋 一鍵複製</button>
+    `;
+    document.getElementById('mCopy').onclick = () => {
+      navigator.clipboard.writeText(ta.value).then(() => showToast('已複製到剪貼簿！'));
+    };
+    document.getElementById('mDownload').onclick = () => {
+      const blob = new Blob([ta.value], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'stock-layout-spec.json';
+      a.click();
+      showToast('已下載 stock-layout-spec.json');
+    };
+  } else {
+    title.textContent = '匯入排版設定（JSON）';
+    desc.textContent = '貼上先前匯出的 JSON，即可還原排版繼續調整。';
+    ta.value = '';
+    ta.readOnly = false;
+    foot.innerHTML = `<button class="btn btn-primary" id="mApply">套用匯入</button>`;
+    document.getElementById('mApply').onclick = () => {
+      try {
+        const data = JSON.parse(ta.value);
+        if (!data.pages) throw new Error('格式不正確');
+        PAGES.forEach(p => {
+          if (data.pages[p.id] && Array.isArray(data.pages[p.id].modules)) {
+            layouts[p.id] = data.pages[p.id].modules.map((m, idx) => ({
+              uid: 'imp_' + p.id + '_' + idx,
+              moduleId: m.moduleId,
+              x: m.x, y: m.y, w: m.w, h: m.h
+            }));
+          }
+        });
+        saveLayouts();
+        backdrop.classList.remove('open');
+        renderAll();
+        showToast('已成功匯入排版！');
+      } catch (err) {
+        alert('JSON 格式有誤，請檢查後重試。');
+      }
+    };
+  }
+
+  backdrop.classList.add('open');
+}
+
+document.getElementById('btnExport').onclick = () => openModal('export');
+document.getElementById('btnImport').onclick = () => openModal('import');
+document.getElementById('modalClose').onclick = () => document.getElementById('modalBackdrop').classList.remove('open');
+document.getElementById('modalBackdrop').onclick = e => {
+  if (e.target.id === 'modalBackdrop') e.target.classList.remove('open');
+};
+
+document.getElementById('btnReset').onclick = () => {
+  layouts[currentPage] = clone(DEFAULT_LAYOUTS[currentPage] || []);
+  saveLayouts();
+  renderAll();
+  showToast('已恢復此頁預設排版');
+};
+
+document.getElementById('btnClear').onclick = () => {
+  layouts[currentPage] = [];
+  saveLayouts();
+  renderAll();
+  showToast('已清空目前畫布');
+};
+
+document.getElementById('libSearch').oninput = renderLibrary;
+window.addEventListener('resize', renderCanvas);
+
+renderAll();
+</script>
+</body>
+</html>

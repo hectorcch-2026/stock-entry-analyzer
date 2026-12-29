@@ -25,6 +25,13 @@
     busy: {},
     // 正在行內改名的組別 id（null = 沒有在編輯）
     editingGroup: null,
+    // 組合摘要與即時報價（按「刷新報價／檢查到價提醒」後填入）
+    portfolio: null,
+    quotes: {},
+    triggeredMap: {},
+    editingMetaSymbol: null,
+    activeGroupFilter: '__all__',
+    compareSet: {},
   };
 
   function rebuildSet() {
@@ -71,8 +78,11 @@
            此時給空陣列——畫面就退回「全部未分組」，
            與 v1 的行為完全一致，不會因為少一個欄位就整頁空白。 */
         state.groups = Array.isArray(res.groups) ? res.groups : [];
+        state.portfolio = res.portfolio || null;
         state.loaded = true;
         rebuildSet();
+        renderGroupPills();
+        renderPortfolioBar();
         render();
         renderGroups();
         if (loading) loading.hidden = true;
@@ -98,6 +108,120 @@
     return out.join('');
   }
 
+  function fmtNum(v, d) {
+    if (v == null || !isFinite(v)) return '—';
+    return SA.fmt ? SA.fmt(v, d) : Number(v).toFixed(d == null ? 2 : d);
+  }
+
+  function renderGroupPills() {
+    var box = $('wtGroupPills');
+    if (!box) return;
+    if (!state.groups.length) {
+      box.innerHTML = '';
+      box.hidden = true;
+      state.activeGroupFilter = '__all__';
+      return;
+    }
+    box.hidden = false;
+    var cur = state.activeGroupFilter || '__all__';
+    var pills = ['<button type="button" class="wt-pill' + (cur === '__all__' ? ' is-active' : '') + '" data-gfilter="__all__">全部 (' + state.items.length + ')</button>'];
+    state.groups.forEach(function (g) {
+      var n = state.items.filter(function (it) { return it.groupId === g.id; }).length;
+      pills.push('<button type="button" class="wt-pill' + (cur === g.id ? ' is-active' : '') + '" data-gfilter="' + esc(g.id) + '">' + esc(g.name) + ' (' + n + ')</button>');
+    });
+    var looseN = state.items.filter(function (it) { return !it.groupId; }).length;
+    if (looseN) {
+      pills.push('<button type="button" class="wt-pill' + (cur === '__none__' ? ' is-active' : '') + '" data-gfilter="__none__">未分組 (' + looseN + ')</button>');
+    }
+    box.innerHTML = pills.join('');
+  }
+
+  function updateCompareBtn() {
+    var btn = $('wtCompareBtn');
+    if (!btn) return;
+    var syms = Object.keys(state.compareSet).filter(function (k) { return state.compareSet[k]; });
+    btn.textContent = '⚖️ 對比已選 (' + syms.length + ')';
+    btn.disabled = syms.length < 2 || syms.length > 4;
+  }
+
+  function renderPortfolioBar() {
+    var el = $('wtPortfolioSummary');
+    if (!el) return;
+    var holdN = 0;
+    var costSum = 0;
+    var mktSum = 0;
+    var pricedHold = 0;
+    var alertN = 0;
+
+    state.items.forEach(function (it) {
+      if (it.position && it.position.shares > 0) {
+        holdN++;
+        if (it.position.avgCost > 0) costSum += it.position.shares * it.position.avgCost;
+        var q = state.quotes[it.symbol];
+        if (q && isFinite(q.price)) {
+          mktSum += it.position.shares * q.price;
+          pricedHold++;
+        }
+      }
+      if (it.alert && it.alert.enabled !== false) alertN++;
+    });
+
+    if (!holdN && !alertN) {
+      el.textContent = '尚未設定個人持倉與到價提醒（點各列「持倉/提醒」建立）';
+      return;
+    }
+    var parts = [];
+    if (holdN) {
+      var s = '持倉 ' + holdN + ' 檔';
+      if (costSum > 0) s += ' · 總成本 ' + fmtNum(costSum, 0);
+      if (pricedHold > 0 && costSum > 0) {
+        var pnl = mktSum - costSum;
+        var pnlPct = (pnl / costSum) * 100;
+        s += ' · 浮盈 ' + (pnl >= 0 ? '+' : '') + fmtNum(pnl, 0)
+          + '（' + (pnlPct >= 0 ? '+' : '') + fmtNum(pnlPct, 1) + '%）';
+      }
+      parts.push(s);
+    }
+    if (alertN) parts.push('啟用到價提醒 ' + alertN + ' 檔');
+    el.textContent = parts.join('　｜　');
+  }
+
+  function metaTagsHtml(it) {
+    var tags = [];
+    var pos = it.position;
+    var q = state.quotes[it.symbol];
+    if (pos && pos.shares > 0) {
+      var pText = '持倉 ' + fmtNum(pos.shares, pos.shares % 1 === 0 ? 0 : 2) + ' 股'
+        + (pos.avgCost > 0 ? (' @ ' + fmtNum(pos.avgCost, 2)) : '');
+      if (q && isFinite(q.price) && pos.avgCost > 0) {
+        var pct = ((q.price - pos.avgCost) / pos.avgCost) * 100;
+        pText += '（現 ' + fmtNum(q.price, 2) + ' / '
+          + (pct >= 0 ? '+' : '') + fmtNum(pct, 1) + '%）';
+        tags.push('<span class="wt-tag ' + (pct >= 0 ? 'is-pos' : 'is-neg') + '">' + esc(pText) + '</span>');
+      } else {
+        tags.push('<span class="wt-tag is-pos">' + esc(pText) + '</span>');
+      }
+    }
+    var al = it.alert;
+    if (al) {
+      var aBits = [];
+      if (al.buyBelow != null) aBits.push('低吸≤' + fmtNum(al.buyBelow, 2));
+      if (al.stopBelow != null) aBits.push('停損≤' + fmtNum(al.stopBelow, 2));
+      if (al.takeAbove != null) aBits.push('停利≥' + fmtNum(al.takeAbove, 2));
+      if (aBits.length) {
+        var fired = !!state.triggeredMap[it.symbol];
+        var cls = fired ? 'is-fired' : (al.enabled === false ? 'is-mute' : 'is-alert');
+        tags.push('<span class="wt-tag ' + cls + '">'
+          + (fired ? '🔔 已觸發：' : (al.enabled === false ? '🔕 暫停：' : '🔔 '))
+          + esc(aBits.join(' · ')) + '</span>');
+      }
+    }
+    if (it.note) {
+      tags.push('<span class="wt-tag is-note" title="' + esc(it.note) + '">📝 ' + esc(it.note) + '</span>');
+    }
+    return tags.length ? '<div class="wt-meta-tags">' + tags.join('') + '</div>' : '';
+  }
+
   /** 單一股票列的 HTML */
   function rowHtml(it) {
     var added = it.addedAt ? String(it.addedAt).slice(0, 10) : '—';
@@ -120,17 +244,22 @@
       groupCell = '<span class="wt-src-manual">—</span>';
     }
 
+    var checked = state.compareSet[it.symbol] ? ' checked' : '';
     return '<tr class="tr-row" data-symbol="' + esc(it.symbol) + '">'
       + '<td class="tr-sym">'
+      + '<input type="checkbox" class="wt-cmp-chk" data-act="cmp" data-symbol="' + esc(it.symbol) + '" aria-label="勾選對比 ' + esc(it.symbol) + '"' + checked + '> '
       + '<a class="tr-sym-code wt-link" href="#/detail/' + encodeURIComponent(it.symbol) + '">'
       + esc(it.symbol) + '</a>'
       + '<span class="tr-sym-name">' + esc(it.name || '') + '</span>'
+      + metaTagsHtml(it)
       + '</td>'
       + '<td class="tr-group">' + groupCell + '</td>'
       + '<td class="tr-date">' + esc(added) + '</td>'
       + '<td class="tr-src">' + src + '</td>'
       + '<td class="tr-ops">'
       + '<a class="tr-op tr-op-detail" href="#/detail/' + encodeURIComponent(it.symbol) + '">個股分析</a>'
+      + '<button type="button" class="tr-op" data-act="edit-meta" data-symbol="'
+      + esc(it.symbol) + '">持倉/提醒</button>'
       + '<button type="button" class="tr-op tr-op-remove" data-act="remove" data-symbol="'
       + esc(it.symbol) + '">移出觀察</button>'
       + '</td>'
@@ -165,9 +294,15 @@
      *   一個純粹的雜訊，而且會讓人以為「我是不是該去分組」。
      *   v1 的使用者升級後應該看到完全一樣的畫面。
      */
-    if (state.groups.length) {
+    var filteredItems = state.items.filter(function (it) {
+      if (state.activeGroupFilter === '__all__') return true;
+      if (state.activeGroupFilter === '__none__') return !it.groupId;
+      return it.groupId === state.activeGroupFilter;
+    });
+
+    if (state.groups.length && state.activeGroupFilter === '__all__') {
       state.groups.forEach(function (g) {
-        var rows = state.items.filter(function (it) { return it.groupId === g.id; });
+        var rows = filteredItems.filter(function (it) { return it.groupId === g.id; });
         html.push('<tr class="wt-sec-row"><td colspan="5">' + esc(g.name)
           + '<span class="wt-sec-n">' + rows.length + ' 檔</span></td></tr>');
         if (!rows.length) {
@@ -177,19 +312,18 @@
           rows.forEach(function (it) { html.push(rowHtml(it)); });
         }
       });
-      var loose = state.items.filter(function (it) { return !it.groupId; });
-      /* 未分組區塊：只有在真的有未分組的股票時才顯示。
-         空的時候也畫一條「未分組 (0)」只是佔位，沒有資訊。 */
+      var loose = filteredItems.filter(function (it) { return !it.groupId; });
       if (loose.length) {
         html.push('<tr class="wt-sec-row"><td colspan="5">未分組'
           + '<span class="wt-sec-n">' + loose.length + ' 檔</span></td></tr>');
         loose.forEach(function (it) { html.push(rowHtml(it)); });
       }
     } else {
-      state.items.forEach(function (it) { html.push(rowHtml(it)); });
+      filteredItems.forEach(function (it) { html.push(rowHtml(it)); });
     }
 
     body.innerHTML = html.join('');
+    updateCompareBtn();
   }
 
   /* ==================== 組別管理 ==================== */
@@ -639,12 +773,274 @@
     bindAddForm('railWtAddForm', 'railWtAddInput', 'railWtAddBtn', 'railWtAddMsg');
   }
 
+  /* ==================== 持倉與到價提醒對話框 ==================== */
+  function openMetaModal(sym) {
+    var modal = $('wtMetaModal');
+    if (!modal) return;
+    var it = null;
+    for (var i = 0; i < state.items.length; i++) {
+      if (state.items[i].symbol === sym) { it = state.items[i]; break; }
+    }
+    if (!it) return;
+    state.editingMetaSymbol = sym;
+    var title = $('wtMetaTitle');
+    if (title) title.textContent = sym + (it.name ? ' · ' + it.name : '') + ' — 持倉與到價提醒';
+    var pos = it.position || {};
+    var al = it.alert || {};
+    $('wtMetaShares').value = pos.shares != null ? String(pos.shares) : '';
+    $('wtMetaAvgCost').value = pos.avgCost != null ? String(pos.avgCost) : '';
+    $('wtMetaStop').value = pos.stopLoss != null ? String(pos.stopLoss) : '';
+    $('wtMetaTarget').value = pos.targetPrice != null ? String(pos.targetPrice) : '';
+    $('wtMetaBuyBelow').value = al.buyBelow != null ? String(al.buyBelow) : '';
+    $('wtMetaStopBelow').value = al.stopBelow != null ? String(al.stopBelow) : '';
+    $('wtMetaTakeAbove').value = al.takeAbove != null ? String(al.takeAbove) : '';
+    $('wtMetaEnabled').checked = al.enabled !== false;
+    $('wtMetaNote').value = it.note || '';
+    modal.hidden = false;
+    $('wtMetaShares').focus();
+  }
+
+  function closeMetaModal() {
+    var modal = $('wtMetaModal');
+    if (modal) modal.hidden = true;
+    state.editingMetaSymbol = null;
+  }
+
+  function parseOptPos(id) {
+    var el = $(id);
+    if (!el) return null;
+    var v = String(el.value || '').trim();
+    if (!v) return null;
+    var n = Number(v);
+    return isFinite(n) && n > 0 ? n : null;
+  }
+
+  function saveMetaModal(clearAll) {
+    var sym = state.editingMetaSymbol;
+    if (!sym) return;
+    var payload;
+    if (clearAll) {
+      payload = { position: null, alert: null, note: null };
+    } else {
+      var pos = {
+        shares: parseOptPos('wtMetaShares'),
+        avgCost: parseOptPos('wtMetaAvgCost'),
+        stopLoss: parseOptPos('wtMetaStop'),
+        targetPrice: parseOptPos('wtMetaTarget'),
+      };
+      var hasPos = pos.shares != null || pos.avgCost != null || pos.stopLoss != null || pos.targetPrice != null;
+      var al = {
+        buyBelow: parseOptPos('wtMetaBuyBelow'),
+        stopBelow: parseOptPos('wtMetaStopBelow'),
+        takeAbove: parseOptPos('wtMetaTakeAbove'),
+        enabled: !!($('wtMetaEnabled') && $('wtMetaEnabled').checked),
+      };
+      var hasAl = al.buyBelow != null || al.stopBelow != null || al.takeAbove != null;
+      var noteStr = ($('wtMetaNote') && $('wtMetaNote').value || '').trim();
+      payload = {
+        position: hasPos ? pos : null,
+        alert: hasAl ? al : null,
+        note: noteStr || null,
+      };
+    }
+
+    SA.api('/api/watchlist?symbol=' + encodeURIComponent(sym), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then(function (res) {
+      if (res && res.item) {
+        for (var i = 0; i < state.items.length; i++) {
+          if (state.items[i].symbol === sym) { state.items[i] = res.item; break; }
+        }
+      }
+      if (res && res.portfolio) state.portfolio = res.portfolio;
+      closeMetaModal();
+      renderPortfolioBar();
+      render();
+      setAlertMsg(sym + ' 持倉與提醒已更新', 'ok');
+    }).catch(function (err) {
+      setAlertMsg((err && err.message) || '儲存失敗', 'err');
+    });
+  }
+
+  function setAlertMsg(text, kind) {
+    var el = $('wtAlertMsg');
+    if (!el) return;
+    if (!text) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.textContent = text;
+    el.classList.toggle('is-err', kind === 'err');
+    el.classList.toggle('is-ok', kind !== 'err');
+  }
+
+  function checkAlerts() {
+    var btn = $('wtCheckAlertsBtn');
+    if (btn) btn.disabled = true;
+    setAlertMsg('正在抓取最新報價並檢查到價提醒…', 'ok');
+    SA.api('/api/watchlist/check-alerts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notify: true, force: true }),
+    }).then(function (res) {
+      state.quotes = (res && res.quotes) || {};
+      state.triggeredMap = {};
+      var list = (res && res.triggered) || [];
+      for (var i = 0; i < list.length; i++) {
+        state.triggeredMap[list[i].symbol] = list[i];
+      }
+      renderPortfolioBar();
+      render();
+      var summary = (res && res.note) || '檢查完成';
+      if (list.length) {
+        var detail = list.map(function (x) {
+          return x.symbol + ' ' + x.label + '（現價 ' + fmtNum(x.price, 2) + '）';
+        }).join('；');
+        summary += '：' + detail;
+      }
+      setAlertMsg(summary, list.length ? 'err' : 'ok');
+    }).catch(function (err) {
+      setAlertMsg((err && err.message) || '報價檢查失敗', 'err');
+    }).then(function () {
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  /* ==================== 匯出 / 匯入 / 多股對比 ==================== */
+  function downloadFile(filename, content, mime) {
+    var blob = new Blob([content], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function exportCsv() {
+    var header = ['Symbol', 'Name', 'Shares', 'AvgCost', 'StopLoss', 'TargetPrice', 'BuyBelow', 'StopBelow', 'TakeAbove', 'Note', 'AddedAt'];
+    var lines = [header.join(',')];
+    function csvCell(v) {
+      var s = v == null ? '' : String(v);
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    state.items.forEach(function (it) {
+      var p = it.position || {};
+      var a = it.alert || {};
+      lines.push([
+        it.symbol, it.name || '', p.shares, p.avgCost, p.stopLoss, p.targetPrice,
+        a.buyBelow, a.stopBelow, a.takeAbove, it.note || '', it.addedAt || ''
+      ].map(csvCell).join(','));
+    });
+    downloadFile('watchlist-' + new Date().toISOString().slice(0, 10) + '.csv', '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+    setAlertMsg('已匯出 CSV（' + state.items.length + ' 檔）', 'ok');
+  }
+
+  function exportJson() {
+    var payload = {
+      exportedAt: new Date().toISOString(),
+      groups: state.groups,
+      items: state.items,
+    };
+    downloadFile('watchlist-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(payload, null, 2), 'application/json');
+    setAlertMsg('已下載 JSON 備份（' + state.items.length + ' 檔）', 'ok');
+  }
+
+  function importJsonFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var parsed = JSON.parse(String(reader.result || '{}'));
+        SA.api('/api/watchlist/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(parsed),
+        }).then(function (res) {
+          setAlertMsg('匯入完成：新增 ' + (res.added || 0) + ' 檔、更新 ' + (res.updated || 0) + ' 檔', 'ok');
+          load(true);
+        }).catch(function (err) {
+          setAlertMsg((err && err.message) || '匯入失敗', 'err');
+        });
+      } catch (e) {
+        setAlertMsg('備份檔格式錯誤，請選擇合法 JSON', 'err');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function openCompareModal() {
+    var syms = Object.keys(state.compareSet).filter(function (k) { return state.compareSet[k]; }).slice(0, 4);
+    if (syms.length < 2) return;
+    var modal = $('wtCompareModal');
+    var body = $('wtCompareBody');
+    if (!modal || !body) return;
+    body.innerHTML = '<p class="wt-src-manual">正在載入 ' + esc(syms.join(' / ')) + ' 的分析與財報數據…</p>';
+    modal.hidden = false;
+
+    Promise.all(syms.map(function (s) {
+      return Promise.all([
+        SA.api('/api/analyze?symbol=' + encodeURIComponent(s)).catch(function () { return null; }),
+        SA.api('/api/macro/' + encodeURIComponent(s)).catch(function () { return null; }),
+      ]).then(function (pair) { return { symbol: s, an: pair[0], mac: pair[1] }; });
+    })).then(function (rows) {
+      var cols = rows.map(function (r) {
+        var an = r.an || {};
+        var m = an.meta || {};
+        var ap = an.actionPlan || {};
+        var lv = ap.levels || {};
+        var ea = an.earnings || {};
+        var fm = (r.mac && r.mac.fundamentals && r.mac.fundamentals.metrics) || {};
+        return {
+          sym: r.symbol,
+          price: m.price != null ? fmtNum(m.price, 2) : '—',
+          chg: m.changePercent != null ? ((m.changePercent >= 0 ? '+' : '') + fmtNum(m.changePercent, 2) + '%') : '—',
+          action: ap.actionShort || '—',
+          score: typeof an.score === 'number' ? fmtNum(an.score, 0) : '—',
+          zone: lv.entryLower != null && lv.entryUpper != null ? (fmtNum(lv.entryLower, 1) + '–' + fmtNum(lv.entryUpper, 1)) : '—',
+          rr: lv.riskRewardAtPrice != null ? fmtNum(lv.riskRewardAtPrice, 2) + ':1' : (lv.riskReward != null ? fmtNum(lv.riskReward, 2) + ':1' : '—'),
+          earn: ea.available && ea.nextDate ? (ea.nextDate + (ea.tradingDaysUntil != null ? ' (' + ea.tradingDaysUntil + 'd)' : '')) : '—',
+          fcf: fm.fcfMargin != null ? fmtNum(fm.fcfMargin, 1) + '%' : '—',
+          roe: fm.roe != null ? fmtNum(fm.roe, 1) + '%' : '—',
+          netDebt: fm.netDebt != null ? ((fm.netDebt <= 0 ? '淨現金 ' : '淨負債 ') + (Math.abs(fm.netDebt) / 1e9).toFixed(1) + 'B') : '—',
+        };
+      });
+      var metrics = [
+        ['現價', 'price'], ['漲跌', 'chg'], ['行動建議', 'action'], ['技術評分', 'score'],
+        ['建議買區', 'zone'], ['盈虧比', 'rr'], ['下次財報', 'earn'],
+        ['FCF 利潤率', 'fcf'], ['ROE', 'roe'], ['現金/負債', 'netDebt'],
+      ];
+      var ths = '<th>指標</th>' + cols.map(function (c) {
+        return '<th><a class="wt-link" href="#/detail/' + encodeURIComponent(c.sym) + '">' + esc(c.sym) + '</a></th>';
+      }).join('');
+      var trs = metrics.map(function (pair) {
+        return '<tr><td><b>' + esc(pair[0]) + '</b></td>' + cols.map(function (c) {
+          return '<td>' + esc(c[pair[1]]) + '</td>';
+        }).join('') + '</tr>';
+      }).join('');
+      body.innerHTML = '<div class="table-wrap"><table class="tr-table wt-compare-table"><thead><tr>' + ths + '</tr></thead><tbody>' + trs + '</tbody></table></div>';
+    });
+  }
+
+  function closeCompareModal() {
+    var modal = $('wtCompareModal');
+    if (modal) modal.hidden = true;
+  }
+
   /* ==================== 事件 ==================== */
   function bindEvents() {
     var body = $('wtBody');
     if (body && !body.dataset.bound) {
       body.dataset.bound = '1';
       body.addEventListener('click', function (e) {
+        var editBtn = e.target.closest ? e.target.closest('[data-act="edit-meta"]') : null;
+        if (editBtn) {
+          e.preventDefault();
+          openMetaModal(editBtn.getAttribute('data-symbol'));
+          return;
+        }
         var btn = e.target.closest ? e.target.closest('[data-act="remove"]') : null;
         if (!btn) return;
         e.preventDefault();
@@ -654,6 +1050,12 @@
          select 的 click 在選單展開時就觸發，那時值還沒變；
          用 change 才拿得到使用者真正選的那一項。 */
       body.addEventListener('change', function (e) {
+        var cmp = e.target.closest ? e.target.closest('[data-act="cmp"]') : null;
+        if (cmp) {
+          state.compareSet[cmp.getAttribute('data-symbol')] = !!cmp.checked;
+          updateCompareBtn();
+          return;
+        }
         var sel = e.target.closest ? e.target.closest('[data-act="group"]') : null;
         if (!sel) return;
         moveToGroup(sel.getAttribute('data-symbol'), sel.value, sel);
@@ -731,13 +1133,97 @@
       });
     }
 
+    var checkBtn = $('wtCheckAlertsBtn');
+    if (checkBtn && !checkBtn.dataset.bound) {
+      checkBtn.dataset.bound = '1';
+      checkBtn.addEventListener('click', checkAlerts);
+    }
+
+    var pills = $('wtGroupPills');
+    if (pills && !pills.dataset.bound) {
+      pills.dataset.bound = '1';
+      pills.addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('[data-gfilter]') : null;
+        if (!btn) return;
+        state.activeGroupFilter = btn.getAttribute('data-gfilter') || '__all__';
+        renderGroupPills();
+        render();
+      });
+    }
+
+    var cmpBtn = $('wtCompareBtn');
+    if (cmpBtn && !cmpBtn.dataset.bound) {
+      cmpBtn.dataset.bound = '1';
+      cmpBtn.addEventListener('click', openCompareModal);
+    }
+    var cmpClose = $('wtCompareClose');
+    if (cmpClose && !cmpClose.dataset.bound) {
+      cmpClose.dataset.bound = '1';
+      cmpClose.addEventListener('click', closeCompareModal);
+    }
+    var cmpModal = $('wtCompareModal');
+    if (cmpModal && !cmpModal.dataset.bound) {
+      cmpModal.dataset.bound = '1';
+      cmpModal.addEventListener('click', function (e) {
+        if (e.target === cmpModal) closeCompareModal();
+      });
+    }
+
+    var csvBtn = $('wtExportCsvBtn');
+    if (csvBtn && !csvBtn.dataset.bound) {
+      csvBtn.dataset.bound = '1';
+      csvBtn.addEventListener('click', exportCsv);
+    }
+    var jsonBtn = $('wtExportJsonBtn');
+    if (jsonBtn && !jsonBtn.dataset.bound) {
+      jsonBtn.dataset.bound = '1';
+      jsonBtn.addEventListener('click', exportJson);
+    }
+    var impBtn = $('wtImportBtn');
+    var impFile = $('wtImportFile');
+    if (impBtn && impFile && !impBtn.dataset.bound) {
+      impBtn.dataset.bound = '1';
+      impBtn.addEventListener('click', function () { impFile.value = ''; impFile.click(); });
+      impFile.addEventListener('change', function () {
+        if (impFile.files && impFile.files[0]) importJsonFile(impFile.files[0]);
+      });
+    }
+
+    var metaForm = $('wtMetaForm');
+    if (metaForm && !metaForm.dataset.bound) {
+      metaForm.dataset.bound = '1';
+      metaForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        saveMetaModal(false);
+      });
+    }
+    var metaCancel = $('wtMetaCancel');
+    if (metaCancel && !metaCancel.dataset.bound) {
+      metaCancel.dataset.bound = '1';
+      metaCancel.addEventListener('click', closeMetaModal);
+    }
+    var metaClear = $('wtMetaClear');
+    if (metaClear && !metaClear.dataset.bound) {
+      metaClear.dataset.bound = '1';
+      metaClear.addEventListener('click', function () { saveMetaModal(true); });
+    }
+    var metaModal = $('wtMetaModal');
+    if (metaModal && !metaModal.dataset.bound) {
+      metaModal.dataset.bound = '1';
+      metaModal.addEventListener('click', function (e) {
+        if (e.target === metaModal) closeMetaModal();
+      });
+    }
+
     bindQuickAddForms();
   }
 
-  /* Esc 關閉確認框。掛在 document 上（只掛一次），
+  /* Esc 關閉確認框／持倉提醒框。掛在 document 上（只掛一次），
      因為對話框可能在任何時候是開著的。 */
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
+    var metaModal = $('wtMetaModal');
+    if (metaModal && !metaModal.hidden) { e.preventDefault(); closeMetaModal(); return; }
     var box = $('wtConfirm');
     if (box && !box.hidden) { e.preventDefault(); closeConfirm(false); }
   });

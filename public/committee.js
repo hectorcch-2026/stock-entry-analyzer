@@ -82,13 +82,8 @@
      工具
      ============================================================ */
 
-  function $(id) { return document.getElementById(id); }
-
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
+  function $(id) { return (SA && SA.$ ? SA.$ : function (x) { return document.getElementById(x); })(id); }
+  function esc(s) { return SA.esc(s); }
 
   function num(v, d) {
     var n = Number(v);
@@ -1019,6 +1014,19 @@
     var btn = $('cmRun');
     if (btn) {
       btn.addEventListener('click', function () { run(false); });
+    }
+    var researchBtn = $('cmOpenResearch');
+    if (researchBtn) {
+      researchBtn.addEventListener('click', function () {
+        var sym = currentSymbol();
+        if (!sym) {
+          renderError('尚未選擇標的', '請先在上方搜尋並載入一檔股票。');
+          return;
+        }
+        if (SA && SA.research && typeof SA.research.open === 'function') {
+          SA.research.open(sym);
+        }
+      });
     }
     var refresh = $('cmRefresh');
     if (refresh) {

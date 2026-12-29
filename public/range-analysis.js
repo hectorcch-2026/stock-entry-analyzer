@@ -224,15 +224,8 @@
     state.aiRunning = false;
   }
 
-  function $(id) { return document.getElementById(id); }
-
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
+  function $(id) { return SA.$(id); }
+  function esc(s) { return SA.esc(s); }
 
   function num(v, d) {
     if (v == null || !isFinite(v)) return '—';

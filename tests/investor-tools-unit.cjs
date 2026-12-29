@@ -1,0 +1,262 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * 實戰投資人工具 — 離線單元測試（零網路依賴）
+ * ============================================================
+ * 覆蓋：
+ *   1. lib/earnings-calendar.js（交易日計算、風險分級、Yahoo/SEC 解析與備援）
+ *   2. lib/action-synthesis.js（財報前 5 交易日一票否決 + 推測/6-15 天警示）
+ *   3. lib/sec.js & lib/interpret.js（FCF / 淨負債 / 獲利含金量 + Form 4 內部人解析）
+ *   4. lib/watchlist.js（個人持倉紀錄、到價提醒、24h 冷卻去重與組合摘要）
+ */
+
+const assert = require('assert');
+const ec = require('../lib/earnings-calendar');
+const AS = require('../lib/action-synthesis');
+const sec = require('../lib/sec');
+const interpret = require('../lib/interpret');
+const watchlist = require('../lib/watchlist');
+const gate = require('../lib/gate');
+
+let pass = 0;
+let fail = 0;
+
+function t(name, fn) {
+  try {
+    fn();
+    pass++;
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    fail++;
+    console.log(`  ✗ ${name}\n      ${e.message}`);
+  }
+}
+
+async function tAsync(name, fn) {
+  try {
+    await fn();
+    pass++;
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    fail++;
+    console.log(`  ✗ ${name}\n      ${e.message}`);
+  }
+}
+
+async function main() {
+  console.log('\n一、財報日曆與交易日倒數（lib/earnings-calendar.js）');
+
+  t('E1 countTradingDays 正確排除週末', () => {
+    // 2026-10-23 (Fri) -> 2026-10-26 (Mon) = 1 trading day
+    assert.strictEqual(ec.countTradingDays('2026-10-23', '2026-10-26'), 1);
+    // 2026-10-19 (Mon) -> 2026-10-26 (Mon) = 5 trading days
+    assert.strictEqual(ec.countTradingDays('2026-10-19', '2026-10-26'), 5);
+    assert.strictEqual(ec.countTradingDays('2026-10-26', '2026-10-26'), 0);
+    assert.strictEqual(ec.countTradingDays('2026-10-26', '2026-10-23'), -1);
+  });
+
+  t('E2 classifyEarnings 風險分級（imminent / soon / safe / past）', () => {
+    const now = Date.UTC(2026, 9, 19); // 2026-10-19 Mon
+    const rImm = ec.classifyEarnings('2026-10-22', now, { source: 'yahoo' });
+    assert.strictEqual(rImm.available, true);
+    assert.strictEqual(rImm.tradingDaysUntil, 3);
+    assert.strictEqual(rImm.risk, 'imminent');
+
+    const rSoon = ec.classifyEarnings('2026-11-02', now, { source: 'yahoo' });
+    assert.strictEqual(rSoon.tradingDaysUntil, 10);
+    assert.strictEqual(rSoon.risk, 'soon');
+
+    const rSafe = ec.classifyEarnings('2026-11-20', now, { source: 'yahoo' });
+    assert.strictEqual(rSafe.risk, 'safe');
+
+    const rPast = ec.classifyEarnings('2026-10-15', now, { source: 'yahoo' });
+    assert.strictEqual(rPast.risk, 'past');
+  });
+
+  t('E3 parseYahooCalendar 解析財報日區間與除息日', () => {
+    const now = Date.UTC(2026, 9, 19);
+    const parsed = ec.parseYahooCalendar({
+      calendarEvents: {
+        earnings: {
+          earningsDate: [{ fmt: '2026-10-29' }, { fmt: '2026-11-02' }],
+        },
+        exDividendDate: { fmt: '2026-11-08' },
+      },
+    }, now);
+    assert.strictEqual(parsed.available, true);
+    assert.strictEqual(parsed.nextDate, '2026-10-29');
+    assert.strictEqual(parsed.windowEnd, '2026-11-02');
+    assert.strictEqual(parsed.exDividendDate, '2026-11-08');
+    assert.strictEqual(parsed.estimated, false);
+    assert.strictEqual(parsed.source, 'yahoo');
+  });
+
+  t('E4 estimateFromSecFilings 以最近 10-Q/10-K 週期推算並標記 estimated', () => {
+    const now = Date.UTC(2026, 9, 19); // 2026-10-19
+    const est = ec.estimateFromSecFilings([
+      { form: '8-K', filedAt: '2026-10-01' },
+      { form: '10-Q', filedAt: '2026-07-25' }, // +91d = 2026-10-24
+    ], now);
+    assert.strictEqual(est.available, true);
+    assert.strictEqual(est.estimated, true);
+    assert.strictEqual(est.source, 'sec-cadence');
+    assert.strictEqual(est.nextDate, '2026-10-24');
+  });
+
+  await tAsync('E5 getUpcoming 在 Yahoo 無資料時自動降級到 SEC 備援', async () => {
+    ec._clearCache();
+    const now = Date.UTC(2026, 9, 19);
+    const res = await ec.getUpcoming('TESTCO', {
+      force: true,
+      nowMs: now,
+      yahooClient: { quoteSummary: async () => null },
+      secClient: {
+        resolveCik: async () => ({ ok: true, cik: '0000320193' }),
+        getRecentFilings: async () => ({ ok: true, filings: [{ form: '10-Q', filedAt: '2026-08-01' }] }),
+      },
+    });
+    assert.strictEqual(res.available, true);
+    assert.strictEqual(res.estimated, true);
+    assert.strictEqual(res.source, 'sec-cadence');
+  });
+
+  console.log('\n二、行動建議財報一票否決（lib/action-synthesis.js）');
+
+  const base = {
+    analysis: {
+      meta: { symbol: 'AAPL', price: 100 },
+      snapshot: { price: 100, distMa20Atr: 0.8 },
+      score: 82,
+      buyZone: { lower: 97, upper: 99, stopLoss: 94, target: 112, riskReward: 2.4 },
+    },
+    bundle: { risk: 'none', bias: 'bullish', conflicts: [] },
+    thermometer: { riskMultiplier: 1, riskPct: 1 },
+  };
+
+  t('A1 財報前 3 個交易日（官方日期）觸發 WAIT_EARNINGS 否決且不提供股數', () => {
+    const r = AS.synthesize(Object.assign({}, base, {
+      earnings: { available: true, nextDate: '2026-10-22', tradingDaysUntil: 3, risk: 'imminent', estimated: false },
+    }), { positionSize: gate.positionSize });
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.vetoed, true);
+    assert.strictEqual(r.actionCode, 'WAIT_EARNINGS');
+    assert.strictEqual(r.primaryVeto.id, 'earnings-imminent');
+    assert.strictEqual(r.sizing.applicable, false);
+    assert.strictEqual(r.sizing.shares, 0);
+  });
+
+  t('A2 SEC 推算財報日（estimated:true）不強制否決，只加入 caveat 提醒', () => {
+    const r = AS.synthesize(Object.assign({}, base, {
+      earnings: { available: true, nextDate: '2026-10-22', tradingDaysUntil: 3, risk: 'imminent', estimated: true },
+    }), { positionSize: gate.positionSize });
+    assert.strictEqual(r.vetoed, false);
+    assert.strictEqual(r.actionCode, 'BULL_PULLBACK');
+    assert.ok(r.caveats.some((c) => c.includes('SEC 週期推算')), '應提醒使用者核對官方公告日');
+  });
+
+  t('A3 財報前 10 個交易日不否決但列入 caveat 提醒', () => {
+    const r = AS.synthesize(Object.assign({}, base, {
+      earnings: { available: true, nextDate: '2026-11-02', tradingDaysUntil: 10, risk: 'soon', estimated: false },
+    }), { positionSize: gate.positionSize });
+    assert.strictEqual(r.vetoed, false);
+    assert.ok(r.caveats.some((c) => c.includes('10 個交易日')));
+  });
+
+  console.log('\n三、SEC Form 4 內部人與 FCF／淨負債解讀（lib/sec.js & lib/interpret.js）');
+
+  t('S1 parseForm4Filings 僅篩選近 90 天 Form 4 與 4/A 並組 SEC 連結', () => {
+    const now = Date.UTC(2026, 9, 20); // 2026-10-20
+    const parsed = sec.parseForm4Filings({
+      filings: {
+        recent: {
+          form: ['4', '10-Q', '4/A', '4'],
+          filingDate: ['2026-10-10', '2026-10-05', '2026-09-01', '2026-05-01'],
+          reportDate: ['2026-10-08', '2026-09-30', '2026-08-30', '2026-04-29'],
+          accessionNumber: ['0000320193-26-000101', '0000320193-26-000100', '0000320193-26-000090', '0000320193-26-000010'],
+          primaryDocument: ['xslF345X05/doc1.xml', 'aapl.htm', 'xslF345X05/doc2.xml', 'xslF345X05/old.xml'],
+        },
+      },
+    }, '0000320193', { nowMs: now });
+    assert.strictEqual(parsed.available, true);
+    assert.strictEqual(parsed.count90d, 2);
+    assert.strictEqual(parsed.latestDate, '2026-10-10');
+    assert.ok(parsed.filings[0].url.startsWith('https://www.sec.gov/Archives/edgar/data/320193/'));
+  });
+
+  t('S2 interpretFundamentals 納入自由現金流與淨現金解讀', () => {
+    const res = interpret.interpretFundamentals({
+      available: true,
+      symbol: 'AAPL',
+      entityName: 'Apple Inc.',
+      asOf: '2026-09-26',
+      metrics: {
+        revenue: { value: 400e9, basis: 'FY', to: '2026-09-26', yoy: 6.5 },
+        netIncome: { value: 100e9, basis: 'FY', to: '2026-09-26' },
+        freeCashFlow: { value: 110e9, basis: 'FY', to: '2026-09-26' },
+        fcfMargin: 27.5,
+        fcfToNetIncome: 1.1,
+        totalDebt: 95e9,
+        netDebt: -15e9,
+        cashToDebt: 1.16,
+      },
+      balance: {
+        cash: { value: 110e9, asOf: '2026-09-26' },
+      },
+    });
+    assert.ok(res.findings.some((f) => f.id === 'cashflow' && f.stance === 'positive'));
+    assert.ok(res.findings.some((f) => f.id === 'liquidity' && f.headline.includes('淨現金')));
+  });
+
+  console.log('\n四、個人持倉帳本與到價提醒（lib/watchlist.js）');
+
+  t('W1 updateItem 寫入持倉與到價提醒並正確彙總 portfolioSummary', () => {
+    const store = watchlist.create({ filePath: null });
+    store.add({ symbol: 'NVDA', name: 'NVIDIA' });
+    store.add({ symbol: 'AAPL', name: 'Apple' });
+    const u = store.updateItem('NVDA', {
+      position: { shares: 40, avgCost: 120, stopLoss: 108, targetPrice: 160 },
+      alert: { buyBelow: 115, stopBelow: 108, takeAbove: 160, enabled: true },
+      note: 'AI 算力核心部位',
+    });
+    assert.strictEqual(u.updated, true);
+    assert.strictEqual(u.item.position.shares, 40);
+    assert.strictEqual(u.item.alert.buyBelow, 115);
+    assert.strictEqual(u.item.note, 'AI 算力核心部位');
+
+    const sum = store.portfolioSummary();
+    assert.strictEqual(sum.holdingCount, 1);
+    assert.strictEqual(sum.totalCost, 4800);
+    assert.strictEqual(sum.alertCount, 1);
+  });
+
+  t('W2 evaluateAlerts 準確觸發門檻並支援 24h 冷卻去重', () => {
+    const store = watchlist.create({ filePath: null });
+    store.add({ symbol: 'NVDA', name: 'NVIDIA' });
+    store.updateItem('NVDA', {
+      alert: { buyBelow: 115, stopBelow: 108, takeAbove: 160, enabled: true },
+    });
+    const t0 = Date.UTC(2026, 9, 20, 14, 0, 0);
+    const ev1 = watchlist.evaluateAlerts(store.list(), { NVDA: { price: 112 } }, { nowMs: t0 });
+    assert.strictEqual(ev1.checked, 1);
+    assert.strictEqual(ev1.triggered.length, 1);
+    assert.strictEqual(ev1.triggered[0].kind, 'buyBelow');
+
+    // 標記觸發後 2 小時內不再重複觸發
+    store.markAlertsTriggered(ev1.triggered, new Date(t0).toISOString());
+    const ev2 = watchlist.evaluateAlerts(store.list(), { NVDA: { price: 112 } }, { nowMs: t0 + 2 * 3600 * 1000 });
+    assert.strictEqual(ev2.triggered.length, 0);
+
+    // 超過 24 小時後再次觸發
+    const ev3 = watchlist.evaluateAlerts(store.list(), { NVDA: { price: 112 } }, { nowMs: t0 + 25 * 3600 * 1000 });
+    assert.strictEqual(ev3.triggered.length, 1);
+  });
+
+  console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
+  process.exit(fail ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -19,7 +19,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const ds = require(path.join(ROOT, 'lib', 'datasource'));
 const poolBuilder = require(path.join(ROOT, 'lib', 'vcp-pool'));
-const fmt = require(path.join(ROOT, 'lib', 'vcp-pool-format'));
+const fmt = require(path.join(ROOT, 'lib', 'vcp-pool'));
 
 function arg(flag, def = null) {
   const i = process.argv.indexOf(flag);

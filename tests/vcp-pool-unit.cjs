@@ -18,7 +18,7 @@ const assert = require('assert');
 const path = require('path');
 
 const pool = require('../lib/vcp-pool');
-const fmt = require('../lib/vcp-pool-format');
+const fmt = require('../lib/vcp-pool');
 
 let pass = 0;
 let fail = 0;

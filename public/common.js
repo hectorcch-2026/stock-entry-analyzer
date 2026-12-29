@@ -37,7 +37,55 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   };
+  /**
+   * 統一股指代碼映射與 SA.homeKline 相容層（主圖合一後取代舊版 1,945 行 index-kline.js）
+   * 所有股指點擊皆直接導向單一主圖 #/detail/<現貨指數代碼>，絕不再疊出第二張 K 線畫布。
+   */
+  var INDEX_KEY_TO_SYMBOL = {
+    ES: '^GSPC',
+    NQ: '^NDX',
+    YM: '^DJI',
+    SOX: '^SOX',
+    VIX: '^VIX',
+    HSI: '^HSI',
+    N225: '^N225',
+  };
+  SA.INDEX_KEY_TO_SYMBOL = INDEX_KEY_TO_SYMBOL;
+  SA.homeKline = {
+    selectKey: function (key) {
+      var k = String(key || '').trim().toUpperCase();
+      var sym = INDEX_KEY_TO_SYMBOL[k] || k;
+      if (!sym) return;
+      SA.navigate('#/detail/' + encodeURIComponent(sym));
+    },
+    show: function () {
+      var el = document.getElementById('homeKline');
+      if (el) el.hidden = true;
+    },
+    hide: function () {
+      var el = document.getElementById('homeKline');
+      if (el) el.hidden = true;
+    },
+  };
+
   SA.clsOf = function (v) { return v > 0 ? 'pos' : v < 0 ? 'neg' : 'flat'; };
+  SA.$ = function (id) { return document.getElementById(id); };
+  /** 百分比格式化（預設 2 位小數，含正負號） */
+  SA.fmtPct = function (v, d) {
+    if (v == null || !isFinite(v)) return '—';
+    return (v > 0 ? '+' : '') + Number(v).toFixed(d == null ? 2 : d) + '%';
+  };
+  /** 統一的 DPR Canvas 縮放初始化（供 macro-charts / rrg / treemap 等共用） */
+  SA.setupCanvas = function (cv, cssW, cssH) {
+    var dpr = Math.min(global.devicePixelRatio || 1, 2);
+    cv.width = Math.round(cssW * dpr);
+    cv.height = Math.round(cssH * dpr);
+    cv.style.width = cssW + 'px';
+    cv.style.height = cssH + 'px';
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: cssW, h: cssH };
+  };
 
   /* ---------------- API ---------------- */
   /**
@@ -547,10 +595,79 @@
     centerActiveNav();
   }
 
+  /* ---------------- 深色主題切換 ＋ 全站快捷鍵 ---------------- */
+  var THEME_KEY = 'sa.theme';
+  function applyTheme(mode) {
+    var dark = mode === 'dark';
+    if (document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    }
+    var btn = document.getElementById('themeToggle');
+    if (btn) {
+      btn.textContent = dark ? '☀️' : '🌙';
+      btn.title = dark ? '切換為明亮模式' : '切換為深色模式';
+      if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-label', btn.title);
+    }
+    var meta = typeof document.querySelector === 'function' ? document.querySelector('meta[name="theme-color"]') : null;
+    if (meta && typeof meta.setAttribute === 'function') meta.setAttribute('content', dark ? '#0f172a' : '#1d4ed8');
+  }
+  function initThemeAndShortcuts() {
+    var saved = 'light';
+    try { saved = window.localStorage.getItem(THEME_KEY) || 'light'; } catch (e) {}
+    applyTheme(saved);
+    var tBtn = document.getElementById('themeToggle');
+    if (tBtn && !tBtn.__saBound && typeof tBtn.addEventListener === 'function') {
+      tBtn.__saBound = true;
+      tBtn.addEventListener('click', function () {
+        var cur = document.documentElement && typeof document.documentElement.getAttribute === 'function'
+          ? document.documentElement.getAttribute('data-theme') : 'light';
+        var next = cur === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+        try { window.localStorage.setItem(THEME_KEY, next); } catch (e) {}
+        if (typeof CustomEvent === 'function' && typeof document.dispatchEvent === 'function') {
+          document.dispatchEvent(new CustomEvent('theme:changed', { detail: { theme: next } }));
+        }
+      });
+    }
+    if (!document.__saKeysBound && typeof document.addEventListener === 'function') {
+      document.__saKeysBound = true;
+      document.addEventListener('keydown', function (e) {
+        var tag = (e.target && e.target.tagName) || '';
+        var editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+        if (e.key === '/' && !editing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          var inp = document.getElementById('symbolInput');
+          if (inp) {
+            e.preventDefault();
+            inp.focus();
+            if (inp.select) inp.select();
+          }
+          return;
+        }
+        if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          var links = document.querySelectorAll('#railWtList .rail-item');
+          if (!links.length) return;
+          e.preventDefault();
+          var cur = String(location.hash || '');
+          var idx = -1;
+          for (var i = 0; i < links.length; i++) {
+            if (links[i].getAttribute('href') === cur) { idx = i; break; }
+          }
+          var step = e.key === 'ArrowDown' ? 1 : -1;
+          var nextIdx = idx < 0 ? 0 : (idx + step + links.length) % links.length;
+          var href = links[nextIdx].getAttribute('href');
+          if (href) SA.navigate(href);
+        }
+      });
+    }
+  }
+  SA.theme = { apply: applyTheme };
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initNavScrollHint);
+    document.addEventListener('DOMContentLoaded', initThemeAndShortcuts);
   } else {
     initNavScrollHint();
+    initThemeAndShortcuts();
   }
 
   var handlers = { onHome: null, onPredict: null, onScreen: null, onVcp: null, onTracker: null, onWatch: null, onMacro: null, onRrg: null, onDetail: null };
@@ -580,13 +697,6 @@
     if (macro) macro.hidden = name !== 'macro';
     if (rrgView) rrgView.hidden = name !== 'rrg';
     if (watch) watch.hidden = name !== 'watch';
-
-    /* 查詢區是全站共用的一份 DOM（見 index.html 的註解）。
-       只在「需要輸入標的」的兩個入口露出：主頁與看盤工作台。
-       選股／宏觀／版塊／觀察清單各有自己的操作流，硬塞搜尋框
-       只會把主內容往下推。 */
-    var searchCard = document.getElementById('searchCard');
-    if (searchCard) searchCard.hidden = (name !== 'home' && name !== 'chart');
   }
 
   /**
@@ -761,3 +871,588 @@
 
   global.SA = SA;
 })(window);
+
+/* ===================================================
+   以下合併自原 public/swr.js（SWR 本地快取層）
+   =================================================== */
+/**
+ * Stale-While-Revalidate 本地快取層
+ * ================================================================
+ *
+ * ── 它要解決什麼問題 ─────────────────────────────────────────
+ *
+ * 這個站台部署在 Render 免費方案。免費實例在閒置約 15 分鐘後會休眠，
+ * 下一個請求要等 20–30 秒才會被喚醒。使用者看到的是：
+ * 輸入代碼 → 轉圈 25 秒 → 畫面才出來。
+ *
+ * 那個 25 秒有一個很糟的性質：**它與資料新舊無關**。
+ * 早上 9:00 查過的 2330，9:05 再查一次，還是要等 25 秒去拿一份
+ * 只差 5 分鐘的資料。使用者完全感受不到「他已經查過」這件事。
+ *
+ * 這個模組讓「查過的股票」在下一次查詢時**立刻**有東西可看，
+ * 同時背景仍然去拿最新資料。這叫 stale-while-revalidate：
+ *   1. 先給舊的（stale），標明「幾分鐘前的資料」
+ *   2. 同時發請求拿新的（revalidate）
+ *   3. 新的到了就換上去
+ *
+ * ── 為什麼用 localStorage 而不是 IndexedDB ──────────────────
+ *
+ * 需求寫的是「IndexedDB／LocalStorage」。這裡選 localStorage，
+ * 理由是三件很具體的事：
+ *
+ *   1. **資料量小。** /api/analyze 的回應約 60–120 KB，
+ *      10 檔就是 1 MB 上下。localStorage 上限是 5 MB，
+ *      裝得下，而且有 LRU 淘汰。
+ *   2. **IndexedDB 是全部非同步的。** 連「讀一個 key」都要
+ *      開 transaction、等 onsuccess。要在 analyze() 的第一行
+ *      同步拿到快取（才能立刻渲染），用 IndexedDB 就得把整個
+ *      呼叫鏈改成 async —— 那是對現有 5000 行 app.js 的大改，
+ *      而收益只是「容量從 5MB 變成 50MB」，我們用不到。
+ *   3. **失敗模式比較好。** localStorage 在無痕模式會直接拋錯，
+ *      一個 try/catch 就解決。IndexedDB 的失敗是非同步事件，
+ *      要處理 onblocked、versionchange、quota 三種，程式碼多三倍。
+ *
+ * ── 為什麼一定要有容量上限與淘汰 ────────────────────────────
+ *
+ * localStorage 爆掉時的錯誤是 QuotaExceededError，而且是**寫入時**
+ * 才發生。若不主動淘汰，使用者在查到第 15 檔時會突然發現
+ * 「快取完全失效」——因為每一次 setItem 都失敗，而程式若吞掉錯誤，
+ * 症狀就是「快取明明有開，但從來沒生效」。
+ *
+ * 所以：固定上限 10 檔，超過就按 lastUsed 淘汰最舊的。
+ * 寧可少留幾檔，不要讓整個機制靜默失效。
+ */
+(function () {
+  'use strict';
+
+  var PREFIX = 'sa.swr.';
+  var INDEX_KEY = PREFIX + 'index';
+  var MAX_ENTRIES = 10;
+
+  /* ── 可用性偵測 ──────────────────────────────────────────
+   localStorage 在無痕模式（Safari 舊版）、或使用者封鎖網站資料時
+   會直接拋錯。這裡在載入時探測一次，之後所有操作都看這個旗標，
+   避免每個呼叫點都寫 try/catch。 */
+  var available = (function () {
+    try {
+      var k = PREFIX + 'probe';
+      window.localStorage.setItem(k, '1');
+      window.localStorage.removeItem(k);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  })();
+
+  /** 讀索引（記錄有哪些 key、什麼時候用過） */
+  function readIndex() {
+    if (!available) return [];
+    try {
+      var raw = window.localStorage.getItem(INDEX_KEY);
+      if (!raw) return [];
+      var arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return [];
+      /* 只留結構正確的項目。索引一旦被外部污染，
+         後續的 every/filter 都會拋錯，而那種錯很難追。 */
+      return arr.filter(function (x) {
+        return x && typeof x.k === 'string' && typeof x.t === 'number';
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeIndex(arr) {
+    if (!available) return;
+    try {
+      window.localStorage.setItem(INDEX_KEY, JSON.stringify(arr));
+    } catch (e) {
+      /* 索引寫不進去通常代表已經滿了。這裡不遞迴清，
+         留給 put() 的淘汰邏輯處理，避免無限遞迴。 */
+    }
+  }
+
+  /** 把某個 key 標記為剛用過 */
+  function touch(k) {
+    var idx = readIndex();
+    var found = false;
+    for (var i = 0; i < idx.length; i++) {
+      if (idx[i].k === k) { idx[i].t = Date.now(); found = true; break; }
+    }
+    if (!found) idx.push({ k: k, t: Date.now() });
+    writeIndex(idx);
+  }
+
+  /** 淘汰最舊的，直到數量低於上限 */
+  function evictIfNeeded(keepKey) {
+    var idx = readIndex();
+    if (idx.length <= MAX_ENTRIES) return;
+    idx.sort(function (a, b) { return a.t - b.t; });   // 舊的在前
+    var removed = 0;
+    while (idx.length > MAX_ENTRIES) {
+      var victim = idx.shift();
+      if (!victim) break;
+      if (victim.k === keepKey) { idx.push(victim); break; }
+      try { window.localStorage.removeItem(PREFIX + victim.k); } catch (e) { /* 忽略 */ }
+      removed++;
+    }
+    writeIndex(idx);
+    return removed;
+  }
+
+  /**
+   * 存一筆。
+   *
+   * @param {string} key    例如 'analyze:2330.TW'
+   * @param {*}      data   要存的資料（必須可 JSON 序列化）
+   * @param {object} [meta] 額外資訊（例如 {symbol, market}）
+   */
+  function put(key, data, meta) {
+    if (!available || !key) return false;
+    var entry = {
+      v: 1,
+      at: Date.now(),
+      data: data,
+      meta: meta || null,
+    };
+    try {
+      window.localStorage.setItem(PREFIX + key, JSON.stringify(entry));
+      touch(key);
+      evictIfNeeded(key);
+      return true;
+    } catch (e) {
+      /*
+       * 寫入失敗（容量滿、或其他原因）。
+       *
+       * 這裡的處理是「清掉自己剛剛寫的東西，然後淘汰一半」再試一次。
+       * 為什麼不直接把所有快取清空：那會讓使用者在下一次查詢時
+       * 全部 miss，等於把一次寫入失敗放大成「整個快取重建」。
+       * 淘汰一半能保住最近用過的幾檔，那幾檔正是最可能再被查的。
+       */
+      try { window.localStorage.removeItem(PREFIX + key); } catch (e2) { /* 忽略 */ }
+      var idx = readIndex();
+      idx.sort(function (a, b) { return a.t - b.t; });
+      var half = Math.floor(idx.length / 2);
+      for (var i = 0; i < half; i++) {
+        try { window.localStorage.removeItem(PREFIX + idx[i].k); } catch (e3) { /* 忽略 */ }
+      }
+      writeIndex(idx.slice(half));
+      try {
+        window.localStorage.setItem(PREFIX + key, JSON.stringify(entry));
+        touch(key);
+        return true;
+      } catch (e4) {
+        return false;
+      }
+    }
+  }
+
+  /**
+   * 取一筆。過期就當作沒有——但仍然把過期資料一起回傳，
+   * 讓呼叫端自己決定要不要用（例如顯示「這是 3 天前的」）。
+   *
+   * @param {string} key
+   * @param {number} [maxAgeMs] 超過這個年齡就標記 stale，預設不設限
+   * @returns {null|{data:*, at:number, ageMs:number, stale:boolean, meta:object}}
+   */
+  function get(key, maxAgeMs) {
+    if (!available || !key) return null;
+    try {
+      var raw = window.localStorage.getItem(PREFIX + key);
+      if (!raw) return null;
+      var entry = JSON.parse(raw);
+      if (!entry || typeof entry !== 'object' || typeof entry.at !== 'number' || !('data' in entry)) return null;
+      var age = Date.now() - entry.at;
+      var stale = typeof maxAgeMs === 'number' && maxAgeMs > 0 && age > maxAgeMs;
+      touch(key);
+      return {
+        data: entry.data,
+        at: entry.at,
+        ageMs: age,
+        ageMin: Math.round(age / 60000),
+        stale: stale,
+        meta: entry.meta || null,
+      };
+    } catch (e) {
+      /* 內容壞掉（被截斷、被別人寫髒）就當沒有，並順手清掉，
+         否則每次 get 都會在同一個壞資料上失敗。 */
+      try { window.localStorage.removeItem(PREFIX + key); } catch (e2) { /* 忽略 */ }
+      return null;
+    }
+  }
+
+  function remove(key) {
+    if (!available || !key) return;
+    try { window.localStorage.removeItem(PREFIX + key); } catch (e) { /* 忽略 */ }
+    var idx = readIndex().filter(function (x) { return x.k !== key; });
+    writeIndex(idx);
+  }
+
+  /** 清空本模組自己的快取（不動其他 key，例如使用者的子分頁偏好） */
+  function clear() {
+    if (!available) return 0;
+    var idx = readIndex();
+    var n = 0;
+    for (var i = 0; i < idx.length; i++) {
+      try { window.localStorage.removeItem(PREFIX + idx[i].k); n++; } catch (e) { /* 忽略 */ }
+    }
+    try { window.localStorage.removeItem(INDEX_KEY); } catch (e) { /* 忽略 */ }
+    return n;
+  }
+
+  /** 目前有幾筆、佔多少位元組（給除錯與「管理快取」介面用） */
+  function stats() {
+    var idx = readIndex();
+    var bytes = 0;
+    for (var i = 0; i < idx.length; i++) {
+      try {
+        var raw = window.localStorage.getItem(PREFIX + idx[i].k);
+        if (raw) bytes += raw.length;
+      } catch (e) { /* 忽略 */ }
+    }
+    return {
+      available: available,
+      count: idx.length,
+      max: MAX_ENTRIES,
+      bytes: bytes,
+      keys: idx.map(function (x) { return x.k; }),
+    };
+  }
+
+  /* ── 對外介面 ──────────────────────────────────────────── */
+  window.SA = window.SA || {};
+  window.SA.swr = {
+    available: available,
+    put: put,
+    get: get,
+    remove: remove,
+    clear: clear,
+    stats: stats,
+    MAX_ENTRIES: MAX_ENTRIES,
+    /* 讓呼叫端自己組 key，避免各處字串拼接不一致 */
+    key: function (kind, id) {
+      return String(kind || 'x') + ':' + String(id || '').toUpperCase();
+    },
+  };
+})();
+
+/* ===================================================
+   以下合併自原 public/wake.js（冷啟動喚醒偵測層）
+   =================================================== */
+/**
+ * 冷啟動喚醒 + 狀態燈
+ * ================================================================
+ *
+ * ── 它要解決什麼問題 ─────────────────────────────────────────
+ *
+ * Render 免費實例休眠後，第一個請求要等 20–30 秒。這段時間裡
+ * 瀏覽器只是在「等」，使用者看到的是沒有任何回饋的空白或轉圈。
+ *
+ * 兩個具體的傷害：
+ *   1. 使用者不知道「在等」還是「壞了」，於是重新整理 —— 那會
+ *      讓正在甦醒的請求被取消，再送一個新的，等更久。
+ *   2. 使用者不知道要等多久，因此沒有心理準備去切去做別的事。
+ *
+ * 這個模組做三件事：
+ *   · 開頁立刻打一個輕量 /api/health，主動把實例叫醒
+ *   · 2 秒沒回應就把狀態燈轉成琥珀色，並顯示「約需 20–30 秒」
+ *   · 醒來後轉回綠燈，並記住「這台機器剛剛在睡覺」的事實，
+ *     讓上層可以決定要不要跳過一次多餘的重試
+ *
+ * ── 為什麼用 /api/health 而不是 /api/analyze ────────────────
+ *
+ * health 不碰任何上游資料源，回應只有幾百位元組，而且它會經過
+ * 完整的「請求 → 路由 → 回應」路徑。也就是說：**health 醒得了，
+ * analyze 就醒得了。** 用 analyze 去喚醒會讓那個請求順便做
+ * 三次上游抓取，在冷啟動時特別容易逾時，反而變成失敗。
+ *
+ * ── 為什麼是 2 秒 ──────────────────────────────────────────
+ *
+ * 正常（已甦醒）的 health 回應在本地約 5–20ms，跨網路到 Render
+ * 約 80–300ms。2 秒是一個很寬鬆的邊界：超過它幾乎一定是
+ * 冷啟動，而不是「有點慢」。用 1 秒會誤報，用 5 秒則使用者
+ * 已經開始懷疑網站壞了。
+ */
+(function () {
+  'use strict';
+
+  var SLOW_MS = 2000;        // 超過這個時間就顯示「正在喚醒」
+  var POLL_MS = 2500;        // 喚醒期間的重試間隔
+  var MAX_WAIT_MS = 60000;   // 最多等 60 秒，之後放棄並提示
+  /**
+   * 喚醒期間單次探測的逾時。
+   *
+   * ⚠ 這裡原本是 8 秒，那是錯的。
+   *
+   * Render 冷啟動時的行為是「把請求接住、排隊、等實例起來才回應」，
+   * 不是「回一個錯誤」。所以 8 秒的逾時會在伺服器**還沒醒**時就
+   * 主動 abort —— 而 abort 之後我們再發一個，新請求同樣排在後面，
+   * 8 秒後再 abort。結果是永遠叫不醒，60 秒一到判定失敗，
+   * 而那台機器其實再過十幾秒就起來了。
+   *
+   * 使用者需求寫的是「約需 20–30 秒」。任何短於 30 秒的單次逾時
+   * 在原理上都不可能成功，所以這裡給 45 秒：覆蓋 30 秒的典型值，
+   * 又留了 15 秒的餘裕給比較慢的時刻。
+   */
+  var WAKE_PROBE_MS = 45000;
+  /** 進度文字的更新頻率（只動 DOM，與網路請求無關） */
+  var PROGRESS_MS = 1000;
+
+  var state = {
+    status: 'idle',      // idle | checking | waking | ready | failed
+    startedAt: null,
+    wokeAt: null,
+    attempts: 0,
+    /** 這次開頁是否經歷過冷啟動（上層可用來調整行為） */
+    wasCold: false,
+    lastError: null,
+  };
+
+  var listeners = [];
+
+  function emit() {
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](state); } catch (e) { /* 單一訂閱者出錯不該拖垮其他 */ }
+    }
+  }
+
+  function set(patch) {
+    for (var k in patch) {
+      if (Object.prototype.hasOwnProperty.call(patch, k)) state[k] = patch[k];
+    }
+    emit();
+  }
+
+  /** 更新頂部狀態燈（若頁面上有那兩個元素） */
+  function paintStatus(text, kind) {
+    var t = document.getElementById('statusText');
+    var d = document.getElementById('statusDot');
+    if (t) t.textContent = text;
+    if (d) d.className = 'dot' + (kind ? ' ' + kind : '');
+  }
+
+  /**
+   * 顯示／更新一條喚醒提示。
+   *
+   * 為什麼獨立於 offlineBar：那是「離線」語意，而這裡是
+   * 「伺服器在睡覺」。把兩件事塞進同一個橫幅，會讓使用者
+   * 以為自己的網路斷了，然後去重開路由器。
+   */
+  function paintBanner(show, text) {
+    var el = document.getElementById('wakeBanner');
+    if (!el) return;
+    if (show) {
+      el.hidden = false;
+      var tx = document.getElementById('wakeText');
+      if (tx && text) tx.textContent = text;
+    } else {
+      el.hidden = true;
+    }
+  }
+
+  /**
+   * 發一次健康檢查。
+   *
+   * ⚠ 這裡刻意不用 app.js 的 api()：那支會處理快取標頭、
+   *   離線橫幅、錯誤碼映射。喚醒探測需要的是「它到底有沒有回」，
+   *   而且失敗時**不該**觸發離線橫幅（伺服器在睡覺不是離線）。
+   *   自己包一個最小實作比讓 api() 增加一個 skip 旗標乾淨。
+   */
+  function ping(timeoutMs) {
+    var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) {
+      timer = setTimeout(function () {
+        try { ctrl.abort(); } catch (e) { /* 忽略 */ }
+      }, timeoutMs);
+    }
+    return fetch('/api/health', {
+      method: 'GET',
+      cache: 'no-store',
+      signal: ctrl ? ctrl.signal : undefined,
+    }).then(function (res) {
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json().catch(function () { return {}; });
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  /**
+   * 開始喚醒流程。
+   *
+   * ── 架構：一個長命的探測，而不是反覆重試 ────────────────────
+   *
+   * 這裡的關鍵決定是「**不要**在等待期間重新發請求」。
+   *
+   * 原本的寫法是每 2.5 秒發一次、每次 8 秒逾時。那個設計在某些
+   * 伺服器（回 503、回連線拒絕）上是合理的，但對 Render 的冷啟動
+   * 完全錯誤：Render 會把請求**接住並排隊**，實例起來後才回應。
+   * 我們卻在 8 秒時主動 abort，於是永遠收不到那個「終於醒了」的
+   * 回應；然後再發一個，再 abort。不但叫不醒，還讓伺服器多背
+   * 十幾個重複的排隊請求。
+   *
+   * 現在的做法：
+   *   · t=0 發一個請求，逾時 45 秒（覆蓋 20–30 秒的典型冷啟動）
+   *   · t=2s 只切換 UI（狀態燈轉琥珀、顯示提示條），不碰請求
+   *   · 每秒更新一次「已等待 N 秒」，讓使用者知道還在動
+   *   · 45 秒真的失敗了才重發一次（此時多半是網路問題而非冷啟動）
+   *
+   * @param {{onChange?:function}} [opts]
+   */
+  function wake(opts) {
+    if (opts && typeof opts.onChange === 'function') listeners.push(opts.onChange);
+    if (state.status === 'checking' || state.status === 'waking') return;
+
+    state.startedAt = Date.now();
+    state.attempts = 0;
+    state.lastError = null;
+    set({ status: 'checking' });
+
+    /*
+     * UI 的 2 秒門檻與請求的 45 秒逾時是**兩件事**，用兩個計時器。
+     *
+     * 為什麼要分開：我們想在 2 秒時就告訴使用者「在睡了」，
+     * 但絕不能在 2 秒時放棄請求——那正是舊版最致命的錯誤。
+     */
+    var slowTimer = setTimeout(function () {
+      if (state.status !== 'checking') return;
+      enterWaking();
+    }, SLOW_MS);
+
+    attempt(slowTimer);
+  }
+
+  /** 進入「喚醒中」的視覺狀態，並啟動進度更新 */
+  function enterWaking() {
+    if (state.status === 'waking') return;
+    set({ status: 'waking', wasCold: true });
+    paintStatus('伺服器喚醒中', 'warn');
+    paintBanner(true, '🟡 伺服器正在從休眠中喚醒（約需 20–30 秒），請稍候…');
+    startProgress();
+  }
+
+  var progressTimer = null;
+
+  /** 每秒把「已等待 N 秒」寫進提示條 */
+  function startProgress() {
+    stopProgress();
+    progressTimer = setInterval(function () {
+      if (state.status !== 'waking') { stopProgress(); return; }
+      var secs = Math.round((Date.now() - state.startedAt) / 1000);
+      paintBanner(true, '🟡 伺服器正在從休眠中喚醒（已等待 ' + secs
+        + ' 秒，約需 20–30 秒），請稍候…');
+    }, PROGRESS_MS);
+  }
+
+  function stopProgress() {
+    if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+  }
+
+  /**
+   * 發一次探測。不重複 abort、不在這裡做 UI 決策。
+   *
+   * @param {*} slowTimer 2 秒的 UI 計時器；請求回來就清掉它
+   */
+  function attempt(slowTimer) {
+    state.attempts += 1;
+
+    ping(WAKE_PROBE_MS).then(function (body) {
+      if (slowTimer) clearTimeout(slowTimer);
+      if (state.status === 'ready') return;
+      onReady(body);
+    }).catch(function (err) {
+      if (slowTimer) clearTimeout(slowTimer);
+
+      var elapsed = Date.now() - state.startedAt;
+      set({ lastError: err && err.message ? err.message : '未知' });
+
+      /*
+       * 失敗了。兩種情況要分開：
+       *   · 還沒超過總預算 → 這可能是「這次特別慢」，再試一次
+       *   · 超過總預算   → 判定失敗，讓使用者知道要重新整理
+       *
+       * 值得注意：45 秒逾時後 elapsed 通常已經接近 45 秒，
+       * 距離 60 秒的預算只剩約 15 秒。第二次探測會用剩餘時間，
+       * 而不是再給滿 45 秒——否則實際等待會變成 90 秒。
+       */
+      if (state.status === 'checking') enterWaking();
+
+      if (elapsed >= MAX_WAIT_MS) {
+        stopProgress();
+        set({ status: 'failed' });
+        paintStatus('連線失敗', 'err');
+        paintBanner(true, '🔴 伺服器喚醒逾時（已等待 ' + Math.round(elapsed / 1000)
+          + ' 秒）。可能是服務異常，請稍後重新整理。');
+        return;
+      }
+
+      var remain = MAX_WAIT_MS - elapsed;
+      setTimeout(function () {
+        if (state.status === 'waking' || state.status === 'checking') {
+          ping(Math.max(5000, remain)).then(function (body) {
+            if (state.status === 'ready') return;
+            onReady(body);
+          }).catch(function (err2) {
+            stopProgress();
+            set({ status: 'failed', lastError: err2 && err2.message ? err2.message : '未知' });
+            paintStatus('連線失敗', 'err');
+            paintBanner(true, '🔴 伺服器喚醒逾時。可能是服務異常，請稍後重新整理。');
+          });
+        }
+      }, Math.min(POLL_MS, remain));
+    });
+  }
+
+  function onReady(body) {
+    stopProgress();
+    var elapsed = state.startedAt ? Date.now() - state.startedAt : 0;
+    set({ status: 'ready', wokeAt: Date.now(), lastError: null });
+    paintStatus('就緒', 'ok');
+    paintBanner(false);
+    /* 若真的等了超過 2 秒，在 console 留一筆，
+       方便判斷「這次開頁是不是踩到冷啟動」而不必去翻伺服器日誌。 */
+    if (elapsed > SLOW_MS) {
+      console.info('[wake] 冷啟動完成，耗時 ' + Math.round(elapsed / 1000) + ' 秒',
+        body && body.uptimeSec != null ? '（伺服器 uptime ' + body.uptimeSec + 's）' : '');
+    }
+  }
+
+  /**
+   * 等伺服器就緒。上層可以用它來延後「真正需要資料」的請求：
+   *
+   *   SA.wake.wait().then(function(){ analyze(); })
+   *
+   * 若已經 ready 就立刻 resolve，不會多等。
+   */
+  function wait() {
+    return new Promise(function (resolve, reject) {
+      if (state.status === 'ready') { resolve(state); return; }
+      if (state.status === 'failed') { reject(new Error(state.lastError || '喚醒失敗')); return; }
+      var off = function (s) {
+        if (s.status === 'ready') { remove(); resolve(s); }
+        else if (s.status === 'failed') { remove(); reject(new Error(s.lastError || '喚醒失敗')); }
+      };
+      var remove = function () {
+        var i = listeners.indexOf(off);
+        if (i >= 0) listeners.splice(i, 1);
+      };
+      listeners.push(off);
+    });
+  }
+
+  /* ── 對外介面 ──────────────────────────────────────────── */
+  window.SA = window.SA || {};
+  window.SA.wake = {
+    start: wake,
+    wait: wait,
+    state: state,
+    /** 讓其他模組可以訂閱狀態變化（例如顯示「喚醒後自動重試」） */
+    onChange: function (fn) {
+      if (typeof fn === 'function') listeners.push(fn);
+    },
+    SLOW_MS: SLOW_MS,
+  };
+})();

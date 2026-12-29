@@ -756,7 +756,8 @@ const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
 const js = fs.readFileSync(path.join(ROOT, 'public/rrg-treemap.js'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'public/styles.css'), 'utf8');
 const sw = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
-const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.join(ROOT, 'routes/sector.js'), 'utf8');
 
 t('E1 必要的 DOM id 都存在', () => {
   const ids = ['rrgTmPeriods', 'rrgTmMeta', 'rrgTmWrap', 'rrgTmCanvas',
@@ -856,7 +857,11 @@ t('E10 前端只用 ES5（本專案既有約束）', () => {
 });
 
 t('E11 支援高 DPI 螢幕', () => {
-  assert.ok(js.includes('devicePixelRatio'), '未處理 DPR，高階螢幕會模糊');
+  const commonJs = fs.readFileSync(path.join(ROOT, 'public/common.js'), 'utf8');
+  assert.ok(
+    js.includes('devicePixelRatio') || (js.includes('SA.setupCanvas') && commonJs.includes('devicePixelRatio')),
+    '未處理 DPR，高階螢幕會模糊'
+  );
 });
 
 t('E12 視窗尺寸變化會重繪', () => {

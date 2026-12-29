@@ -240,7 +240,7 @@ section('E. 接線：app.js 真的把每一段都接上了');
 
 const app = read('public/app.js');
 const html = read('public/index.html');
-const server = read('server.js');
+const server = read('server.js') + '\n' + read('routes/tracker.js');
 
 t('app.js 有 drawPickMarkers 且被 drawChart 呼叫', () => {
   assert.ok(/function drawPickMarkers\s*\(/.test(app), '缺少 drawPickMarkers 定義');

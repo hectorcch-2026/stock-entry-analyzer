@@ -542,7 +542,8 @@ t('F3 回測使用 peak-core，而不是自己的副本', () => {
 });
 
 t('F4 server 有對應的 API 端點', () => {
-  ok(/\/api\/peak-backtest/.test(SERVER), 'server.js 沒有 /api/peak-backtest 端點');
+  const marketRoute = read('routes/market.js');
+  ok(/\/api\/peak-backtest/.test(SERVER + '\n' + marketRoute), 'routes/market.js 沒有 /api/peak-backtest 端點');
 });
 
 /* ============================================================

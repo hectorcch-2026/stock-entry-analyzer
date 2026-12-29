@@ -463,8 +463,9 @@ t('F2 Service Worker 版本已升（避免舊殼蓋新頁）', () => {
 });
 
 t('F3 後端端點未被破壞（財報資料仍可取）', () => {
-  ok(serverJs.includes("'/api/macro/'"), '後端 /api/macro/:symbol 端點不見了');
-  ok(/getSymbolOverview/.test(serverJs), '後端不再呼叫 getSymbolOverview');
+  const macroRoute = read('routes/macro.js');
+  ok((serverJs + '\n' + macroRoute).includes("'/api/macro/'"), '後端 /api/macro/:symbol 端點不見了');
+  ok(/getSymbolOverview/.test(serverJs + '\n' + macroRoute), '後端不再呼叫 getSymbolOverview');
 });
 
 /* ============================================================ */

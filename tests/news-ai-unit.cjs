@@ -1229,7 +1229,7 @@ t('M1 enrichNews 必須把 subject 傳進評分與摘要（否則前端會看到
 });
 
 t('M2 server 端必須提供足夠大的新聞池並帶上 subject', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'lib/stock-news-service.js'), 'utf8');
   /* 池子太小的話，被扣分的劣質稿無法被替換，噪音必然入列 */
   const pool = src.match(/const NEWS_POOL\s*=\s*(\d+)/);
   assert.ok(pool, '找不到 NEWS_POOL 定義');
@@ -1713,7 +1713,7 @@ t('Q4 環境變數優先於設定檔（部署時靠這個）', () => {
 });
 
 t('Q5 /api/health 有回報 llm 狀態（部署驗證的入口）', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'routes/market.js'), 'utf8');
   assert.ok(/llm:\s*llm\.describeConfig\(\)/.test(src),
     '/api/health 必須回報 llm 狀態，否則部署後無法確認環境變數是否生效');
 });

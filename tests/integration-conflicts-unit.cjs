@@ -223,7 +223,7 @@ t('E3 非 NOT_FOUND 的錯誤仍要往上拋（真的掛了就是 5xx）', () =>
  * ========================================================================== */
 section('F. server.js 既有契約不變');
 
-const SERVER = read('server.js');
+const SERVER = read('server.js') + '\n' + read('routes/market.js') + '\n' + read('routes/tracker.js');
 
 t('F1 /api/search 查無結果回 200 的分支仍然存在', () => {
   const seg = SERVER.slice(SERVER.indexOf("pathname === '/api/search'"));

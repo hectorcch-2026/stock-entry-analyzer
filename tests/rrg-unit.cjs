@@ -811,7 +811,8 @@ t('M9 三個檢視容器是兄弟節點（不可互為父子）', () => {
 });
 
 t('M8 API 回應不含 undefined 欄位（benchmarkCn 曾誤讀 .cn）', () => {
-  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')
+    + '\n' + fs.readFileSync(path.join(__dirname, '..', 'routes', 'sector.js'), 'utf8');
   assert.ok(server.indexOf('benchmarkNote: bench.def.note') >= 0,
     'server.js 應回傳 benchmarkNote（BENCHMARKS 的欄位是 note 不是 cn）');
   assert.strictEqual(/benchmarkCn\s*:/.test(server), false,

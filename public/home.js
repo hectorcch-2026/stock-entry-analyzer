@@ -46,10 +46,7 @@
     return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
 
-  function fmtPct(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
-    return (v > 0 ? '+' : '') + v.toFixed(2) + '%';
-  }
+  function fmtPct(v) { return SA.fmtPct(v, 2); }
 
   /** 相對時間（「3 小時前」）。新聞卡用它，時間戳本身放 title。 */
   function ago(ms) {

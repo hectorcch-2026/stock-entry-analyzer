@@ -39,7 +39,9 @@ async function t(name, fn) {
 
 const screenerSrc = fs.readFileSync(path.join(ROOT, 'lib', 'screener.js'), 'utf8');
 const thermoSrc = fs.readFileSync(path.join(ROOT, 'lib', 'market-thermometer.js'), 'utf8');
-const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.join(ROOT, 'routes', 'market.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.join(ROOT, 'routes', 'screen.js'), 'utf8');
 const screenJsSrc = fs.readFileSync(path.join(ROOT, 'public', 'screen.js'), 'utf8');
 const indexHtmlSrc = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const swSrc = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');

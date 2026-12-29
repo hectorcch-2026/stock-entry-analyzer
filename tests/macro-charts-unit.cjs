@@ -499,8 +499,8 @@ t('I1 macro-charts.js 取用的 id 都存在於 index.html', () => {
 });
 
 t('I2 index.html 已載入 macro-charts.js（且排在 macro.js 之後）', () => {
-  const iMacro = htmlSrc.indexOf('<script src="/macro.js">');
-  const iCharts = htmlSrc.indexOf('<script src="/macro-charts.js">');
+  const iMacro = htmlSrc.search(/<script\s+src="\/macro\.js"(?:\s+defer)?>/);
+  const iCharts = htmlSrc.search(/<script\s+src="\/macro-charts\.js"(?:\s+defer)?>/);
   assert.ok(iCharts > 0, '未載入 macro-charts.js');
   assert.ok(iCharts > iMacro, 'macro-charts.js 必須在 macro.js 之後載入');
 });

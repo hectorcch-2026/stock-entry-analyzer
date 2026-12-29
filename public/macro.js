@@ -70,10 +70,7 @@
     return SA.fmt(v, 0);
   }
 
-  function fmtPct(v, d) {
-    if (v == null || !isFinite(v)) return '—';
-    return (v > 0 ? '+' : '') + Number(v).toFixed(d == null ? 2 : d) + '%';
-  }
+  function fmtPct(v, d) { return SA.fmtPct(v, d); }
 
   /** 來源標籤 */
   function sourceBadge(source) {

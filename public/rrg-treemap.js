@@ -382,14 +382,7 @@
   /* ---------------- 繪製 ---------------- */
 
   function setupCanvas(cv, cssW, cssH) {
-    var dpr = Math.min(global.devicePixelRatio || 1, 2);
-    cv.width = Math.round(cssW * dpr);
-    cv.height = Math.round(cssH * dpr);
-    cv.style.width = cssW + 'px';
-    cv.style.height = cssH + 'px';
-    var ctx = cv.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx: ctx, w: cssW, h: cssH };
+    return SA.setupCanvas(cv, cssW, cssH);
   }
 
   /** 量測文字寬度（用離屏 canvas 快取，避免每次 fillText 都量） */

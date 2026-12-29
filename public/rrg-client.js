@@ -277,16 +277,9 @@
   }
 
   /* ---------------- 畫布 ---------------- */
-  /** DPR 縮放，沿用 app.js 的既有做法（public/app.js 的 setupCanvas） */
+  /** DPR 縮放，委派至 common.js 的 SA.setupCanvas */
   function setupCanvas(cv, cssW, cssH) {
-    var dpr = Math.min(global.devicePixelRatio || 1, 2);
-    cv.width = Math.round(cssW * dpr);
-    cv.height = Math.round(cssH * dpr);
-    cv.style.width = cssW + 'px';
-    cv.style.height = cssH + 'px';
-    var ctx = cv.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx: ctx, w: cssW, h: cssH };
+    return SA.setupCanvas(cv, cssW, cssH);
   }
 
   /**

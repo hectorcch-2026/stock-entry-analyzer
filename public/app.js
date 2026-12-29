@@ -325,37 +325,13 @@
     view: { start: 0, count: null },
   };
 
-  /* ==================== 工具 ==================== */
-  function fmt(v, d) {
-    if (v == null || !isFinite(v)) return '—';
-    d = d == null ? 2 : d;
-    return Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-  }
-  function fmtInt(v) {
-    if (v == null || !isFinite(v)) return '—';
-    var a = Math.abs(v);
-    if (a >= 1e9) return (v / 1e9).toFixed(2) + 'B';
-    if (a >= 1e6) return (v / 1e6).toFixed(2) + 'M';
-    if (a >= 1e3) return (v / 1e3).toFixed(1) + 'K';
-    return String(Math.round(v));
-  }
-  function pct(v, d) {
-    if (v == null || !isFinite(v)) return '—';
-    d = d == null ? 1 : d;
-    return (v > 0 ? '+' : '') + v.toFixed(d) + '%';
-  }
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-  function clsOf(v) { return v > 0 ? 'pos' : v < 0 ? 'neg' : 'flat'; }
-
-  function setStatus(text, kind) {
-    $('statusText').textContent = text;
-    var d = $('statusDot');
-    d.className = 'dot' + (kind ? ' ' + kind : '');
-  }
+  /* ==================== 工具（委派至 common.js 的 window.SA） ==================== */
+  var fmt = SA.fmt;
+  var fmtInt = SA.fmtInt;
+  var pct = SA.pct;
+  var esc = SA.esc;
+  var clsOf = SA.clsOf;
+  var setStatus = SA.setStatus;
 
   /* ==================== PWA：Service Worker 註冊 ==================== */
   var swReg = null;
@@ -1588,6 +1564,124 @@
     return '缺價位資料';
   }
 
+  /* ==================== 個人帳戶倉位設定（localStorage） ==================== */
+  var ACCT_KEY = 'sa_account_cfg_v1';
+  var ACCT_DEFAULTS = { equity: 100000, riskPct: 1, custom: false };
+
+  function loadAccountCfg() {
+    try {
+      var raw = window.localStorage && window.localStorage.getItem(ACCT_KEY);
+      if (!raw) return { equity: ACCT_DEFAULTS.equity, riskPct: ACCT_DEFAULTS.riskPct, custom: false };
+      var p = JSON.parse(raw);
+      var eq = Number(p && p.equity);
+      var rp = Number(p && p.riskPct);
+      if (isFinite(eq) && eq >= 100 && isFinite(rp) && rp >= 0.1 && rp <= 10) {
+        return { equity: Math.round(eq), riskPct: Math.round(rp * 10) / 10, custom: true };
+      }
+    } catch (e) { /* 忽略無痕模式或解析失敗 */ }
+    return { equity: ACCT_DEFAULTS.equity, riskPct: ACCT_DEFAULTS.riskPct, custom: false };
+  }
+
+  function saveAccountCfg(cfg) {
+    try {
+      if (!window.localStorage) return;
+      if (!cfg || !cfg.custom) {
+        window.localStorage.removeItem(ACCT_KEY);
+      } else {
+        window.localStorage.setItem(ACCT_KEY, JSON.stringify({
+          equity: cfg.equity,
+          riskPct: cfg.riskPct,
+        }));
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  /** 以自訂帳戶資金與單筆風險 % 即時重算股數（與 lib/gate.js positionSize 同公式：25% 部位上限） */
+  function computeCustomSizing(a, cfg) {
+    var baseSz = (a && a.sizing) || {};
+    if (!cfg || !cfg.custom || baseSz.applicable !== true) return baseSz;
+    var lv = (a && a.levels) || {};
+    var entry = lv.entryUpper;
+    var stop = lv.stop;
+    if (entry == null || stop == null || !(entry > stop)) return baseSz;
+
+    var mult = (a.regime && a.regime.known && a.regime.multiplier > 0) ? a.regime.multiplier : 1;
+    var effRiskPct = Math.round(cfg.riskPct * mult * 1000) / 1000;
+    var riskPerShare = entry - stop;
+    var riskBudget = cfg.equity * (effRiskPct / 100);
+    var shares = Math.floor(riskBudget / riskPerShare);
+    var capped = false;
+    var maxValue = cfg.equity * 0.25;
+    if (shares * entry > maxValue) {
+      shares = Math.floor(maxValue / entry);
+      capped = true;
+    }
+    if (shares < 0) shares = 0;
+    var amount = Math.round(shares * entry);
+    var positionPct = cfg.equity > 0 ? Math.round((amount / cfg.equity) * 1000) / 10 : null;
+    var maxLoss = Math.round(shares * riskPerShare);
+    return {
+      applicable: true,
+      shares: shares,
+      amount: amount,
+      positionPct: positionPct,
+      riskPerShare: riskPerShare,
+      riskBudget: Math.round(riskBudget),
+      maxLoss: maxLoss,
+      capped: capped,
+      equity: cfg.equity,
+      equityAssumed: false,
+      riskPct: effRiskPct,
+      baseRiskPct: cfg.riskPct,
+      note: capped ? '觸及單檔 25% 上限（最大停損約 ' + fmt(maxLoss, 0) + '）'
+        : ('最大停損約 ' + fmt(maxLoss, 0)),
+    };
+  }
+
+  function bindAccountControls() {
+    var toggle = $('actionAcctToggle');
+    var form = $('actionAcctForm');
+    var eqInput = $('actionAcctEquity');
+    var riskInput = $('actionAcctRisk');
+    var applyBtn = $('actionAcctApply');
+    var resetBtn = $('actionAcctReset');
+    if (!toggle || toggle.dataset.bound === '1') return;
+    toggle.dataset.bound = '1';
+
+    toggle.addEventListener('click', function () {
+      if (!form) return;
+      var willOpen = form.hidden;
+      form.hidden = !willOpen;
+      if (willOpen) {
+        var c = loadAccountCfg();
+        if (eqInput) eqInput.value = String(c.equity);
+        if (riskInput) riskInput.value = String(c.riskPct);
+      }
+    });
+
+    if (applyBtn) {
+      applyBtn.addEventListener('click', function () {
+        var eq = Number(eqInput && eqInput.value);
+        var rp = Number(riskInput && riskInput.value);
+        if (!isFinite(eq) || eq < 100) eq = ACCT_DEFAULTS.equity;
+        if (!isFinite(rp) || rp < 0.1 || rp > 10) rp = ACCT_DEFAULTS.riskPct;
+        saveAccountCfg({ equity: Math.round(eq), riskPct: Math.round(rp * 10) / 10, custom: true });
+        if (form) form.hidden = true;
+        if (state.data) renderActionSummary(state.data);
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        saveAccountCfg(null);
+        if (eqInput) eqInput.value = String(ACCT_DEFAULTS.equity);
+        if (riskInput) riskInput.value = String(ACCT_DEFAULTS.riskPct);
+        if (form) form.hidden = true;
+        if (state.data) renderActionSummary(state.data);
+      });
+    }
+  }
+
   function renderActionSummary(d) {
     var card = $('actionSummaryCard');
     if (!card) return;
@@ -1599,9 +1693,12 @@
       return;
     }
 
+    bindAccountControls();
+    var acctCfg = loadAccountCfg();
+
     var cur = (d.meta && d.meta.currency) || '';
     var lv = a.levels || {};
-    var sz = a.sizing || {};
+    var sz = computeCustomSizing(a, acctCfg);
 
     /* ---- 標題：圖示 + 行動名 ---- */
     $('actionIcon').textContent = a.actionIcon || '⚪';
@@ -1663,6 +1760,35 @@
       setupEl.className = 'action-setup' + (setup.shadowed ? ' is-shadowed' : '');
     } else {
       setupEl.hidden = true;
+    }
+
+    /* ---- 財報日曆與除息事件 ---- */
+    var earnEl = $('actionEarnings');
+    var earn = d && d.earnings;
+    if (earnEl) {
+      if (earn && (earn.available || earn.exDividendDate)) {
+        var eTone = earn.risk === 'imminent' ? 'is-bad'
+          : (earn.risk === 'soon' ? 'is-warn' : 'is-ok');
+        var eParts = [];
+        if (earn.available && earn.nextDate) {
+          var cd = earn.tradingDaysUntil != null && earn.tradingDaysUntil >= 0
+            ? (' · 倒數 ' + earn.tradingDaysUntil + ' 個交易日')
+            : '';
+          eParts.push('<span class="ae-badge ' + eTone + '">📅 財報 ' + esc(earn.nextDate) + esc(cd)
+            + (earn.estimated ? '（週期推算）' : '') + '</span>');
+        }
+        if (earn.exDividendDate) {
+          eParts.push('<span class="ae-badge is-info">💰 除息日 ' + esc(earn.exDividendDate) + '</span>');
+        }
+        if (earn.note && (earn.risk === 'imminent' || earn.risk === 'soon')) {
+          eParts.push('<span class="ae-note">' + esc(earn.note) + '</span>');
+        }
+        earnEl.innerHTML = eParts.join('');
+        earnEl.hidden = false;
+      } else {
+        earnEl.hidden = true;
+        earnEl.innerHTML = '';
+      }
     }
 
     /* ---- 劇本理由 ---- */
@@ -1787,7 +1913,8 @@
         cells.push({
           k: '部位比重',
           v: fmt(sz.positionPct, 1) + '%',
-          hint: '帳戶 ' + fmt(sz.equity, 0) + (sz.equityAssumed ? '（假設）' : ''),
+          hint: '帳戶 ' + fmt(sz.equity, 0)
+            + (sz.equityAssumed ? '（假設）' : ('｜風險 ' + fmt(sz.riskPct, 2) + '%')),
         });
       }
     } else {
@@ -1797,6 +1924,63 @@
         hint: sz.note || '',
         tone: 'mute',
       });
+    }
+
+    var alertBtn = $('actionAlertBtn');
+    if (alertBtn) {
+      alertBtn.disabled = false;
+      alertBtn.textContent = '🔔 套用為到價提醒';
+      if (alertBtn.dataset.bound !== '1') {
+        alertBtn.dataset.bound = '1';
+        alertBtn.addEventListener('click', function () {
+          var curD = state.data;
+          var curA = curD && curD.actionPlan;
+          var curLv = curA && curA.levels;
+          var sym = curD && curD.meta && curD.meta.symbol;
+          if (!sym || !curLv) return;
+          var payload = {
+            alert: {
+              buyBelow: curLv.entryUpper != null ? Math.round(curLv.entryUpper * 100) / 100 : null,
+              stopBelow: curLv.stop != null ? Math.round(curLv.stop * 100) / 100 : null,
+              takeAbove: curLv.target != null ? Math.round(curLv.target * 100) / 100 : null,
+              enabled: true,
+            },
+          };
+          if (!payload.alert.buyBelow && !payload.alert.stopBelow && !payload.alert.takeAbove) return;
+          alertBtn.disabled = true;
+          alertBtn.textContent = '設定中…';
+          SA.api('/api/watchlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              symbol: sym,
+              name: (curD.meta && (curD.meta.name || curD.meta.shortName)) || null,
+              market: (curD.meta && curD.meta.market) || null,
+              currency: (curD.meta && curD.meta.currency) || null,
+            }),
+          }).then(function () {
+            return SA.api('/api/watchlist?symbol=' + encodeURIComponent(sym), {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+          }).then(function () {
+            alertBtn.textContent = '✓ 已套用到價提醒';
+            if (SA.watchlist && typeof SA.watchlist.reload === 'function') SA.watchlist.reload();
+          }).catch(function () {
+            alertBtn.disabled = false;
+            alertBtn.textContent = '⚠️ 設定失敗，重試';
+          });
+        });
+      }
+    }
+
+    var acctSum = $('actionAcctSummary');
+    if (acctSum) {
+      acctSum.textContent = acctCfg.custom
+        ? ('已套用個人帳戶：$' + fmt(acctCfg.equity, 0) + ' × 單筆風險 ' + fmt(acctCfg.riskPct, 1) + '%'
+          + (sz.maxLoss ? '（最大停損約 $' + fmt(sz.maxLoss, 0) + '）' : ''))
+        : '目前使用系統預設（$100,000 × 1% 風險），可點擊自訂';
     }
 
     $('actionGrid').innerHTML = cells.map(function (c) {
@@ -1860,21 +2044,153 @@
       });
     }
 
-    for (var i = 0; i < caveats.length; i++) {
-      items.push({ cls: '', text: caveats[i] });
+    function isDataGapCaveat(txt) {
+      if (!txt) return false;
+      return txt.indexOf('未提供帳戶規模') === 0
+        || txt.indexOf('環境溫度計不可用') === 0
+        || txt.indexOf('無見底品質資料') === 0
+        || txt.indexOf('無 VCP 突破標記') === 0
+        || txt.indexOf('缺少訊號整合結果') === 0
+        || txt.indexOf('無法計算盈虧比') === 0
+        || txt.indexOf('缺少現價') === 0;
     }
 
-    if (items.length) {
+    var gapItems = [];
+    for (var i = 0; i < caveats.length; i++) {
+      if (acctCfg.custom && caveats[i].indexOf('未提供帳戶規模') === 0) continue;
+      if (isDataGapCaveat(caveats[i])) {
+        gapItems.push(caveats[i]);
+      } else {
+        items.push({ cls: '', text: caveats[i] });
+      }
+    }
+
+    if (items.length || gapItems.length) {
       cvsEl.hidden = false;
-      cvsEl.innerHTML = items.map(function (it) {
+      var htmlOut = items.map(function (it) {
         return '<li class="acv' + (it.cls ? ' ' + it.cls : '') + '">' + esc(it.text) + '</li>';
       }).join('');
+      if (gapItems.length) {
+        htmlOut += '<li class="acv-gap-wrap"><details class="acv-gap-fold"><summary>'
+          + esc(String(gapItems.length)) + ' 項資料未納入 ▸</summary><ul>'
+          + gapItems.map(function (g) { return '<li>' + esc(g) + '</li>'; }).join('')
+          + '</ul></details></li>';
+      }
+      cvsEl.innerHTML = htmlOut;
     } else {
       cvsEl.hidden = true;
       cvsEl.innerHTML = '';
     }
 
     card.hidden = false;
+  }
+
+  /** 首屏整體判斷快覽卡（點擊各列直接跳轉對應分頁） */
+  function renderGlance(d) {
+    var card = $('decGlanceCard');
+    if (!card || !d) return;
+
+    var score = typeof d.score === 'number' ? d.score : null;
+    var vd = d.verdict || {};
+    var snap = d.snapshot || {};
+    var badge = $('glScoreBadge');
+    if (badge) {
+      badge.textContent = score != null ? (fmt(score, 0) + ' 分 · ' + (vd.label || '')) : '—';
+      badge.className = 'badge ' + (vd.tone === 'positive' ? 'badge-pos' : (vd.tone === 'negative' ? 'badge-neg' : 'badge-neutral'));
+    }
+
+    var techVal = $('glTechVal');
+    var techSub = $('glTechSub');
+    if (techVal) {
+      techVal.textContent = (vd.label || '—') + (score != null ? '（' + fmt(score, 0) + ' 分）' : '');
+    }
+    if (techSub) {
+      var parts = [];
+      if (snap.distMa20Atr != null) parts.push('距 MA20 ' + (snap.distMa20Atr >= 0 ? '+' : '') + fmt(snap.distMa20Atr, 1) + ' ATR');
+      if (snap.rsi != null) parts.push('RSI ' + fmt(snap.rsi, 0));
+      techSub.textContent = parts.length ? parts.join(' · ') + ' → 查看支撐壓力' : '點擊查看支撐壓力';
+    }
+
+    var probVal = $('glProbVal');
+    var probSub = $('glProbSub');
+    var pb = d.probabilities || {};
+    var pr = d.pred && d.pred.horizons && (d.pred.horizons['20d'] || d.pred.horizons['20D'] || d.pred.horizons[20]);
+    if (probVal) {
+      var p20 = pb.up20 != null ? ('20日勝率 ' + fmt(pb.up20, 0) + '%') : (pb.profit != null ? ('獲利機率 ' + fmt(pb.profit, 0) + '%') : '—');
+      probVal.textContent = p20;
+    }
+    if (probSub) {
+      if (pr && pr.p10 != null && pr.p90 != null) {
+        probSub.textContent = '20日 80% 區間 ' + fmt(pr.p10, 1) + ' – ' + fmt(pr.p90, 1);
+      } else {
+        probSub.textContent = '點擊查看歷史勝率與區間';
+      }
+    }
+
+    var fundVal = $('glFundVal');
+    var fundSub = $('glFundSub');
+    var earn = d.earnings;
+    if (fundVal) {
+      if (earn && earn.available && earn.nextDate) {
+        fundVal.textContent = '財報 ' + earn.nextDate
+          + (earn.tradingDaysUntil != null && earn.tradingDaysUntil >= 0 ? '（倒數 ' + earn.tradingDaysUntil + ' 交易日）' : '');
+      } else {
+        fundVal.textContent = '查看 SEC 財報與現金流';
+      }
+    }
+    if (fundSub) {
+      fundSub.textContent = earn && earn.exDividendDate ? ('除息日 ' + earn.exDividendDate + ' · 點擊看 FCF／Form 4') : '點擊看 FCF · 淨負債 · Form 4';
+    }
+
+    var aiVal = $('glAiVal');
+    var aiSub = $('glAiSub');
+    var ic = d.indexConfluence;
+    var pc = d.actionPlan && d.actionPlan.primaryConflict;
+    if (aiVal) {
+      if (ic && ic.verdictLabel) {
+        aiVal.textContent = (ic.primaryIndex || '大盤') + ' ' + (ic.indexScore != null ? ic.indexScore + '/' + ic.indexMaxScore : '') + '（' + ic.verdictLabel + '）';
+      } else {
+        aiVal.textContent = pc && pc.resolution ? '有訊號衝突' : '點擊開啟 AI 多空診斷';
+      }
+    }
+    if (aiSub) {
+      aiSub.textContent = (pc && pc.resolution) ? pc.resolution : '多模態委員會 · 6 角色深度研究 · 新聞 AI →';
+    }
+
+    if (card.dataset.bound !== '1') {
+      card.dataset.bound = '1';
+      card.addEventListener('click', function (ev) {
+        var row = ev.target && ev.target.closest ? ev.target.closest('[data-jump-tab]') : null;
+        if (!row) return;
+        activateTab(row.getAttribute('data-jump-tab'));
+      });
+    }
+  }
+
+  function syncQuoteWatchBtn(meta) {
+    var btn = $('quoteWatchBtn');
+    if (!btn || !meta || !meta.symbol) return;
+    var sym = String(meta.symbol).toUpperCase();
+    var watched = window.SA && SA.watchlist && typeof SA.watchlist.has === 'function' && SA.watchlist.has(sym);
+    btn.textContent = watched ? '★ 已在觀察' : '★ 加入觀察';
+    btn.classList.toggle('is-watched', !!watched);
+    if (btn.dataset.bound !== '1') {
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', function () {
+        var cur = state.data && state.data.meta;
+        if (!cur || !cur.symbol || !SA.watchlist) return;
+        if (SA.watchlist.has(cur.symbol)) {
+          SA.navigate('#/watch');
+          return;
+        }
+        SA.watchlist.add({
+          symbol: cur.symbol,
+          name: cur.name || cur.shortName || null,
+          market: cur.market || null,
+          currency: cur.currency || null,
+        }).then(function () { syncQuoteWatchBtn(cur); });
+      });
+    }
   }
 
   /* ==================== 渲染 ==================== */
@@ -1892,8 +2208,10 @@
      * 但先畫能避免「卡片還沒畫就中斷」的情況）。
      */
     renderActionSummary(d);
+    renderGlance(d);
 
     var m = d.meta;
+    syncQuoteWatchBtn(m);
     var cur = m.currency || '';
 
     // --- 報價 ---
@@ -9818,6 +10136,11 @@
   function buildAnchors(tabName) {
     var nav = $('subAnchors');
     if (!nav) return;
+    if (tabName === 'decision') {
+      nav.hidden = true;
+      nav.innerHTML = '';
+      return;
+    }
     var panel = $('panel-' + tabName);
     var items = anchorItems(panel);
 
@@ -10139,13 +10462,11 @@
       requestAnimationFrame(function () { buildAnchors(target); });
     }
 
-    /* 技術頁藏了 Canvas 圖表。它若在隱藏狀態被繪製，寬高會是 0，
-       切回來必須重畫一次。同理，新聞頁的雙欄高度也依賴實際版面。 */
-    if (target === 'tech' && state.data) {
-      // 等瀏覽器完成 layout 再畫，否則量到的寬度仍是 0
+    /* 總覽決策頁載有主 Canvas 圖表；技術明細頁有斐波那契標籤。 */
+    if ((target === 'decision' || target === 'tech') && state.data) {
       requestAnimationFrame(function () {
-        if (typeof drawChart === 'function') drawChart();
-        layoutFibLabels();
+        if (target === 'decision' && typeof drawChart === 'function') drawChart();
+        if (target === 'tech') layoutFibLabels();
       });
     }
 
@@ -10232,6 +10553,13 @@
     maybeShowIOSTip();
     initSubTabs();
     initSubAnchors();
+
+    if (window.SA) {
+      SA.drawChart = function () { if (state.data && typeof drawChart === 'function') drawChart(); };
+    }
+    document.addEventListener('theme:changed', function () {
+      if (state.data && typeof drawChart === 'function') drawChart();
+    });
 
     /* ── 迷你導覽條（v1.0.89）──────────────────────────────────
        回饋：使用者要「可以左右拖拉」的時間區間控制。

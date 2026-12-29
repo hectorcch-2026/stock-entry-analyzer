@@ -134,7 +134,24 @@
     renderTable(fund, d.macroBackdrop);
     renderMeta(fund, d);
 
+    // 同步摘要到「總覽決策」頁的整體判斷快覽卡
+    var glSub = $('glFundSub');
+    if (glSub && ok) {
+      var m = fund.metrics || {};
+      var bits = [];
+      if (m.fcfMargin != null) bits.push('FCF 利潤率 ' + fmtPct(m.fcfMargin, 1));
+      if (m.netDebt != null) {
+        bits.push((m.netDebt <= 0 ? '淨現金 ' : '淨負債 ') + fmtUsd(Math.abs(m.netDebt)));
+      }
+      if (d.insiders && d.insiders.available && d.insiders.count90d > 0) {
+        bits.push('近90天 Form 4：' + d.insiders.count90d + ' 筆');
+      }
+      if (bits.length) glSub.textContent = bits.join(' · ');
+    }
+
     // 不可用時給明確原因，不要留一張空表
+    var finNote = doc.querySelector('.stock-fin-note');
+    if (finNote) finNote.hidden = ok;
     if (!ok) {
       showEmpty({
         title: '無財報資料',
@@ -176,6 +193,17 @@
       row('淨利（' + m.netIncome.basis + '）', '扣除所有費用與稅後',
         fmtUsd(m.netIncome.value), 'USD', m.netIncome.to, 'SEC EDGAR');
     }
+    if (m.operatingCashFlow) {
+      row('營業現金流（' + m.operatingCashFlow.basis + '）', '本業實際流入現金',
+        fmtUsd(m.operatingCashFlow.value), 'USD', m.operatingCashFlow.to, 'SEC EDGAR');
+    }
+    if (m.freeCashFlow) {
+      var fcfDef = '營業現金流 − 資本支出'
+        + (m.fcfMargin != null ? '（FCF 利潤率 ' + fmtPct(m.fcfMargin, 1) + '）' : '')
+        + (m.fcfToNetIncome != null ? '｜FCF/淨利 ' + fmt(m.fcfToNetIncome, 2) + 'x' : '');
+      row('自由現金流 FCF（' + m.freeCashFlow.basis + '）', fcfDef,
+        fmtUsd(m.freeCashFlow.value), 'USD', m.freeCashFlow.to, 'SEC EDGAR');
+    }
     if (m.grossMargin != null) {
       row('毛利率', '（營收 − 營業成本）/ 營收', fmt(m.grossMargin), '%', fund.asOf, 'SEC EDGAR');
     }
@@ -196,6 +224,21 @@
     }
     if (m.debtRatio != null) {
       row('負債比', '總負債 / 總資產', fmt(m.debtRatio), '%', fund.asOf, 'SEC EDGAR');
+    }
+    if (fund.balance && fund.balance.cash) {
+      row('現金及約當現金', '帳上可即時動用現金',
+        fmtUsd(fund.balance.cash.value), 'USD', fund.balance.cash.asOf, 'SEC EDGAR');
+    }
+    if (m.totalDebt != null) {
+      var debtDef = '長期負債 + 短期借款'
+        + (m.cashToDebt != null ? '（現金/負債 ' + fmt(m.cashToDebt, 2) + 'x）' : '');
+      row('有息總負債', debtDef, fmtUsd(m.totalDebt), 'USD', fund.asOf, 'SEC EDGAR');
+    }
+    if (m.netDebt != null) {
+      var isNetCash = m.netDebt <= 0;
+      row(isNetCash ? '淨現金' : '淨負債',
+        isNetCash ? '現金大於有息負債的安全墊' : '有息總負債 − 現金',
+        fmtUsd(Math.abs(m.netDebt)), 'USD', fund.asOf, 'SEC EDGAR');
     }
     if (m.peRatio != null) {
       row('本益比', m.peNote || '股價 / 近四季 EPS',
@@ -235,7 +278,7 @@
     }).join('');
   }
 
-  /** 頁腳：來源、時間、缺口 */
+  /** 頁腳：來源、時間、缺口 + 近 90 天 Form 4 內部人申報 */
   function renderMeta(fund, d) {
     var box = $('stockFinMeta');
     if (!box) return;
@@ -249,6 +292,21 @@
     }
     if (fund && fund.gaps && fund.gaps.length) {
       bits.push('<span class="stock-fin-meta-item"><b>資料缺口</b>' + esc(fund.gaps.join('、')) + '</span>');
+    }
+
+    var ins = d && d.insiders;
+    if (ins && ins.available) {
+      var insHtml = '<span class="stock-fin-meta-item"><b>內部人 Form 4（近 '
+        + esc(String(ins.windowDays || 90)) + ' 天）</b>'
+        + (ins.count90d > 0
+          ? esc(String(ins.count90d)) + ' 筆（最新 ' + esc(ins.latestDate || '—') + '）'
+          : '無申報');
+      if (ins.edgarUrl && /^https:\/\/www\.sec\.gov\//.test(ins.edgarUrl)) {
+        insHtml += ' <a class="wt-link" href="' + esc(ins.edgarUrl)
+          + '" target="_blank" rel="noopener noreferrer">查閱 SEC 原文 ↗</a>';
+      }
+      insHtml += '</span>';
+      bits.push(insHtml);
     }
 
     box.innerHTML = bits.join('');

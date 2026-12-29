@@ -159,8 +159,10 @@ t('B1 寫入經過 .tmp 再 rename（不留半個檔）', () => {
    * 而那種 bug 幾乎不可能在測試裡重現，只能靠檢查實作方式。
    */
   const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'vcp-store.js'), 'utf8');
-  assert.ok(/writeFileSync\(tmp/.test(src), '應先寫暫存檔');
-  assert.ok(/renameSync\(tmp/.test(src), '再把暫存檔 rename 到目標');
+  const storeSrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'json-store.js'), 'utf8');
+  assert.ok(/writeJsonAtomic/.test(src) || /writeFileSync\(tmp/.test(src), '應透過原子寫入或暫存檔寫入');
+  assert.ok(/writeFileSync\(tmp/.test(storeSrc), 'json-store 應先寫暫存檔');
+  assert.ok(/renameSync\(tmp/.test(storeSrc), 'json-store 應把暫存檔 rename 到目標');
 });
 
 t('B2 寫入後不殘留 .tmp 檔', () => {

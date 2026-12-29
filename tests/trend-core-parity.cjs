@@ -337,7 +337,7 @@ t('D5 server 讀取回測報告的路徑與產出位置一致', () => {
    * 兩邊都寫死字串，沒有任何編譯期或執行期檢查會發現它們不一致——
    * 症狀同樣是 404 + 「尚未產生回測報告」，與「真的沒跑過」無法區分。
    */
-  const srv = read('server.js');
+  const srv = read('server.js') + '\n' + read('routes/market.js');
   const bt = read('scripts/trend-backtest/run.cjs');
   const outM = bt.match(/const outDir = path\.join\(ROOT,\s*'([^']+)'\s*,\s*'([^']+)'/);
   ok(outM, '找不到 run.cjs 的輸出目錄（含子目錄）定義');
