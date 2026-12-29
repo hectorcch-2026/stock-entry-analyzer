@@ -333,6 +333,15 @@ async function main() {
       );
       assert.ok(replies[replies.length - 1].includes('TSLA') && replies[replies.length - 1].includes('240'));
 
+      // 動態隨機延伸問題按鈕（依財報／風控情境挑選）
+      const kb = tgBot.buildStockKeyboard({
+        meta: { symbol: 'AAPL' },
+        actionPlan: { vetoed: true, levels: { entryUpper: 200, stop: 190, target: 230 } },
+        earnings: { available: true, tradingDaysUntil: 4 },
+      });
+      assert.ok(kb.inline_keyboard.length >= 4, '應包含 2 列功能鈕＋2 列動態問題鈕');
+      assert.ok(kb.inline_keyboard[2][0].callback_data.startsWith('act:q:AAPL:'));
+
       // 盤中排程：只推給觸發的該使用者，且財報預警同一次財報只推一次
       const pushed = [];
       const r1 = await tgBot.runScheduledChecks({
