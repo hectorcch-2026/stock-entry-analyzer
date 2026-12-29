@@ -8,6 +8,7 @@
 const yahoo = require('../lib/datasource');
 const analyzer = require('../lib/analyzer');
 const telegram = require('../lib/telegram');
+const telegramBot = require('../lib/telegram-bot');
 const candleChart = require('../lib/candle-chart');
 const picksTracker = require('../lib/picks-tracker');
 const quoteBatch = require('../lib/quote-batch');
@@ -16,10 +17,59 @@ const watchlistMod = require('../lib/watchlist');
 module.exports = async function handleTrackerRoutes(req, res, pathname, q, ctx) {
   const {
     trackerStore, trackerJob, trackerNotifier, watchStore,
-    sendJSON, sendError, readBody, normalizeSymbol, resolveSymbol,
+    sendJSON, sendError, readBody, normalizeSymbol, resolveSymbol, buildActionPlan,
     allowDestructive,
   } = ctx;
   const trackerTracker = picksTracker;
+
+    /* ==========================================================
+       Telegram 多人互動 Bot Webhook
+       POST /api/telegram/webhook        接收 Telegram 推送事件
+       POST /api/telegram/setup-webhook  註冊 Webhook URL 與指令選單
+       ========================================================== */
+    if (pathname === '/api/telegram/webhook' && req.method === 'POST') {
+      const secret = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+      if (secret && String(req.headers['x-telegram-bot-api-secret-token'] || '') !== secret) {
+        return sendError(res, 403, 'FORBIDDEN', 'Webhook secret 不符');
+      }
+      let update;
+      try {
+        update = JSON.parse((await readBody(req)) || '{}');
+      } catch {
+        return sendError(res, 400, 'BAD_JSON', '無效的 Telegram Update JSON');
+      }
+      // 立即回 200 避免 Telegram 等待逾時重送，背景非同步回覆使用者
+      sendJSON(res, 200, { ok: true });
+      telegramBot.handleUpdate(update, {
+        trackerStore,
+        watchStore,
+        analyzer,
+        resolveSymbol,
+        buildActionPlan,
+      }).catch((e) => console.warn('[telegram-bot] 處理失敗:', e.message));
+      return;
+    }
+
+    if (pathname === '/api/telegram/setup-webhook' && req.method === 'POST') {
+      const gate = allowDestructive(req, q);
+      const token = process.env.PICKS_TOKEN || '';
+      const hasToken = token && String(q.token || '') === token;
+      if (!gate.ok && !hasToken) {
+        return sendError(res, 403, 'FORBIDDEN', '需要本機連線或有效管理 token');
+      }
+      let body = {};
+      try { body = JSON.parse((await readBody(req)) || '{}'); } catch {}
+      const url = String(body.url || '').trim();
+      if (!/^https:\/\//i.test(url)) {
+        return sendError(res, 400, 'BAD_URL', '請提供 https:// 開頭的 Webhook URL',
+          '例如 https://stock-entry-analyzer.onrender.com/api/telegram/webhook');
+      }
+      const [menuRes, hookRes] = await Promise.all([
+        telegramBot.registerBotMenu().catch((e) => ({ ok: false, error: e.message })),
+        telegramBot.setWebhook(url, process.env.TELEGRAM_WEBHOOK_SECRET || '').catch((e) => ({ ok: false, error: e.message })),
+      ]);
+      return sendJSON(res, 200, { ok: !!(hookRes && hookRes.ok), webhook: hookRes, menu: menuRes });
+    }
 
     if (pathname === '/api/tracker/events') {
       const sym = String(q.symbol || '').trim().toUpperCase();

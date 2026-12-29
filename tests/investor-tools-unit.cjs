@@ -252,6 +252,57 @@ async function main() {
     assert.strictEqual(ev3.triggered.length, 1);
   });
 
+  console.log('\n五、Telegram 多人訂閱與互動 Bot（lib/telegram.js & lib/telegram-bot.js）');
+
+  const tg = require('../lib/telegram');
+  const tgBot = require('../lib/telegram-bot');
+  const os = require('os');
+  const fs = require('fs');
+  const path = require('path');
+
+  t('T1 parseChatIds 支援逗號／空白分隔並自動去重', () => {
+    assert.deepStrictEqual(tg.parseChatIds('111, 222;111\n333'), ['111', '222', '333']);
+  });
+
+  await tAsync('T2 /start 自動訂閱多位使用者，/stop 正確取消，私訊代碼可查股', async () => {
+    const tmpFile = path.join(os.tmpdir(), `tg-sub-test-${Date.now()}.json`);
+    const prevEnv = process.env.TELEGRAM_SUBSCRIBERS_FILE;
+    process.env.TELEGRAM_SUBSCRIBERS_FILE = tmpFile;
+    try {
+      const replies = [];
+      const mockSend = async (txt) => { replies.push(txt); };
+      await tgBot.handleUpdate({ message: { chat: { id: 1001, type: 'private' }, from: { first_name: 'Alice' }, text: '/start' } }, { sendReply: mockSend });
+      await tgBot.handleUpdate({ message: { chat: { id: 2002, type: 'private' }, from: { first_name: 'Bob' }, text: '/start' } }, { sendReply: mockSend });
+      assert.strictEqual(tg.listSubscribers().length, 2);
+      assert.ok(replies[0].includes('已訂閱'));
+
+      // 私訊直接查股
+      const rCheck = await tgBot.handleUpdate(
+        { message: { chat: { id: 1001, type: 'private' }, text: 'AAPL' } },
+        {
+          sendReply: mockSend,
+          resolveSymbol: async () => ({ symbol: 'AAPL' }),
+          analyzer: { analyze: async () => ({ meta: { symbol: 'AAPL', name: 'Apple', price: 200, changePercent: 1.5, currency: 'USD' }, score: 80 }) },
+          buildActionPlan: () => ({ ok: true, actionLabel: '🟢 多頭回測', oneLineSummary: '趨勢向上', levels: { entryLower: 195, entryUpper: 199, stop: 190, target: 220, riskRewardAtPrice: 2.0 } }),
+        }
+      );
+      assert.strictEqual(rCheck.command, 'check');
+      assert.ok(replies[replies.length - 1].includes('Apple'));
+
+      // 群組一般聊天不打擾
+      const rGrp = await tgBot.handleUpdate({ message: { chat: { id: -100999, type: 'supergroup' }, text: '大家好' } }, { sendReply: mockSend });
+      assert.strictEqual(rGrp.handled, false);
+
+      // 取消訂閱
+      await tgBot.handleUpdate({ message: { chat: { id: 1001, type: 'private' }, text: '/stop' } }, { sendReply: mockSend });
+      assert.strictEqual(tg.listSubscribers().length, 1);
+    } finally {
+      if (prevEnv === undefined) delete process.env.TELEGRAM_SUBSCRIBERS_FILE;
+      else process.env.TELEGRAM_SUBSCRIBERS_FILE = prevEnv;
+      try { fs.unlinkSync(tmpFile); } catch {}
+    }
+  });
+
   console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
   process.exit(fail ? 1 : 0);
 }
