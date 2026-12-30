@@ -1050,9 +1050,14 @@
             <span class="gl-sub" id="glProbSub">20 日勝率與 80% 區間</span>
           </button>
           <button type="button" class="gl-row" data-jump-tab="fund">
-            <span class="gl-k">🏢 財報體質與事件</span>
+            <span class="gl-k">🏢 財務體質與預期差</span>
             <span class="gl-v" id="glFundVal">—</span>
-            <span class="gl-sub" id="glFundSub">財報倒數 · FCF · Form 4</span>
+            <span class="gl-sub" id="glFundSub">ROIC · FCF · 定價空間</span>
+          </button>
+          <button type="button" class="gl-row" data-jump-tab="fund" id="glBizRow" hidden>
+            <span class="gl-k">🧩 業務引擎與定價</span>
+            <span class="gl-v" id="glBizVal">—</span>
+            <span class="gl-sub" id="glBizSub">營收構成 · 業績驚喜 · 情景區間</span>
           </button>
           <button type="button" class="gl-row" data-jump-tab="news">
             <span class="gl-k">⚖️ 大盤共振與 AI 多空</span>
@@ -1322,25 +1327,28 @@
       </div>
 
       <div id="stockFinBody" hidden>
-        <div class="mt-wrap">
-          <table class="macro-table stock-fin-table">
-            <caption class="sr-only">個股財報：指標、數值、單位、期間與資料來源</caption>
-            <colgroup>
-              <col class="c-name"><col class="c-val"><col class="c-unit">
-              <col class="c-date"><col class="c-src">
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col">項目</th>
-                <th scope="col" class="ta-r">數值</th>
-                <th scope="col">單位</th>
-                <th scope="col">期間</th>
-                <th scope="col">來源</th>
-              </tr>
-            </thead>
-            <tbody id="stockFinTableBody"></tbody>
-          </table>
-        </div>
+        <details class="sf-raw-fold">
+          <summary class="sf-raw-sum">📋 展開完整財報與市場預期明細表（EBIT / ROIC / 租賃負債 / 預期差原值）</summary>
+          <div class="mt-wrap">
+            <table class="macro-table stock-fin-table">
+              <caption class="sr-only">個股財報：指標、數值、單位、期間與資料來源</caption>
+              <colgroup>
+                <col class="c-name"><col class="c-val"><col class="c-unit">
+                <col class="c-date"><col class="c-src">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">項目</th>
+                  <th scope="col" class="ta-r">數值</th>
+                  <th scope="col">單位</th>
+                  <th scope="col">期間</th>
+                  <th scope="col">來源</th>
+                </tr>
+              </thead>
+              <tbody id="stockFinTableBody"></tbody>
+            </table>
+          </div>
+        </details>
         <p class="stock-fin-meta" id="stockFinMeta" hidden></p>
         <p class="stock-fin-note" hidden>
           財報數字來自 SEC EDGAR XBRL 申報文件，非即時報價。
@@ -1646,12 +1654,9 @@
             <table class="data-table tp-table" aria-label="三池精選結果">
               <thead>
                 <tr>
-                  <th>標的 / 版塊</th>
-                  <th class="ta-r">現價 / 漲跌</th>
-                  <th>有效空間與定性</th>
-                  <th>機構量價足跡</th>
-                  <th class="ta-r">買區 / 止蝕 / 盈虧比</th>
-                  <th>財報 / 估值</th>
+                  <th>標的 / 現價</th>
+                  <th>空間與定性</th>
+                  <th>量價與買點</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -1660,6 +1665,8 @@
           </div>
         </section>
 
+        <details class="sc-legacy-fold" id="scLegacyFold">
+          <summary class="sc-legacy-sum">⚙️ 進階自訂篩選與 VCP 候選池（舊版全量表）</summary>
         <!--
           未執行篩選時的空檯面。
 
@@ -1965,6 +1972,7 @@
           </section>
         </details></div><!-- /#panel-sc-vcp -->
       </details>
+      </details><!-- /#scLegacyFold -->
 
     </div><!-- /#panel-sc-results -->
 

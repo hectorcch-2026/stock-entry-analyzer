@@ -3118,7 +3118,7 @@
 
       if (!rows.length) {
         wrapEl.hidden = false;
-        tbodyEl.innerHTML = '<tr><td colspan="7" class="mt-empty">目前市況下此策略池暫無同時滿足全部嚴格條件之標的，可切換其他策略池或放寬「強勢版塊」開關。</td></tr>';
+        tbodyEl.innerHTML = '<tr><td colspan="4" class="mt-empty">目前市況下此策略池暫無同時滿足全部嚴格條件之標的，可切換其他策略池或放寬「強勢版塊」開關。</td></tr>';
         return;
       }
 
@@ -3129,46 +3129,39 @@
         var ea = r.earnings || null;
 
         var secTag = r.sectorEtf
-          ? '<span class="tp-tag">' + esc(r.sectorEtf + (r.sectorQuadrantLabel ? ' ' + r.sectorQuadrantLabel : '')) + '</span>'
-          : (r.sector ? '<span class="tp-tag">' + esc(r.sector) + '</span>' : '');
+          ? '<span class="tp-tag">' + esc(r.sectorEtf) + '</span>'
+          : '';
 
-        var upBits = [];
-        if (uq.techUpsidePct != null) upBits.push('技術 ' + (uq.techUpsidePct >= 0 ? '+' : '') + numFixed(uq.techUpsidePct, 1) + '%');
-        if (uq.consensusUpsidePct != null) upBits.push('共識 ' + (uq.consensusUpsidePct >= 0 ? '+' : '') + numFixed(uq.consensusUpsidePct, 1) + '%');
-
+        var effStr = uq.effectiveUpsidePct != null
+          ? '空間 <b>' + (uq.effectiveUpsidePct >= 0 ? '+' : '') + numFixed(uq.effectiveUpsidePct, 1) + '%</b>'
+          : '';
         var qCls = uq.qualityCode === 'high_conviction' || uq.qualityCode === 'oversold_rebound' ? 'tp-q-good'
           : (uq.qualityCode === 'fake_upside' || uq.qualityCode === 'priced_in' ? 'tp-q-bad' : 'tp-q-mid');
 
-        var smSub = [];
-        if (sm.drawdown20Pct != null && sm.drawdown20Pct <= -5) smSub.push('20日回撤 ' + numFixed(sm.drawdown20Pct, 1) + '%');
-        if (sm.rs5d != null) smSub.push('5日RS ' + (sm.rs5d >= 0 ? '+' : '') + numFixed(sm.rs5d, 1) + '%');
-        if (sm.dropAttribution === 'beta_selloff') smSub.push('隨大勢錯殺');
-        if (sm.dropAttribution === 'alpha_drop') smSub.push('⚠️ 個股獨跌');
-
-        var eaTxt = ea && ea.tradingDaysUntil != null
-          ? (ea.tradingDaysUntil <= 5 ? '<span class="tp-q-bad">財報 ' + ea.tradingDaysUntil + 'd</span>' : '財報 ' + ea.tradingDaysUntil + 'd')
-          : '財報 —';
-        var valBits = [eaTxt];
-        if (cs.forwardPE != null) valBits.push('P/E ' + numFixed(cs.forwardPE, 1) + 'x');
-        if (cs.quarters > 0) valBits.push('超預期 ' + cs.beatCount + '/' + cs.quarters);
+        var metaBits = [];
+        if (cs.forwardPE != null) metaBits.push('P/E ' + numFixed(cs.forwardPE, 0) + 'x');
+        if (cs.quarters > 0) metaBits.push(cs.beatCount + '/' + cs.quarters + ' Beat');
+        if (ea && ea.tradingDaysUntil != null) metaBits.push('業績 ' + ea.tradingDaysUntil + 'd');
 
         var zoneStr = (r.zoneLower != null && r.zoneUpper != null)
-          ? numFixed(r.zoneLower, 2) + '–' + numFixed(r.zoneUpper, 2) : '—';
-        var stopStr = r.zoneStop != null ? numFixed(r.zoneStop, 2) : '—';
-        var rrStr = r.rrRatio != null ? numFixed(r.rrRatio, 2) + ':1' : '—';
+          ? numFixed(r.zoneLower, 1) + '–' + numFixed(r.zoneUpper, 1) : '—';
+        var stopStr = r.zoneStop != null ? numFixed(r.zoneStop, 1) : '—';
+        var rrStr = r.rrRatio != null ? numFixed(r.rrRatio, 1) + ':1' : '—';
 
-        return '<tr>'
-          + '<td><a class="tp-sym" href="#/detail/' + encodeURIComponent(r.symbol) + '">' + esc(r.symbol) + '</a>'
-          + '<div class="tp-sub">' + esc(r.name || '') + ' ' + secTag + '</div></td>'
-          + '<td class="ta-r"><b>' + esc(numFixed(r.price, 2)) + '</b><div class="tp-sub ' + clsOf(r.changePct) + '">' + esc(pctText(r.changePct)) + '</div></td>'
+        var tip = [uq.oneLineReason || ''];
+        if (uq.techUpsidePct != null) tip.push('技術空間 ' + numFixed(uq.techUpsidePct, 1) + '%');
+        if (uq.consensusUpsidePct != null) tip.push('共識空間 ' + numFixed(uq.consensusUpsidePct, 1) + '%');
+        if (sm.drawdown20Pct != null && sm.drawdown20Pct <= -5) tip.push('20日回撤 ' + numFixed(sm.drawdown20Pct, 1) + '%');
+
+        return '<tr title="' + esc(tip.filter(Boolean).join(' ｜ ')) + '">'
+          + '<td><div class="tp-cell-top"><a class="tp-sym" href="#/detail/' + encodeURIComponent(r.symbol) + '">' + esc(r.symbol) + '</a>' + secTag
+          + ' <b class="tp-px">$' + esc(numFixed(r.price, 2)) + '</b> <span class="tp-chg ' + clsOf(r.changePct) + '">' + esc(pctText(r.changePct)) + '</span></div>'
+          + '<div class="tp-sub">' + esc(r.name || '') + '</div></td>'
           + '<td><span class="tp-q ' + qCls + '">' + esc(uq.qualityLabel || '—') + '</span>'
-          + '<div class="tp-sub">' + esc(upBits.join(' · ') || '—') + '</div>'
-          + '<div class="tp-sub">' + esc(uq.oneLineReason || '') + '</div></td>'
+          + (effStr ? ' <span class="tp-eff">' + effStr + '</span>' : '')
+          + '<div class="tp-sub">' + esc(metaBits.join(' · ') || uq.oneLineReason || '—') + '</div></td>'
           + '<td><div class="tp-sm-lbl">' + esc(sm.label || '—') + '</div>'
-          + '<div class="tp-sub">' + esc(smSub.join(' · ')) + '</div></td>'
-          + '<td class="ta-r"><div>' + esc(zoneStr) + '</div>'
-          + '<div class="tp-sub">止蝕 ' + esc(stopStr) + ' · ' + esc(rrStr) + '</div></td>'
-          + '<td><div class="tp-sub">' + valBits.join('<br>') + '</div></td>'
+          + '<div class="tp-sub">買區 ' + esc(zoneStr) + ' · 止蝕 ' + esc(stopStr) + ' · ' + esc(rrStr) + '</div></td>'
           + '<td><button class="btn btn-sm tp-watch-btn" type="button" data-sym="' + esc(r.symbol) + '"'
           + ' data-buy="' + esc(r.zoneUpper != null ? r.zoneUpper : '') + '"'
           + ' data-stop="' + esc(r.zoneStop != null ? r.zoneStop : '') + '"'

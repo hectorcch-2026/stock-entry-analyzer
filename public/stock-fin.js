@@ -135,25 +135,53 @@
     renderTable(fund, d.macroBackdrop, d.consensus);
     renderMeta(fund, d);
 
-    // 同步摘要到「總覽決策」頁的整體判斷快覽卡
+    // 同步極簡摘要到「總覽決策」頁的整體判斷快覽卡（零捲動即可看全貌）
     var glSub = $('glFundSub');
+    var glBizRow = $('glBizRow');
+    var glBizVal = $('glBizVal');
+    var glBizSub = $('glBizSub');
     if (glSub && (ok || (d.consensus && d.consensus.available))) {
       var m = fund.metrics || {};
       var cons = d.consensus && d.consensus.available ? d.consensus : null;
       var gap = d.expectationGap && d.expectationGap.available ? d.expectationGap : null;
-      var bits = [];
-      if (gap && gap.pricedIn && gap.pricedIn.label) bits.push(gap.pricedIn.label);
-      if (m.roic != null) bits.push('ROIC ' + fmtPct(m.roic, 1));
-      if (m.fcfMargin != null) bits.push('FCF ' + fmtPct(m.fcfMargin, 1));
-      if (cons && cons.valuation && cons.valuation.forwardPE != null) bits.push('遠期P/E ' + fmt(cons.valuation.forwardPE, 1) + 'x');
-      if (cons && cons.analystTargets && cons.analystTargets.upsidePct != null) {
-        var u = cons.analystTargets.upsidePct;
-        bits.push('目標空間 ' + (u >= 0 ? '+' : '') + fmt(u, 1) + '%');
+      var seg = d.segments && d.segments.available ? d.segments : null;
+
+      // 格 3：財務護城河（ROIC / FCF / 回購）
+      var fBits = [];
+      if (m.roic != null) fBits.push('ROIC ' + fmtPct(m.roic, 0));
+      if (m.fcfMargin != null) fBits.push('FCF ' + fmtPct(m.fcfMargin, 0));
+      if (m.shareChangeYoyPct != null && Math.abs(m.shareChangeYoyPct) >= 1) {
+        fBits.push((m.shareChangeYoyPct < 0 ? '淨回購 ' : '股本 +') + fmt(Math.abs(m.shareChangeYoyPct), 1) + '%');
       }
       if (d.insiders && d.insiders.available && d.insiders.count90d > 0) {
-        bits.push('Form 4：' + d.insiders.count90d + '宗');
+        fBits.push('Form 4：' + d.insiders.count90d + '宗');
       }
-      if (bits.length) glSub.textContent = bits.join(' · ');
+      if (fBits.length) glSub.textContent = fBits.join(' · ');
+
+      // 格 4：業務引擎與定價狀態（濃縮預期差＋分部＋三情景區間）
+      if (glBizRow && glBizVal && glBizSub && (gap || seg || cons)) {
+        var pi = gap && gap.pricedIn ? gap.pricedIn : null;
+        var piIcon = !pi ? '' : (pi.status === 'priced_in' ? '🔴 ' : (pi.status === 'underpriced' ? '🟢 ' : (pi.status === 'contested' ? '🟡 ' : '⚪ ')));
+        var topS = seg && seg.summary && seg.summary.topSegment ? seg.summary.topSegment : null;
+        var headBits = [];
+        if (pi && pi.label) headBits.push(piIcon + pi.label.replace(/（.*）/, ''));
+        if (cons && cons.analystTargets && cons.analystTargets.upsidePct != null) {
+          var u = cons.analystTargets.upsidePct;
+          headBits.push('目標 ' + (u >= 0 ? '+' : '') + fmt(u, 1) + '%');
+        }
+        glBizVal.textContent = headBits.join(' · ') || '—';
+
+        var subBits = [];
+        if (topS) subBits.push(topS.name + ' ' + fmt(topS.sharePct, 0) + '%');
+        if (cons && cons.surpriseSummary && cons.surpriseSummary.quarters > 0) {
+          subBits.push(cons.surpriseSummary.beatCount + '/' + cons.surpriseSummary.quarters + ' 超預期');
+        }
+        if (cons && cons.valuation && cons.valuation.forwardPE != null) {
+          subBits.push('P/E ' + fmt(cons.valuation.forwardPE, 1) + 'x');
+        }
+        glBizSub.textContent = subBits.join(' · ') || '點擊查看分部與三情景推演';
+        glBizRow.hidden = false;
+      }
     }
 
     // 不可用時給明確原因，不要留一張空表

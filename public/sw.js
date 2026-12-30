@@ -28,7 +28,8 @@
 // v1.0.99：機構級財務分析（EBIT/EBITDA/ROIC/租賃承諾/SBC/營運資本）＋ 市場一致預期與定價預期差分析
 // v1.0.100：SEC 10-K 營收構成與分部業績構成 ＋ 實際 vs 預期增速對照、是否已計入股價檢驗與三情景敏感度推演
 // v1.1.0：三池策略精選（順勢強勢／急跌錯殺機構承接／估值預期差修復）＋ 機構承接量價足跡（CLV／縮量守底／CMF／RS）與假空間排雷
-const VERSION = 'v1.1.0';
+// v1.1.1：極簡一屏壓縮 — 個股快覽整合業務與定價燈號、25 列財報明細預設摺疊、選股表壓縮為 4 欄並摺疊舊版重複區
+const VERSION = 'v1.1.1';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
