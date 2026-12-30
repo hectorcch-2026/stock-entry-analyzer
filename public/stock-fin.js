@@ -131,6 +131,7 @@
         : '此標的可能無 SEC 財報（例如港股），或該公司未申報 XBRL。';
     }
 
+    renderSegmentsAndGap(d);
     renderTable(fund, d.macroBackdrop, d.consensus);
     renderMeta(fund, d);
 
@@ -139,7 +140,9 @@
     if (glSub && (ok || (d.consensus && d.consensus.available))) {
       var m = fund.metrics || {};
       var cons = d.consensus && d.consensus.available ? d.consensus : null;
+      var gap = d.expectationGap && d.expectationGap.available ? d.expectationGap : null;
       var bits = [];
+      if (gap && gap.pricedIn && gap.pricedIn.label) bits.push(gap.pricedIn.label);
       if (m.roic != null) bits.push('ROIC ' + fmtPct(m.roic, 1));
       if (m.fcfMargin != null) bits.push('FCF ' + fmtPct(m.fcfMargin, 1));
       if (cons && cons.valuation && cons.valuation.forwardPE != null) bits.push('遠期P/E ' + fmt(cons.valuation.forwardPE, 1) + 'x');
@@ -165,6 +168,116 @@
     } else {
       showEmpty(null);
     }
+  }
+
+  /** 渲染「是否已計入股價＋三情景敏感度」與「SEC 10-K 營收／業績分部構成」 */
+  function renderSegmentsAndGap(d) {
+    var body = $('stockFinBody');
+    if (!body) return;
+    var box = $('stockFinSegments');
+    if (!box) {
+      box = doc.createElement('div');
+      box.id = 'stockFinSegments';
+      box.className = 'sf-seg-wrap';
+      body.insertBefore(box, body.firstChild);
+    }
+
+    var seg = d && d.segments;
+    var gap = d && d.expectationGap && d.expectationGap.available ? d.expectationGap : null;
+    var hasSeg = !!(seg && seg.available && ((seg.revenueBreakdown && seg.revenueBreakdown.length) || (seg.profitBreakdown && seg.profitBreakdown.length)));
+    var pnl = seg && seg.pnlStructure ? seg.pnlStructure : null;
+
+    if (!gap && !hasSeg && !pnl) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+
+    var html = [];
+
+    // 1) 是否已計入股價 ＋ 增速對照 ＋ 三情景敏感度
+    if (gap) {
+      var pi = gap.pricedIn || {};
+      var badgeCls = pi.status === 'priced_in' ? 'sf-pill-red'
+        : (pi.status === 'underpriced' ? 'sf-pill-green'
+        : (pi.status === 'contested' ? 'sf-pill-warn' : 'sf-pill-neutral'));
+      var gHtml = '<div class="sf-gap-card">'
+        + '<div class="sf-gap-head">'
+        + '<span class="sf-sec-title">🎯 預期差與定價檢驗</span>'
+        + '<span class="sf-pill ' + badgeCls + '">' + esc(pi.label || '合理定價') + '</span>'
+        + '</div>';
+      if (gap.growthComparison && gap.growthComparison.stance !== 'unknown') {
+        gHtml += '<div class="sf-gap-line"><b>增速對照：</b>' + esc(gap.growthComparison.label) + '</div>';
+      }
+      if (pi.rationale) {
+        gHtml += '<div class="sf-gap-line">' + esc(pi.rationale) + '</div>';
+      }
+      if (gap.scenarios && gap.scenarios.rows && gap.scenarios.rows.length) {
+        gHtml += '<div class="sf-scen-grid">';
+        for (var i = 0; i < gap.scenarios.rows.length; i++) {
+          var r = gap.scenarios.rows[i];
+          var vsCls = r.vsPricePct >= 0 ? 'sf-up' : 'sf-dn';
+          gHtml += '<div class="sf-scen-item">'
+            + '<div class="sf-scen-lbl">' + esc(r.label) + '</div>'
+            + '<div class="sf-scen-val">$' + esc(fmt(r.impliedPrice, 2))
+            + ' <span class="' + vsCls + '">(' + (r.vsPricePct >= 0 ? '+' : '') + esc(fmt(r.vsPricePct, 1)) + '%)</span></div>'
+            + '<div class="sf-scen-sub">推演 EPS：$' + esc(fmt(r.eps, 2)) + '</div>'
+            + '</div>';
+        }
+        gHtml += '</div>';
+        gHtml += '<div class="sf-note">' + esc(gap.scenarios.basisPeriod + '｜' + gap.scenarios.methodology) + '</div>';
+      }
+      gHtml += '</div>';
+      html.push(gHtml);
+    }
+
+    // 2) 營收構成 ＋ 分部業績構成雙欄條狀圖
+    if (hasSeg) {
+      var segCols = [];
+      if (seg.revenueBreakdown && seg.revenueBreakdown.length) {
+        var rRows = seg.revenueBreakdown.slice(0, 6).map(function (it) {
+          var w = Math.max(2, Math.min(100, Number(it.sharePct) || 0));
+          var yoyStr = it.yoyPct != null
+            ? ' <span class="' + (it.yoyPct >= 0 ? 'sf-up' : 'sf-dn') + '">(' + (it.yoyPct >= 0 ? '+' : '') + fmt(it.yoyPct, 1) + '%)</span>'
+            : '';
+          return '<div class="sf-bar-row">'
+            + '<div class="sf-bar-top"><span class="sf-bar-name">' + esc(it.name) + '</span>'
+            + '<span class="sf-bar-num">' + esc(fmt(it.sharePct, 1)) + '% · $' + esc(fmtUsd(it.revenue)) + yoyStr + '</span></div>'
+            + '<div class="sf-bar-track"><div class="sf-bar-fill" style="width:' + w + '%"></div></div>'
+            + '</div>';
+        }).join('');
+        segCols.push('<div class="sf-seg-card"><div class="sf-sec-title">🧩 營收構成（10-K · ' + esc(seg.period || '') + '）</div>' + rRows + '</div>');
+      }
+      if (seg.profitBreakdown && seg.profitBreakdown.length) {
+        var pRows = seg.profitBreakdown.slice(0, 6).map(function (it) {
+          var w = Math.max(2, Math.min(100, Number(it.profitSharePct) || 0));
+          var mStr = it.opMarginPct != null ? ' · 利潤率 ' + fmt(it.opMarginPct, 1) + '%' : '';
+          return '<div class="sf-bar-row">'
+            + '<div class="sf-bar-top"><span class="sf-bar-name">' + esc(it.name) + '</span>'
+            + '<span class="sf-bar-num">' + esc(fmt(it.profitSharePct, 1)) + '% · $' + esc(fmtUsd(it.operatingIncome)) + esc(mStr) + '</span></div>'
+            + '<div class="sf-bar-track"><div class="sf-bar-fill sf-bar-profit" style="width:' + w + '%"></div></div>'
+            + '</div>';
+        }).join('');
+        segCols.push('<div class="sf-seg-card"><div class="sf-sec-title">💰 分部營業利潤構成</div>' + pRows + '</div>');
+      }
+      if (segCols.length) html.push('<div class="sf-seg-grid">' + segCols.join('') + '</div>');
+    }
+
+    // 3) 損益表成本與利潤結構摘要列（無分部表時亦可提供業績結構）
+    if (pnl) {
+      var pBits = [];
+      if (pnl.grossMarginPct != null) pBits.push('毛利率 <b>' + fmt(pnl.grossMarginPct, 1) + '%</b>');
+      if (pnl.rdPct != null) pBits.push('研發費用率 <b>' + fmt(pnl.rdPct, 1) + '%</b>');
+      if (pnl.operatingMarginPct != null) pBits.push('營業利潤率 <b>' + fmt(pnl.operatingMarginPct, 1) + '%</b>');
+      if (pnl.ebitdaMarginPct != null) pBits.push('EBITDA 率 <b>' + fmt(pnl.ebitdaMarginPct, 1) + '%</b>');
+      if (pnl.netMarginPct != null) pBits.push('淨利率 <b>' + fmt(pnl.netMarginPct, 1) + '%</b>');
+      if (pBits.length) {
+        html.push('<div class="sf-pnl-strip"><span><b>損益利潤結構（' + esc(pnl.basis) + '）</b>：' + pBits.join(' ｜ ') + '</span></div>');
+      }
+    }
+
+    box.innerHTML = html.join('');
+    box.hidden = !html.length;
   }
 
   function renderTable(fund, backdrop, consensus) {

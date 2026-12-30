@@ -482,6 +482,64 @@ async function main() {
     assert.ok(!report.includes('開獎') && !report.includes('別戀戰'), '不應出現口語化措辭');
   });
 
+  t('C4 sec-segments 解析 10-K 分部營收／利潤表、去除巢狀子分部並計算增長貢獻度', () => {
+    const secSeg = require('../lib/sec-segments');
+    const html = [
+      '<table>',
+      '<tr><th>Segment Revenue (Details) - USD ($) $ in Millions</th><th>12 Months Ended</th></tr>',
+      '<tr><th></th><th>Jan. 25, 2026</th><th>Jan. 26, 2025</th></tr>',
+      '<tr><td>Revenue</td><td>$ 200,000</td><td>$ 120,000</td></tr>',
+      '<tr><td>Data Center</td><td></td><td></td></tr>',
+      '<tr><td>Revenue</td><td>180,000</td><td>100,000</td></tr>',
+      '<tr><td>Operating income</td><td>120,000</td><td>65,000</td></tr>',
+      '<tr><td>Compute</td><td></td><td></td></tr>',
+      '<tr><td>Revenue</td><td>150,000</td><td>85,000</td></tr>',
+      '<tr><td>Networking</td><td></td><td></td></tr>',
+      '<tr><td>Revenue</td><td>30,000</td><td>15,000</td></tr>',
+      '<tr><td>Gaming</td><td></td><td></td></tr>',
+      '<tr><td>Revenue</td><td>20,000</td><td>20,000</td></tr>',
+      '<tr><td>Operating income</td><td>8,000</td><td>7,000</td></tr>',
+      '<tr><td>X</td><td>- Definition</td></tr>',
+      '</table>',
+    ].join('');
+    const parsed = secSeg.parseSegmentTable(html);
+    assert.strictEqual(parsed.segments.length, 2, '應自動折疊 Compute+Networking 至 Data Center 子分部');
+    assert.strictEqual(parsed.segments[0].name, 'Data Center');
+    assert.strictEqual(parsed.segments[0].sharePct, 90);
+    assert.strictEqual(parsed.segments[0].yoyPct, 80);
+    assert.strictEqual(parsed.segments[0].growthContributionPct, 66.7);
+    assert.strictEqual(parsed.segments[0].opMarginPct, 66.7);
+    assert.strictEqual(parsed.segments[0].subSegments.length, 2);
+  });
+
+  t('C5 assessPricingAndExpectations 整合分部增速、計價狀態與三情景推演', () => {
+    const gap = consensus.assessPricingAndExpectations({
+      segments: { available: true, totalRevenueYoyPct: 12.0, summary: { topSegment: { name: 'Cloud', sharePct: 68, yoyPct: 26 } } },
+      consensus: {
+        available: true,
+        forward: { '0y': { epsAvg: 10.0, revGrowthPct: 18.0, epsGrowthPct: 20.0 } },
+        valuation: { forwardPE: 32.0, pegRatio: 2.9, price: 320 },
+        analystTargets: { mean: 325, high: 380, low: 260, upsidePct: 1.56, dispersionPct: 36.9 },
+        surpriseSummary: { quarters: 4, beatCount: 4, missCount: 0, avgSurprisePct: 5.0 },
+      },
+    });
+    assert.strictEqual(gap.available, true);
+    assert.strictEqual(gap.growthComparison.stance, 'reaccelerating');
+    assert.strictEqual(gap.pricedIn.status, 'priced_in');
+    assert.strictEqual(gap.scenarios.rows.length, 3);
+    assert.ok(gap.scenarios.rows[0].impliedPrice > gap.scenarios.rows[1].impliedPrice);
+    assert.ok(gap.scenarios.rows[1].impliedPrice > gap.scenarios.rows[2].impliedPrice);
+
+    const divs = insightSignals.detectDivergences({
+      segments: { available: true, summary: { topSegment: { name: 'Cloud', sharePct: 68, yoyPct: 26 }, fastestDriver: { name: 'Cloud', sharePct: 68, yoyPct: 26, growthContributionPct: 14.5 } } },
+      expectationGap: gap,
+    });
+    const ids = divs.map((d) => d.id);
+    assert.ok(ids.includes('SEGMENT_CONCENTRATION_HIGH'));
+    assert.ok(ids.includes('CORE_ENGINE_GROWTH'));
+    assert.ok(ids.includes('CONSENSUS_REACCELERATION_BET'));
+  });
+
   console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
   process.exit(fail ? 1 : 0);
 }

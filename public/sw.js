@@ -26,7 +26,8 @@
 // v1.0.97：實戰投資人工具 — 財報日曆倒數與行動卡否決、SEC FCF／淨負債／Form 4、個人帳戶倉位試算、持倉帳本與到價提醒
 // v1.0.98：全站介面減法重組與交易閉環 — 頂欄搜尋、兩欄自然流、零捲動總覽決策頁、技術明細精簡、一鍵到價提醒、多股對比與深色模式
 // v1.0.99：機構級財務分析（EBIT/EBITDA/ROIC/租賃承諾/SBC/營運資本）＋ 市場一致預期與定價預期差分析
-const VERSION = 'v1.0.99';
+// v1.0.100：SEC 10-K 營收構成與分部業績構成 ＋ 實際 vs 預期增速對照、是否已計入股價檢驗與三情景敏感度推演
+const VERSION = 'v1.0.100';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
