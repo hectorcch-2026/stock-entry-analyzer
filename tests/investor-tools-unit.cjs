@@ -540,6 +540,92 @@ async function main() {
     assert.ok(ids.includes('CONSENSUS_REACCELERATION_BET'));
   });
 
+  console.log('\n七、三池選股、機構量價足跡與真假空間評定（lib/smart-money.js & lib/three-pool-screener.js）');
+
+  const smartMoney = require('../lib/smart-money');
+  const threePool = require('../lib/three-pool-screener');
+
+  t('M1 analyzeSmartMoney 正確區分「縮量守底確認（機構承接）」與「放量派發」', () => {
+    // 構造 25 根日線：前 20 根在 100 附近，第 22 根恐慌急跌放量長下影 (CLV=0.82)，隨後 3 根縮量守住低點
+    const bars = [];
+    for (let i = 0; i < 20; i++) {
+      bars.push({ date: `2026-10-${String(i + 1).padStart(2, '0')}`, open: 100, high: 102, low: 98, close: 100, volume: 1000 });
+    }
+    bars.push({ date: '2026-10-21', open: 98, high: 99, low: 90, close: 91, volume: 1400 });
+    // 恐慌出清日：量比 > 2.5x，低點 85，收 91.5 → CLV = 6.5 / 8 = 0.81
+    bars.push({ date: '2026-10-22', open: 90, high: 93, low: 85, close: 91.5, volume: 2800 });
+    // 隨後 3 日縮量守底（量 < 0.7x，收盤守在 88–90 > 85）
+    bars.push({ date: '2026-10-23', open: 91, high: 92, low: 88, close: 89.5, volume: 700 });
+    bars.push({ date: '2026-10-24', open: 89.5, high: 91, low: 87.5, close: 89.0, volume: 650 });
+    bars.push({ date: '2026-10-25', open: 89, high: 91.5, low: 88.5, close: 90.5, volume: 620 });
+
+    const r = smartMoney.analyzeSmartMoney(bars);
+    assert.strictEqual(r.available, true);
+    assert.strictEqual(r.stoppingVolume.found, true);
+    assert.strictEqual(r.wyckoffTest.passed, true);
+    assert.strictEqual(r.signal, 'wyckoff_confirmed');
+    assert.strictEqual(r.isOversoldCandidate, true);
+    assert.ok(r.institutionalScore >= 85);
+
+    // 構造放量派發：最後一日放量 2.6x 且收在當日最低 (CLV=0.05)
+    const distBars = bars.slice(0, 21).concat([
+      { date: '2026-10-22', open: 95, high: 96, low: 86, close: 86.5, volume: 2800 },
+    ]);
+    const rDist = smartMoney.analyzeSmartMoney(distBars);
+    assert.strictEqual(rDist.signal, 'distribution');
+    assert.strictEqual(rDist.isOversoldCandidate, false);
+  });
+
+  t('M2 assessUpsideQuality 正確區分真空間與假空間警示', () => {
+    const good = smartMoney.assessUpsideQuality({
+      price: 100,
+      techTarget: 122,
+      riskReward: 2.5,
+      consensus: {
+        available: true,
+        analystTargets: { mean: 128, upsidePct: 28, dispersionPct: 25 },
+        surpriseSummary: { quarters: 4, beatCount: 4, missCount: 0 },
+      },
+      expectationGap: { available: true, pricedIn: { status: 'underpriced' } },
+      earnings: { available: true, estimated: false, tradingDaysUntil: 20 },
+      smartMoney: { available: true, signal: 'wyckoff_confirmed', label: '🟢 縮量守底確認', isOversoldCandidate: false },
+      sectorQuadrant: 'leading',
+    });
+    assert.strictEqual(good.qualityCode, 'high_conviction');
+    assert.ok(good.effectiveUpsidePct >= 20);
+
+    const trap = smartMoney.assessUpsideQuality({
+      price: 100,
+      techTarget: 130,
+      riskReward: 2.0,
+      consensus: {
+        available: true,
+        analystTargets: { mean: 145, upsidePct: 45, dispersionPct: 62 },
+        surpriseSummary: { quarters: 4, beatCount: 1, missCount: 3 },
+      },
+      smartMoney: { available: true, signal: 'distribution', label: '⚠️ 放量派發', dropAttribution: 'alpha_drop' },
+    });
+    assert.strictEqual(trap.qualityCode, 'fake_upside');
+    assert.ok(trap.fakeReasons.length >= 2);
+  });
+
+  t('M3 preFilterCandidates 依三大策略池正確分流候選股', () => {
+    const mockQuotes = [
+      // 順勢股：高於 200MA 且貼近 50MA
+      { symbol: 'MSFT', regularMarketPrice: 420, fiftyDayAverage: 410, twoHundredDayAverage: 390, averageDailyVolume3Month: 2e7, forwardPE: 32, marketCap: 3e12, fiftyTwoWeekHighChangePercent: -0.04 },
+      // 急跌股：低於 50MA 15%，大市值高流動性
+      { symbol: 'NVDA', regularMarketPrice: 120, fiftyDayAverage: 142, twoHundredDayAverage: 128, averageDailyVolume3Month: 5e7, forwardPE: 24, marketCap: 2.9e12, fiftyTwoWeekHighChangePercent: -0.22 },
+      // 估值股：低遠期 P/E 14x，高於 200MA
+      { symbol: 'JPM', regularMarketPrice: 210, fiftyDayAverage: 205, twoHundredDayAverage: 195, averageDailyVolume3Month: 1e7, forwardPE: 14, marketCap: 6e11, fiftyTwoWeekHighChangePercent: -0.10 },
+    ];
+    const tList = threePool.preFilterCandidates(mockQuotes, { strategyPool: 'trend', strongSectorOnly: false });
+    const oList = threePool.preFilterCandidates(mockQuotes, { strategyPool: 'oversold', strongSectorOnly: false });
+    const vList = threePool.preFilterCandidates(mockQuotes, { strategyPool: 'value', strongSectorOnly: false });
+    assert.ok(tList.some((x) => x.symbol === 'MSFT'));
+    assert.ok(oList.some((x) => x.symbol === 'NVDA') && !oList.some((x) => x.symbol === 'MSFT'));
+    assert.ok(vList.some((x) => x.symbol === 'JPM'));
+  });
+
   console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
   process.exit(fail ? 1 : 0);
 }

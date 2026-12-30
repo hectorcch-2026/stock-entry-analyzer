@@ -1623,6 +1623,43 @@
     </div>
 
     <div class="sc-panel" id="panel-sc-results" role="tabpanel" aria-labelledby="tab-sc-results">
+        <!-- ── 三池策略精選（v1.1.0）────────────────────────────── -->
+        <section class="card tp-card" id="threePoolCard" aria-label="三池策略精選">
+          <header class="card-head tp-head">
+            <div>
+              <h2 class="card-title">三池策略精選（真空間排雷 × 機構量價足跡）</h2>
+              <p class="card-sub" id="tpDesc">按不同市況分池篩選，自動排除業績臨近地雷與假空間標的。</p>
+            </div>
+            <div class="tp-controls">
+              <label class="tp-chk"><input type="checkbox" id="tpExcludeEarn" checked> 避開 5 日內業績</label>
+              <label class="tp-chk"><input type="checkbox" id="tpStrongSector" checked> 僅看 RRG 強勢版塊</label>
+              <button class="btn btn-primary btn-sm" id="tpRunBtn" type="button">開始三池精選</button>
+            </div>
+          </header>
+          <div class="tp-pool-bar" role="group" aria-label="選擇策略池">
+            <button class="tp-pool-btn is-active" type="button" data-pool="trend">🚀 順勢強勢池<span>趨勢向上 · 貼近買區</span></button>
+            <button class="tp-pool-btn" type="button" data-pool="oversold">🛡️ 急跌錯殺機構承接池<span>CLV 承接 · 縮量守底 · CMF 背離</span></button>
+            <button class="tp-pool-btn" type="button" data-pool="value">💎 估值預期差修復池<span>未充分計價 · 高目標空間</span></button>
+          </div>
+          <div class="tp-status" id="tpStatus" hidden></div>
+          <div class="tp-table-wrap" id="tpTableWrap" hidden>
+            <table class="data-table tp-table" aria-label="三池精選結果">
+              <thead>
+                <tr>
+                  <th>標的 / 版塊</th>
+                  <th class="ta-r">現價 / 漲跌</th>
+                  <th>有效空間與定性</th>
+                  <th>機構量價足跡</th>
+                  <th class="ta-r">買區 / 止蝕 / 盈虧比</th>
+                  <th>財報 / 估值</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="tpTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
         <!--
           未執行篩選時的空檯面。
 

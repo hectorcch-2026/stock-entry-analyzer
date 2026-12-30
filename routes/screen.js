@@ -16,9 +16,30 @@ const sectorFlow = require('../lib/sector-flow');
 const vcpStore = require('../lib/vcp-store');
 const vcpPoolFormat = require('../lib/vcp-pool');
 const marketThermometer = require('../lib/market-thermometer');
+const threePoolScreener = require('../lib/three-pool-screener');
 
 module.exports = async function handleScreenRoutes(req, res, pathname, q, ctx) {
   const { thermometerCache, sendJSON, sendError, allowDestructive } = ctx;
+
+    if (pathname === '/api/screen/three-pool') {
+      const strategyPool = String(q.pool || 'trend').trim().toLowerCase();
+      if (!threePoolScreener.POOL_META[strategyPool]) {
+        return sendError(res, 400, 'INVALID_POOL', `不支援的策略池：${strategyPool}`, '可用參數：pool=trend|oversold|value');
+      }
+      const market = String(q.market || 'us').trim().toLowerCase() === 'hk' ? 'hk' : 'us';
+      const excludeImminentEarnings = !(q.excludeEarnings === '0' || q.excludeEarnings === 'false');
+      const strongSectorOnly = q.strongSector === undefined || q.strongSector === ''
+        ? undefined
+        : (q.strongSector === '1' || q.strongSector === 'true');
+      const limit = Number(q.limit) || 15;
+      const force = q.refresh === '1' || q.force === '1';
+
+      const out = await threePoolScreener.runThreePoolScreen(
+        { analyzer, datasource, symbols: pool.byMarket(market) },
+        { strategyPool, market, excludeImminentEarnings, strongSectorOnly, limit, force }
+      );
+      return sendJSON(res, 200, out);
+    }
 
     if (pathname === '/api/screen') {
       /*

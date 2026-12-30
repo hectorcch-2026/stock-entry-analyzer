@@ -3031,6 +3031,184 @@
     if (w) w.addEventListener('scroll', function () { syncHScrollHint(); });
   })();
 
+  /* ==================== 三池策略精選（v1.1.0，純 ES5） ==================== */
+  (function initThreePool() {
+    var card = $('threePoolCard');
+    if (!card || card.__tpBound) return;
+    card.__tpBound = true;
+
+    var tpState = { pool: 'trend', loading: false, seq: 0 };
+    var poolBtns = card.querySelectorAll('.tp-pool-btn');
+    var chkEarn = $('tpExcludeEarn');
+    var chkSec = $('tpStrongSector');
+    var runBtn = $('tpRunBtn');
+    var statusEl = $('tpStatus');
+    var wrapEl = $('tpTableWrap');
+    var tbodyEl = $('tpTableBody');
+    var descEl = $('tpDesc');
+
+    var DESCS = {
+      trend: '順應趨勢與 RRG 領先／改善版塊，尋找貼近買區的高賠率動能標的。',
+      oversold: '捕捉優質股急跌後出現「放量長下影承接、縮量守底、資金底背離或相對抗跌」的右側低吸機會。',
+      value: '篩選尚未充分計價、華爾街目標空間顯著且業績穩健的戴維斯雙擊候選。'
+    };
+
+    function setPool(p) {
+      tpState.pool = p;
+      for (var i = 0; i < poolBtns.length; i++) {
+        var b = poolBtns[i];
+        var active = b.getAttribute('data-pool') === p;
+        if (active) b.classList.add('is-active');
+        else b.classList.remove('is-active');
+      }
+      if (chkSec) chkSec.checked = (p === 'trend');
+      if (descEl && DESCS[p]) descEl.textContent = DESCS[p];
+    }
+
+    for (var i = 0; i < poolBtns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          setPool(btn.getAttribute('data-pool') || 'trend');
+        });
+      })(poolBtns[i]);
+    }
+
+    function setStatus(text, isErr) {
+      if (!statusEl) return;
+      if (!text) { statusEl.hidden = true; return; }
+      statusEl.hidden = false;
+      statusEl.className = 'tp-status' + (isErr ? ' is-err' : '');
+      statusEl.textContent = text;
+    }
+
+    function runThreePool(force) {
+      if (tpState.loading) return;
+      tpState.loading = true;
+      var seq = ++tpState.seq;
+      if (runBtn) { runBtn.disabled = true; runBtn.textContent = '掃描中…'; }
+      setStatus('正在執行第 0 層全母體快篩與入圍股機構量價／預期差深度補全（約 10–15 秒）…', false);
+
+      var qs = '/api/screen/three-pool?pool=' + encodeURIComponent(tpState.pool)
+        + '&excludeEarnings=' + (chkEarn && chkEarn.checked ? '1' : '0')
+        + '&strongSector=' + (chkSec && chkSec.checked ? '1' : '0')
+        + (force ? '&refresh=1' : '');
+
+      SA.api(qs).then(function (d) {
+        if (seq !== tpState.seq) return;
+        tpState.loading = false;
+        if (runBtn) { runBtn.disabled = false; runBtn.textContent = '開始三池精選'; }
+        renderThreePool(d);
+      }).catch(function (err) {
+        if (seq !== tpState.seq) return;
+        tpState.loading = false;
+        if (runBtn) { runBtn.disabled = false; runBtn.textContent = '開始三池精選'; }
+        setStatus('三池精選失敗：' + (err && err.message ? err.message : '請稍後重試'), true);
+      });
+    }
+
+    function renderThreePool(d) {
+      if (!tbodyEl || !wrapEl) return;
+      var rows = (d && Array.isArray(d.rows)) ? d.rows : [];
+      var st = (d && d.stats) || {};
+      var noteTxt = (st.notes && st.notes.length) ? st.notes.join(' · ') : '';
+      var sec = st.elapsedMs ? (st.elapsedMs / 1000).toFixed(1) + 's' : '';
+      setStatus('已完成：回傳 ' + rows.length + ' 檔'
+        + (sec ? '（耗時 ' + sec + (d && d.cached ? ' · 快取' : '') + '）' : '')
+        + (noteTxt ? ' — ' + noteTxt : ''), false);
+
+      if (!rows.length) {
+        wrapEl.hidden = false;
+        tbodyEl.innerHTML = '<tr><td colspan="7" class="mt-empty">目前市況下此策略池暫無同時滿足全部嚴格條件之標的，可切換其他策略池或放寬「強勢版塊」開關。</td></tr>';
+        return;
+      }
+
+      tbodyEl.innerHTML = rows.map(function (r) {
+        var uq = r.upsideQuality || {};
+        var sm = r.smartMoney || {};
+        var cs = r.consensusSummary || {};
+        var ea = r.earnings || null;
+
+        var secTag = r.sectorEtf
+          ? '<span class="tp-tag">' + esc(r.sectorEtf + (r.sectorQuadrantLabel ? ' ' + r.sectorQuadrantLabel : '')) + '</span>'
+          : (r.sector ? '<span class="tp-tag">' + esc(r.sector) + '</span>' : '');
+
+        var upBits = [];
+        if (uq.techUpsidePct != null) upBits.push('技術 ' + (uq.techUpsidePct >= 0 ? '+' : '') + numFixed(uq.techUpsidePct, 1) + '%');
+        if (uq.consensusUpsidePct != null) upBits.push('共識 ' + (uq.consensusUpsidePct >= 0 ? '+' : '') + numFixed(uq.consensusUpsidePct, 1) + '%');
+
+        var qCls = uq.qualityCode === 'high_conviction' || uq.qualityCode === 'oversold_rebound' ? 'tp-q-good'
+          : (uq.qualityCode === 'fake_upside' || uq.qualityCode === 'priced_in' ? 'tp-q-bad' : 'tp-q-mid');
+
+        var smSub = [];
+        if (sm.drawdown20Pct != null && sm.drawdown20Pct <= -5) smSub.push('20日回撤 ' + numFixed(sm.drawdown20Pct, 1) + '%');
+        if (sm.rs5d != null) smSub.push('5日RS ' + (sm.rs5d >= 0 ? '+' : '') + numFixed(sm.rs5d, 1) + '%');
+        if (sm.dropAttribution === 'beta_selloff') smSub.push('隨大勢錯殺');
+        if (sm.dropAttribution === 'alpha_drop') smSub.push('⚠️ 個股獨跌');
+
+        var eaTxt = ea && ea.tradingDaysUntil != null
+          ? (ea.tradingDaysUntil <= 5 ? '<span class="tp-q-bad">財報 ' + ea.tradingDaysUntil + 'd</span>' : '財報 ' + ea.tradingDaysUntil + 'd')
+          : '財報 —';
+        var valBits = [eaTxt];
+        if (cs.forwardPE != null) valBits.push('P/E ' + numFixed(cs.forwardPE, 1) + 'x');
+        if (cs.quarters > 0) valBits.push('超預期 ' + cs.beatCount + '/' + cs.quarters);
+
+        var zoneStr = (r.zoneLower != null && r.zoneUpper != null)
+          ? numFixed(r.zoneLower, 2) + '–' + numFixed(r.zoneUpper, 2) : '—';
+        var stopStr = r.zoneStop != null ? numFixed(r.zoneStop, 2) : '—';
+        var rrStr = r.rrRatio != null ? numFixed(r.rrRatio, 2) + ':1' : '—';
+
+        return '<tr>'
+          + '<td><a class="tp-sym" href="#/detail/' + encodeURIComponent(r.symbol) + '">' + esc(r.symbol) + '</a>'
+          + '<div class="tp-sub">' + esc(r.name || '') + ' ' + secTag + '</div></td>'
+          + '<td class="ta-r"><b>' + esc(numFixed(r.price, 2)) + '</b><div class="tp-sub ' + clsOf(r.changePct) + '">' + esc(pctText(r.changePct)) + '</div></td>'
+          + '<td><span class="tp-q ' + qCls + '">' + esc(uq.qualityLabel || '—') + '</span>'
+          + '<div class="tp-sub">' + esc(upBits.join(' · ') || '—') + '</div>'
+          + '<div class="tp-sub">' + esc(uq.oneLineReason || '') + '</div></td>'
+          + '<td><div class="tp-sm-lbl">' + esc(sm.label || '—') + '</div>'
+          + '<div class="tp-sub">' + esc(smSub.join(' · ')) + '</div></td>'
+          + '<td class="ta-r"><div>' + esc(zoneStr) + '</div>'
+          + '<div class="tp-sub">止蝕 ' + esc(stopStr) + ' · ' + esc(rrStr) + '</div></td>'
+          + '<td><div class="tp-sub">' + valBits.join('<br>') + '</div></td>'
+          + '<td><button class="btn btn-sm tp-watch-btn" type="button" data-sym="' + esc(r.symbol) + '"'
+          + ' data-buy="' + esc(r.zoneUpper != null ? r.zoneUpper : '') + '"'
+          + ' data-stop="' + esc(r.zoneStop != null ? r.zoneStop : '') + '"'
+          + ' data-tgt="' + esc(r.zoneTarget != null ? r.zoneTarget : '') + '">🔔 追蹤</button></td>'
+          + '</tr>';
+      }).join('');
+      wrapEl.hidden = false;
+
+      var wBtns = tbodyEl.querySelectorAll('.tp-watch-btn');
+      for (var k = 0; k < wBtns.length; k++) {
+        (function (btn) {
+          btn.addEventListener('click', function () {
+            var sym = btn.getAttribute('data-sym');
+            var buy = Number(btn.getAttribute('data-buy'));
+            var stop = Number(btn.getAttribute('data-stop'));
+            var tgt = Number(btn.getAttribute('data-tgt'));
+            btn.disabled = true;
+            btn.textContent = '加入中…';
+            var alertObj = { enabled: true };
+            if (isFinite(buy) && buy > 0) alertObj.buyBelow = buy;
+            if (isFinite(stop) && stop > 0) alertObj.stopBelow = stop;
+            if (isFinite(tgt) && tgt > 0) alertObj.takeAbove = tgt;
+            SA.api('/api/watchlist', { method: 'POST', body: { symbol: sym } }).then(function () {
+              return SA.api('/api/watchlist/' + encodeURIComponent(sym), { method: 'PATCH', body: { alert: alertObj } });
+            }).then(function () {
+              btn.textContent = '✓ 已追蹤';
+            }).catch(function () {
+              btn.disabled = false;
+              btn.textContent = '🔔 追蹤';
+            });
+          });
+        })(wBtns[k]);
+      }
+    }
+
+    if (runBtn) {
+      runBtn.addEventListener('click', function () { runThreePool(false); });
+    }
+  })();
+
   // 若 app.js 已在 screen.js 載入前先執行了 startRouter()（例如 readyState !== 'loading'），
   // 補觸發一次進場初始化，避免 SA.thermo 與 /api/market-thermometer 遺漏載入。
   if (document.readyState !== 'loading' && SA.currentRoute && typeof SA.currentRoute === 'function') {
