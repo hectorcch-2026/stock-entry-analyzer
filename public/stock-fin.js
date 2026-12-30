@@ -259,36 +259,84 @@
       html.push(gHtml);
     }
 
-    // 2) 營收構成 ＋ 分部業績構成雙欄條狀圖
+    // 2) 營收構成 ＋ 分部營業利潤構成（由左至右橫向樹型圖，支援三層子分部細分）
     if (hasSeg) {
+      function buildTreeHtml(rootTitle, rootVal, rootSub, items, kind) {
+        var list = (items || []).slice(0, 7);
+        if (!list.length) return '';
+        var isProf = kind === 'profit';
+        var childrenHtml = list.map(function (it) {
+          var pctVal = isProf ? it.profitSharePct : it.sharePct;
+          var amtVal = isProf ? it.operatingIncome : it.revenue;
+          var w = Math.max(3, Math.min(100, Number(pctVal) || 0));
+          var metaBits = ['$' + esc(fmtUsd(amtVal))];
+          if (isProf && it.opMarginPct != null) {
+            metaBits.push('利潤率 ' + esc(fmt(it.opMarginPct, 1)) + '%');
+          } else if (!isProf && it.yoyPct != null) {
+            metaBits.push('<span class="' + (it.yoyPct >= 0 ? 'sf-up' : 'sf-dn') + '">'
+              + (it.yoyPct >= 0 ? '+' : '') + esc(fmt(it.yoyPct, 1)) + '%</span>');
+          }
+          if (!isProf && it.growthContributionPct != null && Math.abs(it.growthContributionPct) >= 0.5) {
+            metaBits.push('貢獻 ' + (it.growthContributionPct >= 0 ? '+' : '') + esc(fmt(it.growthContributionPct, 1)) + 'pp');
+          }
+
+          var subHtml = '';
+          if (!isProf && it.subSegments && it.subSegments.length) {
+            var subLis = it.subSegments.slice(0, 4).map(function (sub) {
+              var sy = sub.yoyPct != null
+                ? ' · <span class="' + (sub.yoyPct >= 0 ? 'sf-up' : 'sf-dn') + '">'
+                  + (sub.yoyPct >= 0 ? '+' : '') + esc(fmt(sub.yoyPct, 1)) + '%</span>'
+                : '';
+              return '<li class="sf-tree-item"><div class="sf-tree-node sf-tree-leaf">'
+                + '<div class="sf-tn-top"><span>' + esc(sub.name) + '</span></div>'
+                + '<div class="sf-tn-meta">$' + esc(fmtUsd(sub.revenue)) + sy + '</div>'
+                + '</div></li>';
+            }).join('');
+            subHtml = '<ul class="sf-tree-children sf-tree-sub">' + subLis + '</ul>';
+          }
+
+          return '<li class="sf-tree-item' + (subHtml ? ' has-sub' : '') + '">'
+            + '<div class="sf-tree-node">'
+            + '<div class="sf-tn-top"><span class="sf-tn-name">' + esc(it.name) + '</span>'
+            + '<b class="sf-tn-pct">' + esc(fmt(pctVal, 1)) + '%</b></div>'
+            + '<div class="sf-tn-meta">' + metaBits.join(' · ') + '</div>'
+            + '<div class="sf-tn-bar"><i style="width:' + w + '%"></i></div>'
+            + '</div>'
+            + subHtml
+            + '</li>';
+        }).join('');
+
+        return '<div class="sf-tree-scroll"><div class="sf-tree ' + (isProf ? 'sf-tree-profit' : 'sf-tree-rev') + '">'
+          + '<div class="sf-tree-root">'
+          + '<div class="sf-tn-root-lbl">' + esc(rootTitle) + '</div>'
+          + '<div class="sf-tn-root-val">' + esc(rootVal) + '</div>'
+          + (rootSub ? '<div class="sf-tn-root-sub">' + rootSub + '</div>' : '')
+          + '</div>'
+          + '<ul class="sf-tree-children">' + childrenHtml + '</ul>'
+          + '</div></div>';
+      }
+
       var segCols = [];
       if (seg.revenueBreakdown && seg.revenueBreakdown.length) {
-        var rRows = seg.revenueBreakdown.slice(0, 6).map(function (it) {
-          var w = Math.max(2, Math.min(100, Number(it.sharePct) || 0));
-          var yoyStr = it.yoyPct != null
-            ? ' <span class="' + (it.yoyPct >= 0 ? 'sf-up' : 'sf-dn') + '">(' + (it.yoyPct >= 0 ? '+' : '') + fmt(it.yoyPct, 1) + '%)</span>'
-            : '';
-          return '<div class="sf-bar-row">'
-            + '<div class="sf-bar-top"><span class="sf-bar-name">' + esc(it.name) + '</span>'
-            + '<span class="sf-bar-num">' + esc(fmt(it.sharePct, 1)) + '% · $' + esc(fmtUsd(it.revenue)) + yoyStr + '</span></div>'
-            + '<div class="sf-bar-track"><div class="sf-bar-fill" style="width:' + w + '%"></div></div>'
-            + '</div>';
-        }).join('');
-        segCols.push('<div class="sf-seg-card"><div class="sf-sec-title">🧩 營收構成（10-K · ' + esc(seg.period || '') + '）</div>' + rRows + '</div>');
+        var revSub = seg.totalRevenueYoyPct != null
+          ? '按年 <span class="' + (seg.totalRevenueYoyPct >= 0 ? 'sf-up' : 'sf-dn') + '">'
+            + (seg.totalRevenueYoyPct >= 0 ? '+' : '') + esc(fmt(seg.totalRevenueYoyPct, 1)) + '%</span>'
+          : esc(seg.period || '');
+        segCols.push(
+          '<div class="sf-seg-card"><div class="sf-sec-title">🧩 營收構成樹型圖（10-K · ' + esc(seg.period || '') + '）</div>'
+          + buildTreeHtml('總營收', '$' + fmtUsd(seg.totalRevenue), revSub, seg.revenueBreakdown, 'rev')
+          + '</div>'
+        );
       }
       if (seg.profitBreakdown && seg.profitBreakdown.length) {
-        var pRows = seg.profitBreakdown.slice(0, 6).map(function (it) {
-          var w = Math.max(2, Math.min(100, Number(it.profitSharePct) || 0));
-          var mStr = it.opMarginPct != null ? ' · 利潤率 ' + fmt(it.opMarginPct, 1) + '%' : '';
-          return '<div class="sf-bar-row">'
-            + '<div class="sf-bar-top"><span class="sf-bar-name">' + esc(it.name) + '</span>'
-            + '<span class="sf-bar-num">' + esc(fmt(it.profitSharePct, 1)) + '% · $' + esc(fmtUsd(it.operatingIncome)) + esc(mStr) + '</span></div>'
-            + '<div class="sf-bar-track"><div class="sf-bar-fill sf-bar-profit" style="width:' + w + '%"></div></div>'
-            + '</div>';
-        }).join('');
-        segCols.push('<div class="sf-seg-card"><div class="sf-sec-title">💰 分部營業利潤構成</div>' + pRows + '</div>');
+        var opTotal = seg.totalOperatingIncome != null ? '$' + fmtUsd(seg.totalOperatingIncome) : '分部合計';
+        segCols.push(
+          '<div class="sf-seg-card"><div class="sf-sec-title">💰 分部營業利潤樹型圖</div>'
+          + buildTreeHtml('營業利潤', opTotal, esc(seg.period || ''), seg.profitBreakdown, 'profit')
+          + '</div>'
+        );
       }
-      if (segCols.length) html.push('<div class="sf-seg-grid">' + segCols.join('') + '</div>');
+      if (segCols.length) html.push('<div class="sf-tree-stack">' + segCols.join('') + '</div>');
     }
 
     // 3) 損益表成本與利潤結構摘要列（無分部表時亦可提供業績結構）

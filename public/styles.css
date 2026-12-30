@@ -14434,3 +14434,34 @@ body.pulse-collapsed .pulse-collapsed-summary { display: flex; }
 .auth-hr { border: none; border-top: 1px solid var(--border, rgba(148,163,184,0.22)); margin: 14px 0; }
 .auth-form-title { margin: 0 0 10px; font-size: 14px; }
 @media (max-width: 600px) { .auth-grid { grid-template-columns: 1fr; } }
+
+
+/* === 由左至右橫向樹型圖（v1.2.2：營收構成與分部營業利潤） === */
+.sf-tree-stack { display: flex; flex-direction: column; gap: 12px; }
+.sf-tree-scroll { overflow-x: auto; padding: 6px 2px; }
+.sf-tree { display: inline-flex; align-items: center; min-width: max-content; }
+.sf-tree-root { position: relative; min-width: 118px; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--accent, #3b82f6); background: rgba(59,130,246,0.1); text-align: left; margin-right: 18px; flex-shrink: 0; }
+.sf-tree-profit .sf-tree-root { border-color: var(--up, #10b981); background: rgba(16,185,129,0.1); }
+.sf-tree-root::after { content: ''; position: absolute; right: -18px; top: 50%; width: 18px; height: 2px; background: var(--border, rgba(148,163,184,0.45)); }
+.sf-tn-root-lbl { font-size: 11px; font-weight: 600; color: var(--muted, #64748b); }
+.sf-tn-root-val { font-size: 15px; font-weight: 800; color: var(--text, inherit); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.sf-tn-root-sub { font-size: 11px; color: var(--muted, #64748b); margin-top: 2px; }
+.sf-tree-children { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; position: relative; }
+.sf-tree-item { position: relative; display: flex; align-items: center; padding-left: 18px; }
+.sf-tree-item::before { content: ''; position: absolute; left: 0; top: 50%; width: 18px; height: 2px; background: var(--border, rgba(148,163,184,0.45)); }
+.sf-tree-item::after { content: ''; position: absolute; left: 0; top: -4px; bottom: -4px; width: 2px; background: var(--border, rgba(148,163,184,0.45)); }
+.sf-tree-item:first-child::after { top: 50%; }
+.sf-tree-item:last-child::after { bottom: 50%; }
+.sf-tree-item:only-child::after { display: none; }
+.sf-tree-node { min-width: 210px; max-width: 270px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border, rgba(148,163,184,0.28)); background: var(--surface, rgba(255,255,255,0.04)); flex-shrink: 0; }
+.sf-tree-leaf { min-width: 155px; max-width: 210px; border-style: dashed; }
+.sf-tree-item.has-sub > .sf-tree-node { position: relative; margin-right: 18px; }
+.sf-tree-item.has-sub > .sf-tree-node::after { content: ''; position: absolute; right: -18px; top: 50%; width: 18px; height: 2px; background: var(--border, rgba(148,163,184,0.45)); }
+.sf-tn-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; }
+.sf-tn-name { font-weight: 700; color: var(--text, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-tn-pct { font-size: 12.5px; color: var(--accent, #3b82f6); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.sf-tree-profit .sf-tn-pct { color: var(--up, #10b981); }
+.sf-tn-meta { font-size: 11px; color: var(--muted, #64748b); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.sf-tn-bar { height: 4px; border-radius: 999px; background: rgba(148,163,184,0.18); margin-top: 5px; overflow: hidden; }
+.sf-tn-bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent, #3b82f6); }
+.sf-tree-profit .sf-tn-bar i { background: var(--up, #10b981); }
