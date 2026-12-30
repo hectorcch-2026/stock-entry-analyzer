@@ -131,20 +131,24 @@
         : '此標的可能無 SEC 財報（例如港股），或該公司未申報 XBRL。';
     }
 
-    renderTable(fund, d.macroBackdrop);
+    renderTable(fund, d.macroBackdrop, d.consensus);
     renderMeta(fund, d);
 
     // 同步摘要到「總覽決策」頁的整體判斷快覽卡
     var glSub = $('glFundSub');
-    if (glSub && ok) {
+    if (glSub && (ok || (d.consensus && d.consensus.available))) {
       var m = fund.metrics || {};
+      var cons = d.consensus && d.consensus.available ? d.consensus : null;
       var bits = [];
-      if (m.fcfMargin != null) bits.push('FCF 利潤率 ' + fmtPct(m.fcfMargin, 1));
-      if (m.netDebt != null) {
-        bits.push((m.netDebt <= 0 ? '淨現金 ' : '淨負債 ') + fmtUsd(Math.abs(m.netDebt)));
+      if (m.roic != null) bits.push('ROIC ' + fmtPct(m.roic, 1));
+      if (m.fcfMargin != null) bits.push('FCF ' + fmtPct(m.fcfMargin, 1));
+      if (cons && cons.valuation && cons.valuation.forwardPE != null) bits.push('遠期P/E ' + fmt(cons.valuation.forwardPE, 1) + 'x');
+      if (cons && cons.analystTargets && cons.analystTargets.upsidePct != null) {
+        var u = cons.analystTargets.upsidePct;
+        bits.push('目標空間 ' + (u >= 0 ? '+' : '') + fmt(u, 1) + '%');
       }
       if (d.insiders && d.insiders.available && d.insiders.count90d > 0) {
-        bits.push('近90天 Form 4：' + d.insiders.count90d + ' 筆');
+        bits.push('Form 4：' + d.insiders.count90d + '宗');
       }
       if (bits.length) glSub.textContent = bits.join(' · ');
     }
@@ -163,23 +167,26 @@
     }
   }
 
-  function renderTable(fund, backdrop) {
+  function renderTable(fund, backdrop, consensus) {
     var tbody = $('stockFinTableBody');
     if (!tbody) return;
 
-    if (!fund || !fund.available) {
+    var hasFund = !!(fund && fund.available);
+    var hasCons = !!(consensus && consensus.available);
+    if (!hasFund && !hasCons) {
       tbody.innerHTML = '<tr><td colspan="5" class="mt-empty">'
         + esc((fund && fund.reason) || '無財報資料') + '</td></tr>';
       return;
     }
 
-    var m = fund.metrics || {};
+    var m = (fund && fund.metrics) || {};
     var rows = [];
 
     function row(label, def, value, unit, asOf, source) {
       rows.push({ label: label, def: def, value: value, unit: unit, asOf: asOf, source: source });
     }
 
+    if (hasFund) {
     if (m.revenue) {
       row('營收（' + m.revenue.basis + '）',
         m.revenue.method || '來自 SEC XBRL 損益表',
@@ -192,6 +199,16 @@
     if (m.netIncome) {
       row('淨利（' + m.netIncome.basis + '）', '扣除所有費用與稅後',
         fmtUsd(m.netIncome.value), 'USD', m.netIncome.to, 'SEC EDGAR');
+    }
+    if (m.ebit) {
+      row('息稅前利潤 EBIT（' + m.ebit.basis + '）',
+        '營業利潤' + (m.interestCoverage != null ? '｜利息覆蓋 ' + fmt(m.interestCoverage, 1) + 'x' : ''),
+        fmtUsd(m.ebit.value), 'USD', m.ebit.to, 'SEC EDGAR');
+    }
+    if (m.ebitda) {
+      row('息稅折舊攤銷前利潤 EBITDA',
+        'EBIT + 折舊攤銷' + (m.ebitdaMargin != null ? '（利潤率 ' + fmtPct(m.ebitdaMargin, 1) + '）' : ''),
+        fmtUsd(m.ebitda.value), 'USD', m.ebitda.to, 'SEC EDGAR');
     }
     if (m.operatingCashFlow) {
       row('營業現金流（' + m.operatingCashFlow.basis + '）', '本業實際流入現金',
@@ -222,8 +239,14 @@
         fmt(m.roe), '%', fund.balance && fund.balance.equity ? fund.balance.equity.asOf : fund.asOf,
         'SEC EDGAR');
     }
+    if (m.roic != null) {
+      row('投入資本回報率 ROIC', '稅後營業利潤 / 投入資本（不受回購與槓桿扭曲）',
+        fmt(m.roic), '%', fund.asOf, 'SEC EDGAR');
+    }
     if (m.debtRatio != null) {
-      row('負債比', '總負債 / 總資產', fmt(m.debtRatio), '%', fund.asOf, 'SEC EDGAR');
+      row('資產負債率', '總負債 / 總資產'
+        + (m.currentRatio != null ? '｜流動比率 ' + fmt(m.currentRatio, 2) + 'x' : ''),
+        fmt(m.debtRatio), '%', fund.asOf, 'SEC EDGAR');
     }
     if (fund.balance && fund.balance.cash) {
       row('現金及約當現金', '帳上可即時動用現金',
@@ -237,12 +260,74 @@
     if (m.netDebt != null) {
       var isNetCash = m.netDebt <= 0;
       row(isNetCash ? '淨現金' : '淨負債',
-        isNetCash ? '現金大於有息負債的安全墊' : '有息總負債 − 現金',
+        (isNetCash ? '現金大於有息負債的安全墊' : '有息總負債 − 現金')
+        + (m.netDebtToEbitda != null ? '｜淨負債/EBITDA ' + fmt(m.netDebtToEbitda, 2) + 'x' : ''),
         fmtUsd(Math.abs(m.netDebt)), 'USD', fund.asOf, 'SEC EDGAR');
+    }
+    if (m.operatingLeaseLiability != null) {
+      row('經營租賃負債（準表外承諾）',
+        'ASC 842 租賃負債' + (m.broadTotalDebt != null ? '｜廣義有息負債 ' + fmtUsd(m.broadTotalDebt) : ''),
+        fmtUsd(m.operatingLeaseLiability), 'USD', fund.asOf, 'SEC EDGAR');
+    }
+    if (m.shareChangeYoyPct != null) {
+      row('稀釋股本年變動', m.shareChangeYoyPct < 0 ? '負值代表淨回購增厚每股盈利' : '正值代表股本稀釋',
+        (m.shareChangeYoyPct >= 0 ? '+' : '') + fmt(m.shareChangeYoyPct, 2), '%', fund.asOf, 'SEC EDGAR');
+    }
+    if (m.sbcToFcfPct != null || m.sbcToRevenuePct != null) {
+      row('股權激勵（SBC）佔比',
+        (m.sbcToRevenuePct != null ? '佔營收 ' + fmtPct(m.sbcToRevenuePct, 1) : '')
+        + (m.sbcToFcfPct != null ? '｜佔 FCF ' + fmtPct(m.sbcToFcfPct, 1) : ''),
+        m.sbc ? fmtUsd(m.sbc.value) : '—', 'USD', fund.asOf, 'SEC EDGAR');
+    }
+    if (m.rdToRevenuePct != null) {
+      row('研發費用率（R&D）', '研發投入佔營業收入比重', fmt(m.rdToRevenuePct, 2), '%', fund.asOf, 'SEC EDGAR');
+    }
+    if (m.receivablesYoyPct != null || m.inventoryYoyPct != null) {
+      var wcText = [];
+      if (m.receivablesYoyPct != null) wcText.push('應收 ' + (m.receivablesYoyPct >= 0 ? '+' : '') + fmt(m.receivablesYoyPct, 1) + '%');
+      if (m.inventoryYoyPct != null) wcText.push('存貨 ' + (m.inventoryYoyPct >= 0 ? '+' : '') + fmt(m.inventoryYoyPct, 1) + '%');
+      row('營運資本年變動', '與營收增速對比以識別庫存／回款壓力', wcText.join(' / '), 'YoY', fund.asOf, 'SEC EDGAR');
     }
     if (m.peRatio != null) {
       row('本益比', m.peNote || '股價 / 近四季 EPS',
         fmt(m.peRatio), 'x', fund.asOf, 'SEC EDGAR + 即時報價');
+    }
+    } // end if (hasFund)
+
+    // 市場一致預期、業績驚喜與定價隱含預期（Yahoo Consensus）
+    if (hasCons) {
+      var ss = consensus.surpriseSummary || {};
+      var val = consensus.valuation || {};
+      var tgt = consensus.analystTargets || {};
+      var fw = consensus.forward || {};
+      if (ss.quarters > 0) {
+        var lastH = consensus.history && consensus.history.length ? consensus.history[consensus.history.length - 1] : null;
+        var surpDef = '近 ' + ss.quarters + ' 季平均驚喜 ' + (ss.avgSurprisePct >= 0 ? '+' : '') + fmt(ss.avgSurprisePct, 1) + '%'
+          + (lastH ? '（最近季實際 ' + fmt(lastH.epsActual) + ' vs 預期 ' + fmt(lastH.epsEstimate) + '）' : '');
+        row('業績驚喜（實際 vs 預期）', surpDef, ss.beatCount + '/' + ss.quarters + ' 超預期', '季',
+          lastH && lastH.quarter ? lastH.quarter : '—', 'Yahoo Consensus');
+      }
+      if (fw['0q']) {
+        row('當季一致預測', '市場預期營收 ' + fmtUsd(fw['0q'].revAvg)
+          + (fw['0q'].epsGrowthPct != null ? '｜預期增速 ' + (fw['0q'].epsGrowthPct >= 0 ? '+' : '') + fmt(fw['0q'].epsGrowthPct, 1) + '%' : ''),
+          fmt(fw['0q'].epsAvg), 'USD/sh', fw['0q'].endDate || '0Q', 'Yahoo Consensus');
+      }
+      if (fw['0y']) {
+        row('當財年一致預測', '市場預期年營收 ' + fmtUsd(fw['0y'].revAvg),
+          fmt(fw['0y'].epsAvg), 'USD/sh', fw['0y'].endDate || '0Y', 'Yahoo Consensus');
+      }
+      if (val.forwardPE != null) {
+        row('遠期市盈率（Forward P/E）',
+          (val.pegRatio != null ? 'PEG ' + fmt(val.pegRatio, 2) + 'x' : '')
+          + (val.evToEbitda != null ? (val.pegRatio != null ? '｜' : '') + 'EV/EBITDA ' + fmt(val.evToEbitda, 1) + 'x' : ''),
+          fmt(val.forwardPE, 1), 'x', '市場定價', 'Yahoo Consensus');
+      }
+      if (tgt.mean != null) {
+        var tgtDef = (tgt.count ? tgt.count + ' 位分析師' : '分析師共識')
+          + (tgt.low != null && tgt.high != null ? '｜區間 ' + fmt(tgt.low, 1) + '–' + fmt(tgt.high, 1) : '')
+          + (tgt.upsidePct != null ? '｜隱含空間 ' + (tgt.upsidePct >= 0 ? '+' : '') + fmt(tgt.upsidePct, 1) + '%' : '');
+        row('華爾街一致目標價', tgtDef, fmt(tgt.mean, 2), 'USD', tgt.recommendationKey || '—', 'Yahoo Consensus');
+      }
     }
 
     // 宏觀背景：只放與個股評價直接相關的三項，不做成第二份宏觀儀表板
@@ -307,6 +392,10 @@
       }
       insHtml += '</span>';
       bits.push(insHtml);
+    }
+
+    if (fund && fund.metrics && fund.metrics.offBalanceNote) {
+      bits.push('<span class="stock-fin-meta-item"><b>表外說明</b>' + esc(fund.metrics.offBalanceNote) + '</span>');
     }
 
     box.innerHTML = bits.join('');

@@ -368,6 +368,120 @@ async function main() {
     }
   });
 
+  console.log('\n六、機構級財務與預期差分析（lib/consensus.js & lib/insight-signals.js）');
+
+  const consensus = require('../lib/consensus');
+  const insightSignals = require('../lib/insight-signals');
+
+  t('C1 parseConsensus 正確解析 4 季驚喜、前瞻一致預期、估值與目標價離散度', () => {
+    const c = consensus.parseConsensus({
+      earningsHistory: {
+        history: [
+          { quarter: { fmt: '2026-03-31' }, epsActual: { raw: 1.65 }, epsEstimate: { raw: 1.60 }, surprisePercent: { raw: 0.03125 } },
+          { quarter: { fmt: '2026-06-30' }, epsActual: { raw: 1.80 }, epsEstimate: { raw: 1.70 }, surprisePercent: { raw: 0.0588 } },
+          { quarter: { fmt: '2026-09-30' }, epsActual: { raw: 2.10 }, epsEstimate: { raw: 2.00 }, surprisePercent: { raw: 0.05 } },
+          { quarter: { fmt: '2026-12-31' }, epsActual: { raw: 2.50 }, epsEstimate: { raw: 2.40 }, surprisePercent: { raw: 0.0417 } },
+        ],
+      },
+      earningsTrend: {
+        trend: [
+          { period: '0q', endDate: '2027-03-31', earningsEstimate: { avg: { raw: 2.25 } }, revenueEstimate: { avg: { raw: 110e9 }, growth: { raw: 0.085 } }, growth: { raw: 0.12 } },
+          { period: '0y', endDate: '2027-09-30', earningsEstimate: { avg: { raw: 8.80 } }, revenueEstimate: { avg: { raw: 430e9 }, growth: { raw: 0.072 } }, growth: { raw: 0.105 } },
+        ],
+      },
+      financialData: {
+        currentPrice: { raw: 200 },
+        targetMeanPrice: { raw: 240 },
+        targetHighPrice: { raw: 300 },
+        targetLowPrice: { raw: 180 },
+        numberOfAnalystOpinions: { raw: 36 },
+        recommendationKey: 'buy',
+        ebitda: { raw: 140e9 },
+      },
+      defaultKeyStatistics: {
+        forwardPE: { raw: 28.5 },
+        pegRatio: { raw: 2.85 },
+        enterpriseToEbitda: { raw: 22.4 },
+      },
+    }, 200);
+
+    assert.strictEqual(c.available, true);
+    assert.strictEqual(c.surpriseSummary.quarters, 4);
+    assert.strictEqual(c.surpriseSummary.beatCount, 4);
+    assert.ok(c.surpriseSummary.avgSurprisePct > 4);
+    assert.strictEqual(c.forward['0q'].epsAvg, 2.25);
+    assert.strictEqual(c.forward['0q'].revGrowthPct, 8.5);
+    assert.strictEqual(c.valuation.forwardPE, 28.5);
+    assert.strictEqual(c.valuation.pegRatio, 2.85);
+    assert.strictEqual(c.valuation.evToEbitda, 22.4);
+    assert.strictEqual(c.analystTargets.upsidePct, 20);
+    assert.strictEqual(c.analystTargets.dispersionPct, 50);
+  });
+
+  t('C2 filterSubjectNews 剔除槓桿 ETF 雜訊並區分主角催化劑與間接新聞', () => {
+    const nf = insightSignals.filterSubjectNews([
+      { title: 'Direxion Daily AAPL Bull 2X Shares ETF launches weekly income' },
+      { title: 'Apple beats Q3 earnings and raises revenue guidance' },
+      { title: 'Tech sector rallies as Treasury yields pull back' },
+    ], { symbol: 'AAPL', name: 'Apple Inc.' });
+
+    assert.strictEqual(nf.filteredOut, 1);
+    assert.strictEqual(nf.direct.length, 1);
+    assert.strictEqual(nf.direct[0].kind, 'catalyst');
+    assert.strictEqual(nf.direct[0].tone, 'positive');
+    assert.strictEqual(nf.indirect.length, 1);
+  });
+
+  t('C3 detectDivergences 與 formatRuleInsight 捕捉 ROIC/SBC/營運資本/預期差並採正式研報措辭', () => {
+    const ctx = {
+      analysis: {
+        meta: { symbol: 'ACME', name: 'Acme Corp', price: 120, changePercent: -0.5 },
+        snapshot: { price: 120, rsi: 58, distMa20Atr: 0.4 },
+        score: 74,
+      },
+      actionPlan: {
+        actionLabel: '多頭回調觀察',
+        levels: { entryLower: 114, entryUpper: 118, stop: 109, target: 138, riskRewardAtPrice: 1.64 },
+      },
+      fundamentals: {
+        available: true,
+        metrics: {
+          revenue: { value: 50e9, yoy: 8.0 },
+          roic: 22.5,
+          sbcToFcfPct: 36.0,
+          shareChangeYoyPct: 3.4,
+          receivablesYoyPct: 26.0,
+          fcfMargin: 18.0,
+          fcfToNetIncome: 1.05,
+        },
+      },
+      consensus: {
+        available: true,
+        surpriseSummary: { quarters: 4, beatCount: 4, missCount: 0, avgSurprisePct: 5.2 },
+        valuation: { forwardPE: 31.2, pegRatio: 3.1, evToEbitda: 24.0 },
+        analystTargets: { mean: 122, high: 165, low: 95, count: 28, upsidePct: 1.67, dispersionPct: 57.4 },
+      },
+    };
+    const divs = insightSignals.detectDivergences(ctx);
+    const ids = divs.map((d) => d.id);
+    assert.ok(ids.includes('ROIC_MOAT'));
+    assert.ok(ids.includes('HIGH_SBC_DILUTION'));
+    assert.ok(ids.includes('WORKING_CAPITAL_WARN'));
+    assert.ok(ids.includes('CONSISTENT_BEAT'));
+    assert.ok(ids.includes('VALUATION_PRICED_IN'));
+    assert.ok(ids.includes('ANALYST_DISPERSION_HIGH'));
+
+    const playbooks = insightSignals.buildPlaybooks(ctx);
+    const report = insightSignals.formatRuleInsight({
+      symbol: 'ACME',
+      facts: { score: 74, vetoed: false, stop: 109 },
+      anomalies: divs,
+      playbooks,
+    });
+    assert.ok(report.includes('綜合研判') && report.includes('未持倉策略') && report.includes('已持倉策略'));
+    assert.ok(!report.includes('開獎') && !report.includes('別戀戰'), '不應出現口語化措辭');
+  });
+
   console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
   process.exit(fail ? 1 : 0);
 }
