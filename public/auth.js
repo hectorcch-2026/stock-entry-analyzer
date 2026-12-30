@@ -375,6 +375,54 @@
     if (admSaveBtn) admSaveBtn.addEventListener('click', saveAdminUser);
     var admResetBtn = $('admResetBtn');
     if (admResetBtn) admResetBtn.addEventListener('click', function () { fillAdminForm(null); });
+
+    var tgTestBtn = $('profTgTestBtn');
+    if (tgTestBtn) {
+      tgTestBtn.addEventListener('click', function () {
+        var msg = $('profMsg');
+        var cid = ($('profTgChatId') || {}).value || '';
+        tgTestBtn.disabled = true;
+        apiJson('/api/auth/tg-test', { method: 'POST', body: { telegramChatId: cid } }).then(function () {
+          tgTestBtn.disabled = false;
+          if (msg) { msg.textContent = '✓ 已發送測試訊息到你的 Telegram，請記得按「儲存個人設定」保存 ID'; msg.className = 'auth-msg is-ok'; msg.hidden = false; }
+        }).catch(function (e) {
+          tgTestBtn.disabled = false;
+          if (msg) { msg.textContent = '⚠️ ' + e.message; msg.className = 'auth-msg is-err'; msg.hidden = false; }
+        });
+      });
+    }
+
+    var tgDigestBtn = $('profTgDigestBtn');
+    if (tgDigestBtn) {
+      tgDigestBtn.addEventListener('click', function () {
+        var msg = $('profMsg');
+        tgDigestBtn.disabled = true;
+        if (msg) { msg.textContent = '正在依你的策略池與風控參數掃描並推送至 Telegram…'; msg.className = 'auth-msg'; msg.hidden = false; }
+        apiJson('/api/auth/tg-digest', { method: 'POST' }).then(function (d) {
+          tgDigestBtn.disabled = false;
+          if (msg) { msg.textContent = '✓ 已推送 ' + (d.count || 0) + ' 檔個人專屬精選至你的 Telegram'; msg.className = 'auth-msg is-ok'; msg.hidden = false; }
+        }).catch(function (e) {
+          tgDigestBtn.disabled = false;
+          if (msg) { msg.textContent = '⚠️ ' + e.message; msg.className = 'auth-msg is-err'; msg.hidden = false; }
+        });
+      });
+    }
+
+    var admBcBtn = $('admBroadcastBtn');
+    if (admBcBtn) {
+      admBcBtn.addEventListener('click', function () {
+        var m = $('admMsg');
+        admBcBtn.disabled = true;
+        if (m) { m.textContent = '正在按每位已綁定成員的策略池批次推送…'; m.className = 'auth-msg'; m.hidden = false; }
+        apiJson('/api/admin/tg-broadcast-digests', { method: 'POST' }).then(function (d) {
+          admBcBtn.disabled = false;
+          if (m) { m.textContent = '✓ 分人推送完成：成功 ' + (d.sent || 0) + ' 人／失敗 ' + (d.failed || 0) + ' 人'; m.className = 'auth-msg is-ok'; m.hidden = false; }
+        }).catch(function (e) {
+          admBcBtn.disabled = false;
+          if (m) { m.textContent = '⚠️ ' + e.message; m.className = 'auth-msg is-err'; m.hidden = false; }
+        });
+      });
+    }
   }
 
   function boot() {

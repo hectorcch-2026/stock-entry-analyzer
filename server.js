@@ -933,6 +933,9 @@ const routeCtx = {
   trackerJob,
   trackerNotifier,
   watchStore,
+  analyzer,
+  datasource: yahoo,
+  getWatchStoreForUser,
   sendJSON,
   sendError,
   readBody,
@@ -1099,6 +1102,11 @@ server.listen(PORT, '0.0.0.0', () => {
         const userCheck = await telegramBot.runScheduledChecks();
         if (userCheck.alertUsers || userCheck.earningsUsers) {
           console.log(`[alert-cron] 個人提醒通知 ${userCheck.alertUsers} 人／財報預警 ${userCheck.earningsUsers} 人`);
+        }
+        const userTgDispatcher = require('./lib/user-tg-dispatcher');
+        const webUserCheck = await userTgDispatcher.checkWebUserAlerts({ authStore, getWatchStoreForUser });
+        if (webUserCheck.notifiedUsers) {
+          console.log(`[alert-cron] 白名單網頁個人提醒通知 ${webUserCheck.notifiedUsers} 人（共 ${webUserCheck.totalTriggered} 則）`);
         }
       } catch (e) {
         console.log(`[alert-cron] 檢查失敗：${e.message}`);

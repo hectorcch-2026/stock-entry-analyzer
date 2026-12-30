@@ -3545,10 +3545,15 @@
           <option value="pro">專業完整模式</option>
         </select>
       </label>
-      <label class="auth-lbl">個人 Telegram Chat ID（選填）<input type="text" id="profTgChatId" placeholder="綁定後提醒私訊推給本人"></label>
+      <label class="auth-lbl">個人 Telegram Chat ID（選填）<input type="text" id="profTgChatId" placeholder="於 @stock_price_reminder_bot 輸入 /id 取得"></label>
       <label class="auth-lbl">目前密碼（欲改密碼時填寫）<input type="password" id="profCurPass" autocomplete="current-password"></label>
       <label class="auth-lbl">新密碼（至少 6 碼）<input type="password" id="profNewPass" autocomplete="new-password"></label>
     </div>
+    <div class="auth-mods">
+      <button type="button" class="btn btn-ghost btn-sm" id="profTgTestBtn">🔔 測試發送 TG</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="profTgDigestBtn">📨 立即推送我的策略精選</button>
+    </div>
+    <div class="tp-sub">如何取得：先在 Telegram 開啟 <b>@stock_price_reminder_bot</b> 按 <code>/start</code> 後輸入 <code>/id</code>，複製數字貼上並儲存，即可收到個人到價提醒與專屬精選（含個人風控股數試算）。</div>
     <div class="auth-msg" id="profMsg" hidden></div>
     <div class="auth-modal-foot">
       <button type="button" class="btn btn-ghost btn-sm" id="profLogoutBtn">登出 / 切換帳號</button>
@@ -3602,6 +3607,7 @@
     <div class="auth-msg" id="admMsg" hidden></div>
     <div class="auth-modal-foot">
       <button type="button" class="btn btn-ghost btn-sm" id="admResetBtn">重設表單</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="admBroadcastBtn">📨 批次分人推送精選</button>
       <button type="button" class="btn btn-primary btn-sm" id="admSaveBtn">儲存成員</button>
     </div>
   </div>

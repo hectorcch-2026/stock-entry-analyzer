@@ -30,7 +30,8 @@
 // v1.1.0：三池策略精選（順勢強勢／急跌錯殺機構承接／估值預期差修復）＋ 機構承接量價足跡（CLV／縮量守底／CMF／RS）與假空間排雷
 // v1.1.1：極簡一屏壓縮 — 個股快覽整合業務與定價燈號、25 列財報明細預設摺疊、選股表壓縮為 4 欄並摺疊舊版重複區
 // v1.2.0：白名單制使用者登入（帳號＋密碼）、本機自動管理員免登入、管理員成員權限面板與個人化獨立自選帳本
-const VERSION = 'v1.2.0';
+// v1.2.1：白名單使用者自填 Telegram Chat ID 分人精準推送（網頁自選到價提醒、個人策略池精選含專屬風控股數、TG /id 查詢）
+const VERSION = 'v1.2.1';
 const SHELL_CACHE = `shell-${VERSION}`;
 const ASSET_CACHE = `assets-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;

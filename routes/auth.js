@@ -13,6 +13,9 @@
  *   DELETE /api/admin/users/:user    （管理員：移除成員）
  */
 
+const telegram = require('../lib/telegram');
+const userTgDispatcher = require('../lib/user-tg-dispatcher');
+
 function isHttpsReq(req) {
   return String((req.headers && req.headers['x-forwarded-proto']) || '').toLowerCase() === 'https';
 }
@@ -77,6 +80,44 @@ module.exports = async function handleAuthRoutes(req, res, pathname, q, ctx) {
     const r = authStore.updateOwnProfile(currentUser.username, body);
     if (!r.ok) return sendError(res, 400, r.code, r.message);
     return sendJSON(res, 200, { ok: true, user: r.user });
+  }
+
+  if (pathname === '/api/auth/tg-test' && req.method === 'POST') {
+    if (!currentUser) return sendError(res, 401, 'UNAUTHORIZED', '請先登入');
+    let body = {};
+    try { body = JSON.parse((await readBody(req)) || '{}'); } catch {}
+    const cid = String(body.telegramChatId || (currentUser.profile && currentUser.profile.telegramChatId) || '').trim();
+    if (!userTgDispatcher.isValidChatId(cid)) {
+      return sendError(res, 400, 'INVALID_TG_ID', '請輸入有效的數字 Telegram Chat ID（可於 @stock_price_reminder_bot 輸入 /id 取得）');
+    }
+    const msg = `✅ <b>綁定測試成功！</b>\n帳號：<code>${currentUser.username}</code>（${currentUser.displayName || currentUser.username}）\n之後你在網頁設定的自選到價提醒與專屬策略精選，都會直接私訊推送到這裡。`;
+    const r = await telegram.sendMessage(cid, msg, { parseMode: 'HTML' });
+    if (r && r.ok === false) {
+      return sendError(res, 400, 'TG_SEND_FAILED', r.error || '發送失敗，請確認已先在 @stock_price_reminder_bot 按過 /start');
+    }
+    return sendJSON(res, 200, { ok: true, chatId: cid });
+  }
+
+  if (pathname === '/api/auth/tg-digest' && req.method === 'POST') {
+    if (!currentUser) return sendError(res, 401, 'UNAUTHORIZED', '請先登入');
+    const r = await userTgDispatcher.sendPersonalizedPoolDigest(currentUser, {
+      analyzer: ctx.analyzer,
+      datasource: ctx.datasource,
+    });
+    if (!r.ok) return sendError(res, 400, r.code || 'DIGEST_FAILED', r.message);
+    return sendJSON(res, 200, r);
+  }
+
+  if (pathname === '/api/admin/tg-broadcast-digests' && req.method === 'POST') {
+    if (!currentUser || currentUser.role !== 'admin') {
+      return sendError(res, 403, 'ADMIN_REQUIRED', '僅限管理員發送分人精選推送');
+    }
+    const r = await userTgDispatcher.broadcastPersonalizedDigests({
+      authStore,
+      analyzer: ctx.analyzer,
+      datasource: ctx.datasource,
+    });
+    return sendJSON(res, 200, r);
   }
 
   if (pathname === '/api/admin/users' && req.method === 'GET') {

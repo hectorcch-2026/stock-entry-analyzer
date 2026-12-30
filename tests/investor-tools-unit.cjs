@@ -679,6 +679,54 @@ async function main() {
     assert.strictEqual(delLast.code, 'LAST_ADMIN');
   });
 
+  await tAsync('U3 分人 Telegram 推送：網頁自選到價提醒只推給本人，專屬精選依個人風控算股數', async () => {
+    const dispatcher = require('../lib/user-tg-dispatcher');
+    const store = authMod.createAuthStore({
+      filePath: null,
+      seedEnv: 'alice:AlicePass1:member:Alice;bob:BobPass123:member:Bob',
+      secret: 'unit-test-secret-3',
+    });
+    store.upsertUser({ username: 'alice', profile: { equity: 50000, riskPct: 1, defaultPool: 'oversold', telegramChatId: '111111' } });
+    store.upsertUser({ username: 'bob', profile: { equity: 200000, riskPct: 2, defaultPool: 'trend', telegramChatId: '222222' } });
+
+    const aliceWl = watchlist.create({ filePath: null });
+    aliceWl.add({ symbol: 'AAPL', name: 'Apple' });
+    aliceWl.updateItem('AAPL', {
+      position: { shares: 20, avgCost: 190 },
+      alert: { buyBelow: 205, enabled: true },
+    });
+    const bobWl = watchlist.create({ filePath: null });
+    bobWl.add({ symbol: 'NVDA', name: 'NVIDIA' });
+    bobWl.updateItem('NVDA', { alert: { takeAbove: 200, enabled: true } });
+
+    const sent = [];
+    const res = await dispatcher.checkWebUserAlerts({
+      authStore: store,
+      getWatchStoreForUser: (u) => (u.username === 'alice' ? aliceWl : bobWl),
+      getQuotes: async () => ({ quotes: [{ symbol: 'AAPL', price: 200 }, { symbol: 'NVDA', price: 150 }] }),
+      sendToChat: async (cid, html) => { sent.push({ cid, html }); return { ok: true }; },
+    });
+    assert.strictEqual(res.notifiedUsers, 1);
+    assert.strictEqual(sent.length, 1);
+    assert.strictEqual(sent[0].cid, '111111', '只應推送給觸發的 Alice，不可打擾 Bob');
+    assert.ok(sent[0].html.includes('AAPL') && sent[0].html.includes('Alice'));
+
+    // 專屬精選依不同帳戶規模換算不同股數（Alice $50k*1%=$500 / $10止蝕 = 50股；Bob $200k*2%=$4000 / $10 = 400股）
+    const mockScreen = {
+      poolMeta: { label: '🛡️ 急跌錯殺機構承接池' },
+      rows: [{ symbol: 'NVDA', price: 120, zoneLower: 115, zoneUpper: 120, zoneStop: 110, upsideQuality: { qualityLabel: '🛡️ 錯殺承接', effectiveUpsidePct: 25 }, smartMoney: { label: '🟢 縮量守底確認' } }],
+    };
+    const msgAlice = dispatcher.formatPersonalizedDigest(store.listUsers().find((x) => x.username === 'alice'), mockScreen);
+    const msgBob = dispatcher.formatPersonalizedDigest(store.listUsers().find((x) => x.username === 'bob'), mockScreen);
+    assert.ok(msgAlice.includes('50 股'), 'Alice 應算出 50 股');
+    assert.ok(msgBob.includes('400 股'), 'Bob 應算出 400 股');
+
+    // TG /id 指令回傳個人 chatId
+    const idReplies = [];
+    await tgBot.handleUpdate({ message: { chat: { id: 888999, type: 'private' }, text: '/id' } }, { sendReply: async (txt) => idReplies.push(txt) });
+    assert.ok(idReplies[0].includes('888999'));
+  });
+
   console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
   process.exit(fail ? 1 : 0);
 }
