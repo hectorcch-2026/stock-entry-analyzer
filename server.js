@@ -887,7 +887,33 @@ async function readBody(req, limit = 1e6) {
 
 
 const ROOT_DIR = __dirname;
+const authMod = require('./lib/auth');
+const authStore = authMod.createAuthStore({ dataDir: path.join(ROOT_DIR, 'data') });
+const userWatchStores = new Map();
+
+function getWatchStoreForUser(user) {
+  if (!user || !user.username || user.username === 'admin') return watchStore;
+  const key = String(user.username).toLowerCase();
+  if (!userWatchStores.has(key)) {
+    const safe = key.replace(/[^a-z0-9._-]/g, '_');
+    const st = watchlist.create({ filePath: path.join(ROOT_DIR, 'data', `watchlist-${safe}.json`) });
+    st.load();
+    userWatchStores.set(key, st);
+  }
+  return userWatchStores.get(key);
+}
+
+const PUBLIC_API_PATHS = new Set([
+  '/api/health',
+  '/api/telegram/webhook',
+  '/api/auth/me',
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/local-admin',
+]);
+
 const ROUTE_HANDLERS = [
+  require('./routes/auth'),
   require('./routes/market'),
   require('./routes/demo'),
   require('./routes/screen'),
@@ -930,8 +956,20 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
   try {
+    const localReq = isLocalRequest(req);
+    const authInfo = authStore.resolveRequestUser(req, localReq);
+    if (pathname.startsWith('/api/') && !PUBLIC_API_PATHS.has(pathname) && !authInfo.authenticated) {
+      return sendError(res, 401, 'UNAUTHORIZED', '此系統採白名單制，請先登入後使用', '請以管理員開通之帳號與密碼登入');
+    }
+    const reqCtx = Object.assign({}, routeCtx, {
+      authStore,
+      currentUser: authInfo.user,
+      authVia: authInfo.via,
+      watchStore: getWatchStoreForUser(authInfo.user),
+    });
+
     for (const handler of ROUTE_HANDLERS) {
-      const handled = await handler(req, res, pathname, q, routeCtx);
+      const handled = await handler(req, res, pathname, q, reqCtx);
       if (handled || res.writableEnded || res.headersSent) return;
     }
 

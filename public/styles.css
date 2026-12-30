@@ -14409,3 +14409,28 @@ body.pulse-collapsed .pulse-collapsed-summary { display: flex; }
 .tp-px { font-size: 13px; font-variant-numeric: tabular-nums; }
 .tp-chg { font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .tp-eff { font-size: 12px; margin-left: 4px; color: var(--text, inherit); }
+
+
+/* === 白名單制登入與個人化設定彈窗（v1.2.0） === */
+.auth-overlay, .auth-modal { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(8px); padding: 16px; }
+.auth-overlay[hidden], .auth-modal[hidden] { display: none !important; }
+.auth-card, .auth-modal-card { width: 100%; max-width: 400px; background: var(--surface, #fff); color: var(--text, #0f172a); border: 1px solid var(--border, rgba(148,163,184,0.28)); border-radius: 14px; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.28); max-height: 90vh; overflow-y: auto; }
+.auth-modal-card { max-width: 560px; }
+.auth-modal-wide { max-width: 720px; }
+.auth-title { margin: 0 0 6px; font-size: 18px; }
+.auth-sub { margin: 0 0 16px; font-size: 12.5px; color: var(--muted, #64748b); }
+.auth-form { display: flex; flex-direction: column; gap: 12px; }
+.auth-lbl { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted, #64748b); }
+.auth-lbl input, .auth-lbl select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border, rgba(148,163,184,0.35)); background: var(--surface-2, rgba(148,163,184,0.08)); color: var(--text, inherit); font-size: 13px; }
+.auth-submit { width: 100%; justify-content: center; padding: 10px; }
+.auth-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.auth-modal-head h3 { margin: 0; font-size: 16px; }
+.auth-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.auth-mods { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+.auth-modal-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; }
+.auth-msg { font-size: 12px; padding: 8px 10px; border-radius: 8px; margin-top: 8px; }
+.auth-msg.is-err { background: rgba(239,68,68,0.12); color: var(--down, #ef4444); }
+.auth-msg.is-ok { background: rgba(16,185,129,0.12); color: var(--up, #10b981); }
+.auth-hr { border: none; border-top: 1px solid var(--border, rgba(148,163,184,0.22)); margin: 14px 0; }
+.auth-form-title { margin: 0 0 10px; font-size: 14px; }
+@media (max-width: 600px) { .auth-grid { grid-template-columns: 1fr; } }

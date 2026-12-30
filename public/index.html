@@ -117,6 +117,8 @@
         <span class="freshness-caret" aria-hidden="true">▾</span>
       </button>
       <button type="button" id="themeToggle" class="topbar-rail-btn topbar-theme-btn" title="切換深色模式" aria-label="切換深色模式">🌙</button>
+      <button type="button" id="authAdminBtn" class="topbar-rail-btn topbar-theme-btn" title="管理白名單成員" hidden>👥 成員</button>
+      <button type="button" id="authUserBtn" class="topbar-rail-btn topbar-theme-btn" title="個人偏好設定與切換帳號" hidden>👤 <span id="authUserLabel">—</span></button>
       <button type="button" id="railToggle" class="topbar-rail-btn"
               aria-controls="railLeft" aria-expanded="false"
               aria-label="開啟觀察清單"><span class="rail-btn-ico" aria-hidden="true">★</span><span class="rail-btn-txt">自選</span></button>
@@ -3496,5 +3498,113 @@
      那時它只是「按鈕按了沒反應」，不會報錯——最難查的那種失敗。 -->
 <script src="/committee.js" defer></script>
 <script src="/layout-editor.js" defer></script>
+<script src="/auth.js" defer></script>
+
+<!-- ============ 白名單登入遮罩（未登入時顯示） ============ -->
+<div class="auth-overlay" id="authOverlay" hidden role="dialog" aria-modal="true" aria-label="系統登入">
+  <div class="auth-card">
+    <h2 class="auth-title">🔐 股票投研系統登入</h2>
+    <p class="auth-sub">本系統採白名單制，請輸入管理員配發之帳號與密碼。</p>
+    <form id="authLoginForm" class="auth-form">
+      <label class="auth-lbl">帳號<input type="text" id="authUserInput" autocomplete="username" required placeholder="例如 admin"></label>
+      <label class="auth-lbl">密碼<input type="password" id="authPassInput" autocomplete="current-password" required placeholder="請輸入密碼"></label>
+      <div class="auth-msg is-err" id="authLoginErr" hidden></div>
+      <button type="submit" class="btn btn-primary auth-submit" id="authLoginSubmit">登入系統</button>
+      <button type="button" class="btn btn-ghost auth-submit" id="authLocalAdminBtn" hidden>回到本機管理員（免登入）</button>
+    </form>
+  </div>
+</div>
+
+<!-- ============ 個人偏好設定彈窗 ============ -->
+<div class="auth-modal" id="authProfileModal" hidden role="dialog" aria-modal="true" aria-label="個人偏好設定">
+  <div class="auth-modal-card">
+    <div class="auth-modal-head">
+      <div><h3>👤 個人定制設定</h3><div class="tp-sub" id="profUserMeta"></div></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-auth-modal="authProfileModal">✕</button>
+    </div>
+    <div class="auth-grid">
+      <label class="auth-lbl">顯示名稱<input type="text" id="profDisplayName"></label>
+      <label class="auth-lbl">帳戶規模（USD）<input type="number" id="profEquity" min="1000" step="1000"></label>
+      <label class="auth-lbl">單筆風險（%）<input type="number" id="profRiskPct" min="0.1" max="10" step="0.1"></label>
+      <label class="auth-lbl">預設三池策略
+        <select id="profDefaultPool">
+          <option value="trend">🚀 順勢強勢池</option>
+          <option value="oversold">🛡️ 急跌錯殺機構承接池</option>
+          <option value="value">💎 估值預期差修復池</option>
+        </select>
+      </label>
+      <label class="auth-lbl">預設市場
+        <select id="profDefaultMarket">
+          <option value="us">美股（US）</option>
+          <option value="hk">港股（HK）</option>
+        </select>
+      </label>
+      <label class="auth-lbl">介面模式
+        <select id="profUiMode">
+          <option value="compact">極簡一屏模式</option>
+          <option value="pro">專業完整模式</option>
+        </select>
+      </label>
+      <label class="auth-lbl">個人 Telegram Chat ID（選填）<input type="text" id="profTgChatId" placeholder="綁定後提醒私訊推給本人"></label>
+      <label class="auth-lbl">目前密碼（欲改密碼時填寫）<input type="password" id="profCurPass" autocomplete="current-password"></label>
+      <label class="auth-lbl">新密碼（至少 6 碼）<input type="password" id="profNewPass" autocomplete="new-password"></label>
+    </div>
+    <div class="auth-msg" id="profMsg" hidden></div>
+    <div class="auth-modal-foot">
+      <button type="button" class="btn btn-ghost btn-sm" id="profLogoutBtn">登出 / 切換帳號</button>
+      <button type="button" class="btn btn-primary btn-sm" id="profSaveBtn">儲存個人設定</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 管理員：白名單成員管理彈窗 ============ -->
+<div class="auth-modal" id="authAdminModal" hidden role="dialog" aria-modal="true" aria-label="白名單成員管理">
+  <div class="auth-modal-card auth-modal-wide">
+    <div class="auth-modal-head">
+      <h3>👥 白名單成員與權限定制</h3>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-auth-modal="authAdminModal">✕</button>
+    </div>
+    <div class="tp-table-wrap">
+      <table class="data-table tp-table">
+        <thead><tr><th>帳號 / 名稱</th><th>角色 / 狀態</th><th>個人配置與模組權限</th><th>操作</th></tr></thead>
+        <tbody id="admUsersBody"></tbody>
+      </table>
+    </div>
+    <hr class="auth-hr">
+    <h4 class="auth-form-title" id="admFormTitle">新增白名單成員</h4>
+    <div class="auth-grid">
+      <label class="auth-lbl">帳號<input type="text" id="admUsername" placeholder="英數字，如 alice"></label>
+      <label class="auth-lbl">顯示名稱<input type="text" id="admDisplayName" placeholder="如 Alice"></label>
+      <label class="auth-lbl">密碼<input type="password" id="admPassword" placeholder="至少 6 碼"></label>
+      <label class="auth-lbl">角色
+        <select id="admRole"><option value="member">白名單成員</option><option value="admin">管理員</option></select>
+      </label>
+      <label class="auth-lbl">帳戶規模（USD）<input type="number" id="admEquity" value="100000"></label>
+      <label class="auth-lbl">單筆風險（%）<input type="number" id="admRiskPct" value="1" step="0.1"></label>
+      <label class="auth-lbl">預設策略池
+        <select id="admDefaultPool">
+          <option value="trend">🚀 順勢強勢池</option>
+          <option value="oversold">🛡️ 急跌錯殺承接池</option>
+          <option value="value">💎 估值預期差修復池</option>
+        </select>
+      </label>
+      <label class="auth-lbl">介面模式
+        <select id="admUiMode"><option value="compact">極簡模式</option><option value="pro">專業模式</option></select>
+      </label>
+    </div>
+    <div class="auth-mods">
+      <label class="tp-chk"><input type="checkbox" id="admEnabled" checked> 啟用帳號</label>
+      <label class="tp-chk"><input type="checkbox" id="admModScreen" checked> 開放選股</label>
+      <label class="tp-chk"><input type="checkbox" id="admModMacro" checked> 開放宏觀</label>
+      <label class="tp-chk"><input type="checkbox" id="admModRrg" checked> 開放版塊輪動</label>
+      <label class="tp-chk"><input type="checkbox" id="admModWatch" checked> 開放自選清單</label>
+    </div>
+    <div class="auth-msg" id="admMsg" hidden></div>
+    <div class="auth-modal-foot">
+      <button type="button" class="btn btn-ghost btn-sm" id="admResetBtn">重設表單</button>
+      <button type="button" class="btn btn-primary btn-sm" id="admSaveBtn">儲存成員</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>

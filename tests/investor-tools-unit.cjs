@@ -626,6 +626,59 @@ async function main() {
     assert.ok(vList.some((x) => x.symbol === 'JPM'));
   });
 
+  console.log('\n八、白名單制登入、本機免登入與個人定制（lib/auth.js）');
+
+  const authMod = require('../lib/auth');
+
+  t('U1 白名單帳號驗證、scrypt 雜湊與簽章 Session 檢驗', () => {
+    const store = authMod.createAuthStore({
+      filePath: null,
+      seedEnv: 'admin:SuperPass1:admin:管理員;alice:AlicePass2:member:Alice',
+      secret: 'unit-test-secret',
+    });
+    assert.strictEqual(store.listUsers().length, 2);
+
+    const bad = store.authenticate('alice', 'wrong', '1.2.3.4');
+    assert.strictEqual(bad.ok, false);
+
+    const ok = store.authenticate('alice', 'AlicePass2', '1.2.3.4');
+    assert.strictEqual(ok.ok, true);
+    assert.strictEqual(ok.user.role, 'member');
+
+    const verified = store.verifySession(ok.token);
+    assert.strictEqual(verified.username, 'alice');
+    assert.strictEqual(store.verifySession(ok.token + 'tampered'), null);
+  });
+
+  t('U2 本機自動以管理員免登入，遠端未登入攔截，且一般成員不可越權改模組', () => {
+    const store = authMod.createAuthStore({
+      filePath: null,
+      seedEnv: 'admin:SuperPass1:admin;bob:BobPass123:member',
+      secret: 'unit-test-secret-2',
+    });
+    // 本機無 cookie → 自動管理員
+    const localAuto = store.resolveRequestUser({ headers: {} }, true);
+    assert.strictEqual(localAuto.authenticated, true);
+    assert.strictEqual(localAuto.user.role, 'admin');
+    assert.strictEqual(localAuto.via, 'local-auto');
+
+    // 遠端無 cookie → 未登入
+    const remoteAnon = store.resolveRequestUser({ headers: {} }, false);
+    assert.strictEqual(remoteAnon.authenticated, false);
+
+    // 管理員限制 bob 關閉宏觀模組，bob 自行更新個人設定時不可越權打開宏觀
+    store.upsertUser({ username: 'bob', profile: { equity: 50000, modules: { macro: false, screen: true } } });
+    const upd = store.updateOwnProfile('bob', { profile: { equity: 80000, modules: { macro: true } } });
+    assert.strictEqual(upd.ok, true);
+    assert.strictEqual(upd.user.profile.equity, 80000);
+    assert.strictEqual(upd.user.profile.modules.macro, false, '一般成員不可自行開啟管理員關閉的模組');
+
+    // 防止刪除最後一位管理員
+    const delLast = store.deleteUser('admin');
+    assert.strictEqual(delLast.ok, false);
+    assert.strictEqual(delLast.code, 'LAST_ADMIN');
+  });
+
   console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
   process.exit(fail ? 1 : 0);
 }
